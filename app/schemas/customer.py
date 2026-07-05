@@ -1,0 +1,76 @@
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+from app.models.customer import CustomerStage, LeadSource
+
+
+class CustomerBase(BaseModel):
+    parent_name: str
+    student_name: str | None = None
+    student_grade: str
+    intent_subject: str
+    lead_source: LeadSource
+    phone: str
+    wechat_id: str | None = None
+    campus_name: str | None = None
+    distance_km: float | None = None
+    current_school: str | None = None
+    current_score_level: str | None = None
+    current_learning_status: str | None = None
+    has_previous_tutoring: bool = False
+    is_learning_elsewhere: bool = False
+
+
+class CustomerCreate(CustomerBase):
+    owner_id: UUID | None = None
+
+
+class CustomerUpdate(BaseModel):
+    parent_name: str | None = None
+    student_name: str | None = None
+    student_grade: str | None = None
+    intent_subject: str | None = None
+    phone: str | None = None
+    wechat_id: str | None = None
+    campus_name: str | None = None
+    distance_km: float | None = None
+    current_school: str | None = None
+    current_score_level: str | None = None
+    current_learning_status: str | None = None
+    has_previous_tutoring: bool | None = None
+    is_learning_elsewhere: bool | None = None
+    current_stage: CustomerStage | None = None
+
+
+class CustomerStageTransitionRequest(BaseModel):
+    to_stage: CustomerStage
+    reason: str | None = None
+
+
+class CustomerListItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    customer_id: UUID
+    parent_name: str
+    student_grade: str
+    intent_subject: str
+    lead_source: LeadSource
+    phone: str
+    current_stage: CustomerStage
+    owner_id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+
+class CustomerResponse(CustomerListItem):
+    student_name: str | None = None
+    wechat_id: str | None = None
+    campus_name: str | None = None
+    distance_km: float | None = None
+    current_school: str | None = None
+    current_score_level: str | None = None
+    current_learning_status: str | None = None
+    has_previous_tutoring: bool
+    is_learning_elsewhere: bool

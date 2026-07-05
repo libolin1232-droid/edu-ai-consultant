@@ -1,0 +1,35 @@
+from sqlalchemy.orm import Session
+
+from app.models.followup import CustomerFollowup
+from app.schemas.followup import FollowupCreate, FollowupParseResponse, FollowupUpdate
+
+
+def create_followup(db: Session, payload: FollowupCreate, consultant_id) -> CustomerFollowup:
+    followup = CustomerFollowup(
+        consultant_id=consultant_id,
+        **payload.model_dump(),
+    )
+    db.add(followup)
+    db.commit()
+    db.refresh(followup)
+    return followup
+
+
+def update_followup(db: Session, followup: CustomerFollowup, payload: FollowupUpdate) -> CustomerFollowup:
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(followup, field, value)
+    db.add(followup)
+    db.commit()
+    db.refresh(followup)
+    return followup
+
+
+def parse_followup_input(raw_input_text: str) -> FollowupParseResponse:
+    parsed_result: dict[str, str | bool | None] = {
+        "student_grade": "初二" if "初二" in raw_input_text else None,
+        "intent_subject": "数学" if "数学" in raw_input_text else None,
+        "willing_to_visit": True if "来" in raw_input_text or "到店" in raw_input_text else None,
+        "primary_objection": "need_consideration" if "考虑" in raw_input_text else None,
+    }
+    missing_fields = [key for key, value in parsed_result.items() if value is None]
+    return FollowupParseResponse(parsed_result=parsed_result, missing_fields=missing_fields)

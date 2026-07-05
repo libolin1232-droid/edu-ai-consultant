@@ -1,0 +1,118 @@
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+from app.models.customer import CustomerStage
+from app.models.followup import (
+    FollowupChannel,
+    FollowupResultStatus,
+    InvalidReason,
+    PrimaryObjection,
+    TrustLevel,
+)
+
+
+class FollowupBase(BaseModel):
+    customer_id: UUID
+    followup_time: datetime
+    channel: FollowupChannel
+    is_valid_contact: bool
+    invalid_reason: InvalidReason | None = None
+    stage_at_followup: CustomerStage
+    surface_feedback: str
+    primary_objection: PrimaryObjection
+    secondary_objection: PrimaryObjection | None = None
+    guessed_real_reason: str | None = None
+    willing_to_visit: bool | None = None
+    willing_to_trial: bool | None = None
+    decision_maker_role: str | None = None
+    student_problem_summary: str | None = None
+    progress_match_status: str | None = None
+    need_custom_class: bool | None = None
+    trust_in_professionalism: TrustLevel | None = None
+    communication_summary: str | None = None
+    next_action: str
+    next_followup_at: datetime
+    result_status: FollowupResultStatus | None = None
+    loss_reason: str | None = None
+    can_reactivate: bool | None = None
+    ai_adopted: bool | None = None
+    manual_notes: str | None = None
+    raw_input_text: str | None = None
+
+
+class FollowupCreate(FollowupBase):
+    pass
+
+
+class FollowupUpdate(BaseModel):
+    followup_time: datetime | None = None
+    channel: FollowupChannel | None = None
+    is_valid_contact: bool | None = None
+    invalid_reason: InvalidReason | None = None
+    stage_at_followup: CustomerStage | None = None
+    surface_feedback: str | None = None
+    primary_objection: PrimaryObjection | None = None
+    secondary_objection: PrimaryObjection | None = None
+    guessed_real_reason: str | None = None
+    willing_to_visit: bool | None = None
+    willing_to_trial: bool | None = None
+    decision_maker_role: str | None = None
+    student_problem_summary: str | None = None
+    progress_match_status: str | None = None
+    need_custom_class: bool | None = None
+    trust_in_professionalism: TrustLevel | None = None
+    communication_summary: str | None = None
+    next_action: str | None = None
+    next_followup_at: datetime | None = None
+    result_status: FollowupResultStatus | None = None
+    loss_reason: str | None = None
+    can_reactivate: bool | None = None
+    ai_adopted: bool | None = None
+    manual_notes: str | None = None
+    raw_input_text: str | None = None
+
+
+class FollowupResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    followup_id: UUID
+    customer_id: UUID
+    consultant_id: UUID
+    followup_time: datetime
+    channel: FollowupChannel
+    is_valid_contact: bool
+    invalid_reason: InvalidReason | None = None
+    stage_at_followup: CustomerStage
+    surface_feedback: str
+    primary_objection: PrimaryObjection
+    secondary_objection: PrimaryObjection | None = None
+    guessed_real_reason: str | None = None
+    willing_to_visit: bool | None = None
+    willing_to_trial: bool | None = None
+    decision_maker_role: str | None = None
+    student_problem_summary: str | None = None
+    progress_match_status: str | None = None
+    need_custom_class: bool | None = None
+    trust_in_professionalism: TrustLevel | None = None
+    communication_summary: str | None = None
+    next_action: str
+    next_followup_at: datetime
+    result_status: FollowupResultStatus | None = None
+    loss_reason: str | None = None
+    can_reactivate: bool | None = None
+    ai_adopted: bool | None = None
+    manual_notes: str | None = None
+    raw_input_text: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class FollowupParseRequest(BaseModel):
+    raw_input_text: str
+
+
+class FollowupParseResponse(BaseModel):
+    parsed_result: dict[str, str | bool | None]
+    missing_fields: list[str]

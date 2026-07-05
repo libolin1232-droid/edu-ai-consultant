@@ -1,0 +1,370 @@
+# 教培咨询师 AI 转化助手数据库表设计 v1
+
+## 1. 文档目的
+这份文档把前面的 PRD 和 SOP 翻译成后端可开发的数据结构，目标是：
+
+- 支撑咨询师转化主流程
+- 支撑 AI 建议与学科语料推荐
+- 支撑周报/月报复盘
+- 支撑飞书接入预留
+
+当前版本以 `MVP 第一版` 为准，优先保证结构清晰、可落地、便于后续扩展。
+
+## 2. 数据库选型建议
+- 数据库：PostgreSQL
+- ORM：SQLAlchemy 2.0
+- 向量能力：pgvector
+- 主键类型：UUID
+- 时间字段：统一使用 `created_at`、`updated_at`
+
+原因：
+- PostgreSQL 适合结构化业务数据。
+- JSONB 适合存 AI 输出和灵活扩展字段。
+- pgvector 方便后续做知识语料检索和相似问题匹配。
+
+## 3. 核心实体总览
+MVP 建议至少包含以下 8 张核心表：
+
+1. `users` 用户表
+2. `customers` 客户表
+3. `customer_followups` 跟进记录表
+4. `ai_suggestions` AI 建议表
+5. `subject_knowledge_assets` 学科知识语料表
+6. `followup_knowledge_links` 跟进与语料关联表
+7. `customer_stage_logs` 客户阶段流转表
+8. `monthly_review_snapshots` 月度复盘快照表
+
+说明：
+- 如果后续需要更强的枚举治理，可以再拆字典表。
+- 第一版优先使用 `Enum + 约束`，开发效率更高。
+
+## 4. 表设计明细
+
+### 4.1 `users` 用户表
+用途：存储系统用户和角色信息。
+
+建议字段：
+- `user_id` UUID PK
+- `name` VARCHAR(50) NOT NULL
+- `mobile` VARCHAR(30) NULL
+- `email` VARCHAR(100) NULL
+- `role` ENUM NOT NULL
+  - `principal`
+  - `consultant_manager`
+  - `consultant`
+  - `admin`
+- `status` ENUM NOT NULL
+  - `active`
+  - `inactive`
+- `feishu_open_id` VARCHAR(100) NULL
+- `feishu_union_id` VARCHAR(100) NULL
+- `password_hash` VARCHAR(255) NULL
+- `last_login_at` TIMESTAMP NULL
+- `created_at` TIMESTAMP NOT NULL
+- `updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+- 飞书接入后可优先使用 `feishu_open_id` 做账号映射。
+- 如果后续只走飞书免密登录，也可以逐步弱化 `password_hash`。
+
+### 4.2 `customers` 客户表
+用途：存储客户主档案和当前转化状态。
+
+建议字段：
+- `customer_id` UUID PK
+- `parent_name` VARCHAR(50) NOT NULL
+- `student_name` VARCHAR(50) NULL
+- `student_grade` VARCHAR(20) NOT NULL
+- `intent_subject` VARCHAR(50) NOT NULL
+- `lead_source` ENUM NOT NULL
+  - `ad_lead`
+  - `walk_in`
+  - `parent_referral`
+  - `student_referral`
+  - `campus_event`
+  - `private_domain`
+  - `other`
+- `phone` VARCHAR(30) NOT NULL
+- `wechat_id` VARCHAR(100) NULL
+- `campus_name` VARCHAR(100) NULL
+- `distance_km` NUMERIC(6,2) NULL
+- `current_school` VARCHAR(100) NULL
+- `current_score_level` VARCHAR(50) NULL
+- `current_learning_status` TEXT NULL
+- `has_previous_tutoring` BOOLEAN NOT NULL DEFAULT FALSE
+- `is_learning_elsewhere` BOOLEAN NOT NULL DEFAULT FALSE
+- `current_stage` ENUM NOT NULL
+  - `new_lead`
+  - `first_contact`
+  - `contacted_wait_invite`
+  - `invited_wait_visit`
+  - `visited_wait_trial`
+  - `trial_wait_plan`
+  - `quoted_wait_close`
+  - `won`
+  - `paused`
+  - `lost`
+- `owner_id` UUID NOT NULL FK -> users.user_id
+- `is_deleted` BOOLEAN NOT NULL DEFAULT FALSE
+- `created_at` TIMESTAMP NOT NULL
+- `updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+- `customers` 存当前状态。
+- 阶段历史不要直接覆盖，应写入阶段日志表。
+
+### 4.3 `customer_followups` 跟进记录表
+用途：存储每一次电话、微信、到店等跟进行为，是最核心的业务表。
+
+建议字段：
+- `followup_id` UUID PK
+- `customer_id` UUID NOT NULL FK -> customers.customer_id
+- `consultant_id` UUID NOT NULL FK -> users.user_id
+- `followup_time` TIMESTAMP NOT NULL
+- `channel` ENUM NOT NULL
+  - `phone`
+  - `wechat`
+  - `walk_in`
+  - `trial_session`
+  - `other`
+- `is_valid_contact` BOOLEAN NOT NULL
+- `invalid_reason` ENUM NULL
+  - `not_answered`
+  - `rejected`
+  - `hung_up`
+  - `invalid_number`
+  - `contact_later`
+- `stage_at_followup` ENUM NOT NULL
+  - 与 `customers.current_stage` 保持一致
+- `surface_feedback` TEXT NOT NULL
+- `primary_objection` ENUM NOT NULL
+  - `price_high`
+  - `studying_elsewhere`
+  - `distance_far`
+  - `schedule_conflict`
+  - `need_consideration`
+  - `child_unwilling`
+  - `effect_uncertain`
+  - `consultant_not_trusted`
+  - `progress_mismatch_need_custom_class`
+  - `demand_not_urgent`
+  - `just_asking`
+  - `insufficient_information`
+- `secondary_objection` ENUM NULL
+- `guessed_real_reason` TEXT NULL
+- `willing_to_visit` BOOLEAN NULL
+- `willing_to_trial` BOOLEAN NULL
+- `decision_maker_role` VARCHAR(50) NULL
+- `student_problem_summary` TEXT NULL
+- `progress_match_status` VARCHAR(50) NULL
+- `need_custom_class` BOOLEAN NULL
+- `trust_in_professionalism` ENUM NULL
+  - `high`
+  - `medium`
+  - `low`
+- `communication_summary` TEXT NULL
+- `next_action` VARCHAR(100) NOT NULL
+- `next_followup_at` TIMESTAMP NOT NULL
+- `result_status` ENUM NULL
+  - `ongoing`
+  - `won`
+  - `lost`
+  - `paused`
+- `loss_reason` TEXT NULL
+- `can_reactivate` BOOLEAN NULL
+- `ai_adopted` BOOLEAN NULL
+- `manual_notes` TEXT NULL
+- `raw_input_text` TEXT NULL
+- `created_at` TIMESTAMP NOT NULL
+- `updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+- `raw_input_text` 用于保存自然语言原始输入，便于后续自动结构化和复盘。
+- 如果 `is_valid_contact = false`，则 AI 建议可以不生成。
+
+### 4.4 `ai_suggestions` AI 建议表
+用途：存储 AI 对某次跟进给出的结构化建议。
+
+建议字段：
+- `suggestion_id` UUID PK
+- `followup_id` UUID NOT NULL FK -> customer_followups.followup_id
+- `customer_id` UUID NOT NULL FK -> customers.customer_id
+- `suggestion_type` ENUM NOT NULL
+  - `followup_strategy`
+  - `knowledge_recommendation`
+  - `confidence_feedback`
+- `model_provider` VARCHAR(50) NULL
+- `model_name` VARCHAR(100) NULL
+- `prompt_version` VARCHAR(50) NULL
+- `conflict_warning` TEXT NULL
+- `strategy_direction` TEXT NULL
+- `recommended_script` TEXT NULL
+- `confidence_feedback` TEXT NULL
+- `knowledge_tip` TEXT NULL
+- `raw_json` JSONB NOT NULL
+- `latency_ms` INT NULL
+- `token_input` INT NULL
+- `token_output` INT NULL
+- `status` ENUM NOT NULL
+  - `success`
+  - `fallback_rule`
+  - `failed`
+- `created_at` TIMESTAMP NOT NULL
+
+关键说明：
+- `raw_json` 用来保存标准结构化输出。
+- 成本统计字段方便后续优化 Token 消耗。
+
+### 4.5 `subject_knowledge_assets` 学科知识语料表
+用途：存储可用于咨询场景的学科知识、年级难点、表达素材。
+
+建议字段：
+- `asset_id` UUID PK
+- `subject` VARCHAR(50) NOT NULL
+- `grade_band` VARCHAR(50) NOT NULL
+- `topic_title` VARCHAR(200) NOT NULL
+- `knowledge_type` ENUM NOT NULL
+  - `learning_method`
+  - `key_difficulty`
+  - `progress_feature`
+  - `common_misconception`
+  - `trust_building_script`
+  - `placement_advice`
+- `applicable_scene` ENUM NOT NULL
+  - `first_contact`
+  - `invite_visit`
+  - `after_trial`
+  - `quote_close`
+  - `lost_reactivation`
+- `content_markdown` TEXT NOT NULL
+- `summary` TEXT NULL
+- `tags` JSONB NULL
+- `school_context` VARCHAR(100) NULL
+- `embedding` VECTOR(1536) NULL
+- `is_active` BOOLEAN NOT NULL DEFAULT TRUE
+- `created_by` UUID NULL FK -> users.user_id
+- `created_at` TIMESTAMP NOT NULL
+- `updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+- 这张表是后面做检索增强的基础。
+- `content_markdown` 既方便后台录入，也方便前端展示。
+
+### 4.6 `followup_knowledge_links` 跟进与语料关联表
+用途：记录某次跟进推荐了哪些语料，便于分析“什么语料更有用”。
+
+建议字段：
+- `link_id` UUID PK
+- `followup_id` UUID NOT NULL FK -> customer_followups.followup_id
+- `asset_id` UUID NOT NULL FK -> subject_knowledge_assets.asset_id
+- `match_reason` TEXT NULL
+- `is_clicked` BOOLEAN NOT NULL DEFAULT FALSE
+- `is_used` BOOLEAN NOT NULL DEFAULT FALSE
+- `created_at` TIMESTAMP NOT NULL
+
+### 4.7 `customer_stage_logs` 客户阶段流转表
+用途：记录客户从一个阶段流转到另一个阶段的历史。
+
+建议字段：
+- `log_id` UUID PK
+- `customer_id` UUID NOT NULL FK -> customers.customer_id
+- `from_stage` ENUM NULL
+- `to_stage` ENUM NOT NULL
+- `changed_by` UUID NOT NULL FK -> users.user_id
+- `reason` TEXT NULL
+- `created_at` TIMESTAMP NOT NULL
+
+关键说明：
+- 做过程复盘时，这张表很重要。
+- 可以支持后续统计“某阶段卡了多久”。
+
+### 4.8 `monthly_review_snapshots` 月度复盘快照表
+用途：保存系统按周/月生成的诊断结果，便于管理层回看。
+
+建议字段：
+- `snapshot_id` UUID PK
+- `period_type` ENUM NOT NULL
+  - `weekly`
+  - `monthly`
+- `period_start` DATE NOT NULL
+- `period_end` DATE NOT NULL
+- `scope_type` ENUM NOT NULL
+  - `global`
+  - `campus`
+  - `consultant`
+- `scope_id` UUID NULL
+- `summary_json` JSONB NOT NULL
+- `generated_by` ENUM NOT NULL
+  - `system`
+  - `manual`
+- `created_at` TIMESTAMP NOT NULL
+
+关键说明：
+- 第一版可以先用 JSONB 保存结果，避免过早拆太细。
+
+## 5. 表关系说明
+
+### 5.1 一对多关系
+- 一个 `user` 可以拥有多个 `customers`
+- 一个 `customer` 可以拥有多个 `customer_followups`
+- 一个 `customer` 可以拥有多个 `customer_stage_logs`
+- 一个 `customer_followup` 可以拥有多个 `ai_suggestions`
+
+### 5.2 多对多关系
+- 一个 `customer_followup` 可以关联多个 `subject_knowledge_assets`
+- 一个 `subject_knowledge_asset` 也可以被多次推荐
+- 通过 `followup_knowledge_links` 做中间表
+
+## 6. 关键字段规则建议
+
+### 6.1 数据权限
+- 所有涉及 `customers`、`customer_followups` 的查询都必须按 `owner_id` 或团队权限过滤。
+- 咨询师默认只能看自己的客户。
+- 主管可以看团队客户。
+
+### 6.2 提交校验
+- 无效沟通必须填写 `invalid_reason`
+- 有效沟通必须填写 `communication_summary`
+- 若客户状态为 `lost`，必须填写 `loss_reason`
+- 若 `primary_objection = need_consideration`，建议补填 `guessed_real_reason`
+
+### 6.3 AI 路由规则
+- `is_valid_contact = false` 时不调用大模型
+- 优先做规则判断，再决定是否做 AI 推理
+- AI 输出必须落库，便于后续复盘和优化
+
+## 7. 第一版可延后实现的表
+以下内容可以先不做成正式表，等 MVP 跑通后再扩展：
+
+- `objection_dictionary` 抗拒点字典表
+- `schools` 学校字典表
+- `campuses` 校区表
+- `prompt_versions` 提示词版本表
+- `audit_logs` 全量审计日志表
+
+## 8. 推荐开发顺序
+
+### 第一批
+- `users`
+- `customers`
+- `customer_followups`
+
+### 第二批
+- `ai_suggestions`
+- `customer_stage_logs`
+
+### 第三批
+- `subject_knowledge_assets`
+- `followup_knowledge_links`
+- `monthly_review_snapshots`
+
+## 9. 当前结论
+如果按这个结构开发，第一版已经足够支撑：
+
+- 咨询师录入客户和跟进
+- AI 输出策略建议
+- 学科语料推荐
+- 管理端看基础转化数据
+- 周/月维度的流失原因诊断
+
+下一步就可以继续把这些表翻译成 `API 接口清单`，再往下进入项目初始化和实际编码。
