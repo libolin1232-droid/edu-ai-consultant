@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>客户池</title>
+    <link rel="stylesheet" href="/static/dashboard.css" />
+    <link rel="stylesheet" href="/static/customer_pool.css" />
+  </head>
+  <body>
+    <main class="pool-page">
+      <section class="pool-header">
+        <div>
+          <p class="eyebrow">Customer Pool</p>
+          <h1>客户池</h1>
+          <p>全部客户集中查看，点击任意客户进入独立跟进页。</p>
+        </div>
+        <div class="top-actions">
+          <a class="back-link" href="/demo">返回工作台</a>
+          <button id="refreshBtn" class="ghost">刷新</button>
+        </div>
+      </section>
+
+      <section class="pool-top">
+        <article class="panel pool-stat">
+          <span>总客户数</span>
+          <strong id="totalCustomers">0</strong>
+          <small>当前咨询师可见客户</small>
+        </article>
+        <article class="panel pool-stat">
+          <span>待跟进客户</span>
+          <strong id="activeCustomers">0</strong>
+          <small>未成交、未流失客户</small>
+        </article>
+        <article class="panel pool-stat hot">
+          <span>今日重点回访</span>
+          <strong id="todayPriorities">0</strong>
+          <small>含超时未跟进客户</small>
+        </article>
+        <article class="panel pool-stage-panel">
+          <header>
+            <div>
+              <p class="eyebrow">Stage Mix</p>
+              <h2>客户阶段占比</h2>
+            </div>
+          </header>
+          <div id="stageBars" class="stage-bars"></div>
+        </article>
+      </section>
+
+      <section class="pool-main">
+        <aside class="panel priority-side">
+          <header>
+            <div>
+              <p class="eyebrow">Today Focus</p>
+              <h2>重点提醒</h2>
+            </div>
+          </header>
+          <div id="prioritySummary" class="priority-summary"></div>
+        </aside>
+
+        <section class="panel customer-table-panel">
+          <header>
+            <div>
+              <p class="eyebrow">All Customers</p>
+              <h2>全部客户信息</h2>
+            </div>
+            <input id="keyword" class="search-input" placeholder="搜索家长、学校、科目" />
+          </header>
+          <div class="table-wrap large-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>家长</th>
+                  <th>学生</th>
+                  <th>电话</th>
+                  <th>学校</th>
+                  <th>年级</th>
+                  <th>科目</th>
+                  <th>阶段</th>
+                  <th>成绩层级</th>
+                  <th>跟进入口</th>
+                </tr>
+              </thead>
+              <tbody id="customerRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <p class="toast" id="toast"></p>
+    </main>
+    <script src="/static/customer_pool.js"></script>
+  </body>
+</html>

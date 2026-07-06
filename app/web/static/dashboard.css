@@ -53,6 +53,20 @@ button.ghost {
   background: var(--green-2);
 }
 
+.ghost-link,
+.text-link {
+  border-radius: 8px;
+  padding: 10px 14px;
+  color: var(--green);
+  background: var(--green-2);
+  text-decoration: none;
+}
+
+.text-link {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
 input,
 select,
 textarea {
@@ -220,9 +234,7 @@ label {
 }
 
 .priority-board {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  display: block;
 }
 
 .priority-card {
@@ -268,6 +280,42 @@ label {
   background: var(--green);
   text-decoration: none;
   font-size: 13px;
+}
+
+.priority-compact {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.priority-compact div {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  background: #f8fbf8;
+}
+
+.priority-compact span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.priority-compact strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 24px;
+}
+
+.priority-compact a {
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  padding: 0 14px;
+  color: white;
+  background: var(--green);
+  text-decoration: none;
 }
 
 .workbench-link {
@@ -497,6 +545,68 @@ tbody tr.selected {
   background: #f8fbf8;
 }
 
+.pool-summary {
+  display: grid;
+  grid-template-columns: 0.38fr 1fr;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.pool-total {
+  display: grid;
+  place-content: center;
+  border-radius: 8px;
+  padding: 18px;
+  color: white;
+  background: linear-gradient(135deg, #1f7a4d, #1b5f8f);
+}
+
+.pool-total span {
+  color: #dff3e7;
+  font-size: 13px;
+}
+
+.pool-total strong {
+  font-size: 42px;
+}
+
+.stage-chart,
+.stage-bars {
+  display: grid;
+  gap: 10px;
+}
+
+.stage-row {
+  display: grid;
+  grid-template-columns: 96px 1fr 78px;
+  gap: 10px;
+  align-items: center;
+}
+
+.stage-row span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.stage-row strong {
+  font-size: 13px;
+  text-align: right;
+}
+
+.stage-track {
+  overflow: hidden;
+  height: 10px;
+  border-radius: 999px;
+  background: #e8eee9;
+}
+
+.stage-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--green), var(--blue));
+}
+
 .review-list span {
   color: var(--muted);
   font-size: 12px;
@@ -535,6 +645,7 @@ tbody tr.selected {
 
   .metrics-grid,
   .priority-board,
+  .priority-compact,
   .workspace-grid,
   .lower-grid {
     grid-template-columns: 1fr 1fr;
@@ -555,6 +666,7 @@ tbody tr.selected {
   .topbar,
   .metrics-grid,
   .priority-board,
+  .priority-compact,
   .workspace-grid,
   .lower-grid,
   .form-grid {
@@ -563,5 +675,9 @@ tbody tr.selected {
 
   .topbar {
     display: grid;
+  }
+
+  .pool-summary {
+    grid-template-columns: 1fr;
   }
 }

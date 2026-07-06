@@ -32,6 +32,10 @@ def create_application() -> FastAPI:
     def followup_workbench_page() -> FileResponse:
         return FileResponse(WEB_DIR / "followup_workbench.html")
 
+    @app.get("/customer-pool", include_in_schema=False)
+    def customer_pool_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "customer_pool.html")
+
     return app
 
 

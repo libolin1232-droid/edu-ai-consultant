@@ -18,7 +18,7 @@
         </div>
         <nav class="nav">
           <a class="active" href="#workspace">工作台</a>
-          <a href="#customers">客户池</a>
+          <a href="/customer-pool">客户池</a>
           <a href="#copilot">AI 建议</a>
           <a href="#review">经营复盘</a>
         </nav>
@@ -44,6 +44,7 @@
             <h1>咨询师转化工作台</h1>
           </div>
           <div class="top-actions">
+            <a class="ghost-link" href="/customer-pool">打开客户池</a>
             <button id="refreshBtn" class="ghost">刷新数据</button>
             <button id="seedBtn">跑一条演示链路</button>
           </div>
@@ -186,22 +187,16 @@
             <header>
               <div>
                 <p class="eyebrow">Customer Pool</p>
-                <h2>客户池</h2>
+                <h2>客户池概览</h2>
               </div>
+              <a class="text-link" href="/customer-pool">查看全部客户</a>
             </header>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>家长</th>
-                    <th>学校</th>
-                    <th>年级</th>
-                    <th>科目</th>
-                    <th>阶段</th>
-                  </tr>
-                </thead>
-                <tbody id="customerRows"></tbody>
-              </table>
+            <div class="pool-summary">
+              <div class="pool-total">
+                <span>总客户数</span>
+                <strong id="poolTotal">0</strong>
+              </div>
+              <div id="stageChart" class="stage-chart"></div>
             </div>
           </article>
 

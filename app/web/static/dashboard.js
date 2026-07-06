@@ -44,6 +44,15 @@ function renderMetrics() {
   $("metricStrategyTip").textContent = selectedSuggestion?.strategy_direction || "围绕年级特点和学科方法建立信任";
 }
 
+function priorityBuckets() {
+  return {
+    close: state.priorities.filter((item) => ["quoted_wait_close", "visited_wait_trial"].includes(item.current_stage)).length,
+    trial: state.priorities.filter((item) => ["contacted_wait_invite", "invited_wait_visit"].includes(item.current_stage)).length,
+    trust: state.priorities.filter((item) => item.last_objection === "consultant_not_trusted").length,
+    overdue: state.priorities.filter((item) => item.is_overdue).length,
+  };
+}
+
 function stageLabel(stage) {
   const labels = {
     new_lead: "新线索",
@@ -89,31 +98,7 @@ function formatDateTime(value) {
 }
 
 function renderCustomers() {
-  const rows = $("customerRows");
-  rows.innerHTML = "";
-  if (!state.customers.length) {
-    rows.innerHTML = `<tr><td colspan="5">暂无客户，先创建一条演示客户。</td></tr>`;
-    renderCustomerProfile(null);
-    return;
-  }
-
-  rows.innerHTML = state.customers
-    .map(
-      (item) => `
-        <tr data-customer-id="${item.customer_id}" class="${item.customer_id === state.selectedCustomerId ? "selected" : ""}">
-          <td>${item.parent_name}</td>
-          <td>${item.current_school || "未填写"}</td>
-          <td>${item.student_grade}</td>
-          <td>${item.intent_subject}</td>
-          <td>${stageLabel(item.current_stage)}</td>
-        </tr>
-      `,
-    )
-    .join("");
-
-  rows.querySelectorAll("tr[data-customer-id]").forEach((row) => {
-    row.addEventListener("click", () => selectCustomer(row.dataset.customerId));
-  });
+  renderCustomerPoolSummary();
   renderCustomerProfile(state.customers.find((item) => item.customer_id === state.selectedCustomerId) || state.customers[0]);
 }
 
@@ -124,20 +109,45 @@ function renderPriorities() {
     return;
   }
 
-  board.innerHTML = state.priorities
-    .map(
-      (item) => `
-        <article class="priority-card ${item.is_overdue ? "overdue" : ""}">
-          <div>
-            <span>${item.is_overdue ? "已超时" : "今日回访"} · ${formatDateTime(item.next_followup_at)}</span>
-            <strong>${item.parent_name} · ${item.student_grade}${item.intent_subject}</strong>
-            <p>${item.target}</p>
-            <small>上次卡点：${objectionLabel(item.last_objection)}；动作：${item.next_action}</small>
-          </div>
-          <a href="/followup-workbench?customerId=${item.customer_id}" target="_blank">进入跟进页</a>
-        </article>
-      `,
-    )
+  const buckets = priorityBuckets();
+  board.innerHTML = `
+    <div class="priority-compact">
+      <div><span>今日需回访</span><strong>${state.priorities.length}</strong></div>
+      <div><span>抓紧收单</span><strong>${buckets.close}</strong></div>
+      <div><span>预约试听</span><strong>${buckets.trial}</strong></div>
+      <div><span>信任补强</span><strong>${buckets.trust}</strong></div>
+      <div><span>已超时</span><strong>${buckets.overdue}</strong></div>
+      <a href="/customer-pool">查看名单</a>
+    </div>
+  `;
+}
+
+function stageCounts() {
+  return state.customers.reduce((acc, item) => {
+    acc[item.current_stage] = (acc[item.current_stage] || 0) + 1;
+    return acc;
+  }, {});
+}
+
+function renderCustomerPoolSummary() {
+  $("poolTotal").textContent = state.customers.length;
+  const chart = $("stageChart");
+  if (!state.customers.length) {
+    chart.innerHTML = `<div class="profile-empty">暂无客户数据。</div>`;
+    return;
+  }
+  const counts = stageCounts();
+  chart.innerHTML = Object.entries(counts)
+    .map(([stage, count]) => {
+      const percent = Math.round((count / state.customers.length) * 100);
+      return `
+        <div class="stage-row">
+          <span>${stageLabel(stage)}</span>
+          <div class="stage-track"><i style="width:${percent}%"></i></div>
+          <strong>${count}人 · ${percent}%</strong>
+        </div>
+      `;
+    })
     .join("");
 }
 
