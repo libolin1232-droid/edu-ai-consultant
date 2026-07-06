@@ -15,6 +15,7 @@
 4. 本地演示可先使用默认 SQLite：`.\.venv\Scripts\python.exe -m app.scripts.create_tables`
 5. 创建演示用户：`.\.venv\Scripts\python.exe -m app.scripts.seed_demo_data`
 6. 启动服务：`.\start_dev.ps1`
+7. 打开展示页：`http://127.0.0.1:8000/demo`
 
 ## 演示账号
 - 手机号：`13800000000`

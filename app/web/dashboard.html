@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>教培咨询师 AI 转化助手</title>
+    <link rel="stylesheet" href="/static/dashboard.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">AI</div>
+          <div>
+            <strong>转化助手</strong>
+            <span>K12 咨询工作台</span>
+          </div>
+        </div>
+        <nav class="nav">
+          <a class="active" href="#workspace">工作台</a>
+          <a href="#customers">客户池</a>
+          <a href="#copilot">AI 建议</a>
+          <a href="#review">经营复盘</a>
+        </nav>
+        <div class="login-box">
+          <label>演示账号</label>
+          <input id="mobile" value="13800000000" />
+          <label>密码</label>
+          <input id="password" type="password" value="demo123456" />
+          <button id="loginBtn">登录演示</button>
+          <p id="loginStatus">等待登录</p>
+        </div>
+      </aside>
+
+      <main class="main">
+        <section class="topbar">
+          <div>
+            <p class="eyebrow">Feishu-ready MVP Demo</p>
+            <h1>咨询师转化工作台</h1>
+          </div>
+          <div class="top-actions">
+            <button id="refreshBtn" class="ghost">刷新数据</button>
+            <button id="seedBtn">跑一条演示链路</button>
+          </div>
+        </section>
+
+        <section id="workspace" class="metrics-grid">
+          <article class="metric">
+            <span>客户数</span>
+            <strong id="metricCustomers">0</strong>
+            <small>当前咨询师可见客户</small>
+          </article>
+          <article class="metric">
+            <span>有效跟进</span>
+            <strong id="metricFollowups">0</strong>
+            <small>已记录沟通次数</small>
+          </article>
+          <article class="metric">
+            <span>AI 建议</span>
+            <strong id="metricSuggestions">0</strong>
+            <small>本页生成次数</small>
+          </article>
+          <article class="metric accent">
+            <span>主攻方向</span>
+            <strong>专业信任</strong>
+            <small>围绕年级特点和学科方法建立信任</small>
+          </article>
+        </section>
+
+        <section class="workspace-grid">
+          <article class="panel">
+            <header>
+              <div>
+                <p class="eyebrow">Step 1</p>
+                <h2>新建客户</h2>
+              </div>
+              <span class="badge">SOP 建档</span>
+            </header>
+            <div class="form-grid">
+              <label>家长称呼<input id="parentName" value="王女士" /></label>
+              <label>年级<input id="studentGrade" value="初二" /></label>
+              <label>意向科目<input id="intentSubject" value="数学" /></label>
+              <label>手机号<input id="phone" value="13900000000" /></label>
+              <label>线索来源
+                <select id="leadSource">
+                  <option value="walk_in">自然到店直访</option>
+                  <option value="parent_referral">家长转介绍</option>
+                  <option value="ad_lead">市场投放留资</option>
+                  <option value="private_domain">社群/微信私域</option>
+                </select>
+              </label>
+            </div>
+            <button id="createCustomerBtn">创建客户</button>
+          </article>
+
+          <article class="panel">
+            <header>
+              <div>
+                <p class="eyebrow">Step 2</p>
+                <h2>记录跟进</h2>
+              </div>
+              <span class="badge">自然语言 + 结构化</span>
+            </header>
+            <label class="wide">本次沟通摘要
+              <textarea id="summary">家长关注初二数学难度变化，担心孩子跟不上，愿意周末来测评，但说还要考虑一下。</textarea>
+            </label>
+            <div class="form-grid">
+              <label>当前阶段
+                <select id="stage">
+                  <option value="contacted_wait_invite">已建立联系待邀约</option>
+                  <option value="invited_wait_visit">已邀约待到访</option>
+                  <option value="visited_wait_trial">已到访待试听</option>
+                </select>
+              </label>
+              <label>主抗拒点
+                <select id="objection">
+                  <option value="need_consideration">家长要再考虑</option>
+                  <option value="consultant_not_trusted">对咨询专业度不够信任</option>
+                  <option value="price_high">价格太高</option>
+                  <option value="studying_elsewhere">已在别家补习</option>
+                  <option value="distance_far">距离太远</option>
+                </select>
+              </label>
+              <label>下次动作<input id="nextAction" value="确认周末到店测评时间" /></label>
+            </div>
+            <button id="createFollowupBtn">提交跟进</button>
+          </article>
+
+          <article id="copilot" class="panel copilot">
+            <header>
+              <div>
+                <p class="eyebrow">Step 3</p>
+                <h2>AI Copilot</h2>
+              </div>
+              <span class="badge hot">规则优先</span>
+            </header>
+            <div class="ai-output" id="aiOutput">
+              <strong>等待生成建议</strong>
+              <p>提交有效跟进后，系统会给出推进方向、参考话术、信心反馈和学科知识点。</p>
+            </div>
+            <button id="suggestBtn">生成 AI 建议</button>
+          </article>
+        </section>
+
+        <section class="lower-grid">
+          <article id="customers" class="panel">
+            <header>
+              <div>
+                <p class="eyebrow">Customer Pool</p>
+                <h2>客户池</h2>
+              </div>
+            </header>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>家长</th>
+                    <th>年级</th>
+                    <th>科目</th>
+                    <th>阶段</th>
+                  </tr>
+                </thead>
+                <tbody id="customerRows"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article id="review" class="panel review">
+            <header>
+              <div>
+                <p class="eyebrow">Review</p>
+                <h2>本周复盘模拟</h2>
+              </div>
+            </header>
+            <div class="review-list">
+              <div><span>高频流失原因</span><strong>专业信任不足</strong></div>
+              <div><span>建议补强语料</span><strong>初二数学阶段难点</strong></div>
+              <div><span>主管动作</span><strong>复盘邀约话术与跟进频率</strong></div>
+            </div>
+          </article>
+        </section>
+
+        <p class="toast" id="toast"></p>
+      </main>
+    </div>
+    <script src="/static/dashboard.js"></script>
+  </body>
+</html>
