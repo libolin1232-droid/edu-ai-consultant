@@ -215,6 +215,67 @@ label {
   margin-bottom: 18px;
 }
 
+.priority-panel {
+  margin-bottom: 18px;
+}
+
+.priority-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.priority-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px;
+  background: #f8fbf8;
+}
+
+.priority-card.overdue {
+  border-color: #e0a14b;
+  background: #fff8eb;
+}
+
+.priority-card span,
+.priority-card small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.priority-card strong {
+  display: block;
+  margin: 6px 0;
+}
+
+.priority-card p {
+  margin: 0 0 8px;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.priority-card a,
+.workbench-link {
+  align-self: center;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  padding: 9px 12px;
+  color: white;
+  background: var(--green);
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.workbench-link {
+  display: inline-flex;
+  justify-content: center;
+  margin-top: 4px;
+}
+
 .metric,
 .panel {
   border: 1px solid rgba(31, 122, 77, 0.12);
@@ -473,6 +534,7 @@ tbody tr.selected {
   }
 
   .metrics-grid,
+  .priority-board,
   .workspace-grid,
   .lower-grid {
     grid-template-columns: 1fr 1fr;
@@ -492,6 +554,7 @@ tbody tr.selected {
 
   .topbar,
   .metrics-grid,
+  .priority-board,
   .workspace-grid,
   .lower-grid,
   .form-grid {

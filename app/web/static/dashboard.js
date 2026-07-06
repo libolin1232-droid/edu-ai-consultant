@@ -1,7 +1,8 @@
 const state = {
-  token: "",
+  token: localStorage.getItem("eduAiToken") || "",
   customers: [],
   followups: [],
+  priorities: [],
   suggestions: {},
   selectedCustomerId: "",
   selectedFollowupId: "",
@@ -59,6 +60,34 @@ function stageLabel(stage) {
   return labels[stage] || stage;
 }
 
+function objectionLabel(objection) {
+  const labels = {
+    price_high: "价格太高",
+    studying_elsewhere: "已在别家",
+    distance_far: "距离太远",
+    schedule_conflict: "时间不合适",
+    need_consideration: "考虑一下",
+    child_unwilling: "孩子不愿意",
+    effect_uncertain: "对效果不确定",
+    consultant_not_trusted: "专业信任不足",
+    progress_mismatch_need_custom_class: "进度不匹配",
+    demand_not_urgent: "需求不紧急",
+    just_asking: "仅咨询了解",
+    insufficient_information: "信息不足",
+  };
+  return labels[objection] || "待判断";
+}
+
+function formatDateTime(value) {
+  if (!value) return "需安排";
+  return new Date(value).toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function renderCustomers() {
   const rows = $("customerRows");
   rows.innerHTML = "";
@@ -86,6 +115,30 @@ function renderCustomers() {
     row.addEventListener("click", () => selectCustomer(row.dataset.customerId));
   });
   renderCustomerProfile(state.customers.find((item) => item.customer_id === state.selectedCustomerId) || state.customers[0]);
+}
+
+function renderPriorities() {
+  const board = $("priorityBoard");
+  if (!state.priorities.length) {
+    board.innerHTML = `<div class="profile-empty">今天暂时没有到期回访客户。可以从客户池继续推进高潜客户。</div>`;
+    return;
+  }
+
+  board.innerHTML = state.priorities
+    .map(
+      (item) => `
+        <article class="priority-card ${item.is_overdue ? "overdue" : ""}">
+          <div>
+            <span>${item.is_overdue ? "已超时" : "今日回访"} · ${formatDateTime(item.next_followup_at)}</span>
+            <strong>${item.parent_name} · ${item.student_grade}${item.intent_subject}</strong>
+            <p>${item.target}</p>
+            <small>上次卡点：${objectionLabel(item.last_objection)}；动作：${item.next_action}</small>
+          </div>
+          <a href="/followup-workbench?customerId=${item.customer_id}" target="_blank">进入跟进页</a>
+        </article>
+      `,
+    )
+    .join("");
 }
 
 function boolLabel(value) {
@@ -130,6 +183,7 @@ function renderCustomerProfile(customer) {
       <strong>${suggestion?.strategy_direction || "先补充有效跟进，再生成攻单建议"}</strong>
       <p>${suggestion?.recommended_script || "建议先围绕家长最关心的学习阶段变化、机构专业度和到访测评价值展开。"}</p>
     </div>
+    <a class="workbench-link" href="/followup-workbench?customerId=${customer.customer_id}" target="_blank">打开独立跟进页</a>
   `;
 }
 
@@ -150,6 +204,7 @@ async function login() {
     }),
   });
   state.token = data.access_token;
+  localStorage.setItem("eduAiToken", state.token);
   $("loginBox").classList.add("hidden");
   $("userCard").classList.remove("hidden");
   $("userName").textContent = data.user.name;
@@ -165,6 +220,7 @@ async function refreshData() {
   }
   state.customers = await api("/api/v1/customers");
   state.followups = await api("/api/v1/followups");
+  state.priorities = await api("/api/v1/followups/today-priorities");
   if (state.customers[0]) {
     state.selectedCustomerId = state.selectedCustomerId || state.customers[0].customer_id;
   }
@@ -173,6 +229,7 @@ async function refreshData() {
     state.selectedFollowupId = selectedFollowup?.followup_id || state.followups[0].followup_id;
   }
   renderCustomers();
+  renderPriorities();
   renderMetrics();
 }
 
@@ -286,3 +343,8 @@ bind("seedBtn", runSeedFlow);
 
 renderCustomers();
 renderMetrics();
+if (state.token) {
+  $("loginBox").classList.add("hidden");
+  $("userCard").classList.remove("hidden");
+  refreshData().catch((error) => toast(error.message));
+}

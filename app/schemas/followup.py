@@ -116,3 +116,21 @@ class FollowupParseRequest(BaseModel):
 class FollowupParseResponse(BaseModel):
     parsed_result: dict[str, str | bool | None]
     missing_fields: list[str]
+
+
+class TodayPriorityResponse(BaseModel):
+    customer_id: UUID
+    parent_name: str
+    student_name: str | None = None
+    student_grade: str
+    intent_subject: str
+    phone: str
+    current_school: str | None = None
+    current_stage: CustomerStage
+    followup_id: UUID | None = None
+    next_followup_at: datetime | None = None
+    next_action: str
+    last_objection: PrimaryObjection | None = None
+    last_summary: str | None = None
+    target: str
+    is_overdue: bool

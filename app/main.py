@@ -28,6 +28,10 @@ def create_application() -> FastAPI:
     def demo_page() -> FileResponse:
         return FileResponse(WEB_DIR / "dashboard.html")
 
+    @app.get("/followup-workbench", include_in_schema=False)
+    def followup_workbench_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "followup_workbench.html")
+
     return app
 
 

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>独立跟进工作台</title>
+    <link rel="stylesheet" href="/static/dashboard.css" />
+    <link rel="stylesheet" href="/static/followup_workbench.css" />
+  </head>
+  <body>
+    <main class="call-page">
+      <section class="call-header">
+        <div>
+          <p class="eyebrow">Call Workbench</p>
+          <h1 id="callTitle">独立跟进页</h1>
+          <p id="callSubtitle">打电话时参照客户画像、历史沟通和本次目标。</p>
+        </div>
+        <div class="top-actions">
+          <a class="back-link" href="/demo">返回工作台</a>
+          <button id="refreshBtn" class="ghost">刷新</button>
+        </div>
+      </section>
+
+      <section class="call-goal">
+        <span>本次通话目标</span>
+        <strong id="callGoal">读取客户信息中...</strong>
+      </section>
+
+      <section class="call-layout">
+        <aside class="panel">
+          <header>
+            <div>
+              <p class="eyebrow">Profile</p>
+              <h2>客户画像</h2>
+            </div>
+          </header>
+          <div id="profileBox" class="profile-empty">等待加载客户画像。</div>
+        </aside>
+
+        <section class="panel">
+          <header>
+            <div>
+              <p class="eyebrow">Follow-up</p>
+              <h2>本次跟进记录</h2>
+            </div>
+            <span class="badge">边聊边记</span>
+          </header>
+          <label class="wide">通话速记
+            <textarea id="summary">家长今天重点关注孩子当前阶段是否还能追上，希望先了解测评价值和班型匹配。</textarea>
+          </label>
+          <div class="form-grid">
+            <label>当前阶段
+              <select id="stage">
+                <option value="contacted_wait_invite">已建立联系待邀约</option>
+                <option value="invited_wait_visit">已邀约待到访</option>
+                <option value="visited_wait_trial">已到访待试听</option>
+                <option value="quoted_wait_close">已报价待成交</option>
+              </select>
+            </label>
+            <label>主抗拒点
+              <select id="objection">
+                <option value="consultant_not_trusted">专业信任不足</option>
+                <option value="need_consideration">家长要再考虑</option>
+                <option value="price_high">价格太高</option>
+                <option value="studying_elsewhere">已在别家补习</option>
+                <option value="distance_far">距离太远</option>
+                <option value="progress_mismatch_need_custom_class">进度不匹配需组班</option>
+              </select>
+            </label>
+            <label>真实原因推测<input id="realReason" value="对机构专业度和班型匹配仍不够确定" /></label>
+            <label>下次动作<input id="nextAction" value="确认到校测评时间并发送年级难点说明" /></label>
+          </div>
+          <button id="saveFollowupBtn">保存跟进并生成建议</button>
+        </section>
+
+        <aside class="panel">
+          <header>
+            <div>
+              <p class="eyebrow">Reference</p>
+              <h2>通话参照</h2>
+            </div>
+          </header>
+          <div class="strategy-box">
+            <span>建议先聊</span>
+            <p id="talkingPoint">初二数学进入函数、几何综合和压轴题雏形阶段，家长需要先相信我们能判断问题。</p>
+          </div>
+          <div id="aiOutput" class="ai-output">
+            <strong>等待本次跟进建议</strong>
+            <p>保存跟进后，这里会展示攻单方向、参考话术和信心反馈。</p>
+          </div>
+        </aside>
+      </section>
+
+      <section class="panel history-panel">
+        <header>
+          <div>
+            <p class="eyebrow">Timeline</p>
+            <h2>历史跟进</h2>
+          </div>
+        </header>
+        <div id="historyList" class="timeline-list"></div>
+      </section>
+
+      <p class="toast" id="toast"></p>
+    </main>
+    <script src="/static/followup_workbench.js"></script>
+  </body>
+</html>
