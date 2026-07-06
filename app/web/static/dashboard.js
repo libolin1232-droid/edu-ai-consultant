@@ -2,7 +2,7 @@ const state = {
   token: "",
   customers: [],
   followups: [],
-  suggestions: 0,
+  suggestions: {},
   selectedCustomerId: "",
   selectedFollowupId: "",
 };
@@ -36,8 +36,11 @@ async function api(path, options = {}) {
 
 function renderMetrics() {
   $("metricCustomers").textContent = state.customers.length;
-  $("metricFollowups").textContent = state.followups.length;
-  $("metricSuggestions").textContent = state.suggestions;
+  $("metricFollowups").textContent = state.customers.filter((item) => !["won", "lost"].includes(item.current_stage)).length;
+  $("metricTrustRisk").textContent = state.followups.filter((item) => item.primary_objection === "consultant_not_trusted").length;
+  const selectedSuggestion = state.suggestions[state.selectedFollowupId];
+  $("metricStrategy").textContent = selectedSuggestion ? "攻单建议已生成" : "先建信任";
+  $("metricStrategyTip").textContent = selectedSuggestion?.strategy_direction || "围绕年级特点和学科方法建立信任";
 }
 
 function stageLabel(stage) {
@@ -60,15 +63,17 @@ function renderCustomers() {
   const rows = $("customerRows");
   rows.innerHTML = "";
   if (!state.customers.length) {
-    rows.innerHTML = `<tr><td colspan="4">暂无客户，先创建一条演示客户。</td></tr>`;
+    rows.innerHTML = `<tr><td colspan="5">暂无客户，先创建一条演示客户。</td></tr>`;
+    renderCustomerProfile(null);
     return;
   }
 
   rows.innerHTML = state.customers
     .map(
       (item) => `
-        <tr>
+        <tr data-customer-id="${item.customer_id}" class="${item.customer_id === state.selectedCustomerId ? "selected" : ""}">
           <td>${item.parent_name}</td>
+          <td>${item.current_school || "未填写"}</td>
           <td>${item.student_grade}</td>
           <td>${item.intent_subject}</td>
           <td>${stageLabel(item.current_stage)}</td>
@@ -76,6 +81,64 @@ function renderCustomers() {
       `,
     )
     .join("");
+
+  rows.querySelectorAll("tr[data-customer-id]").forEach((row) => {
+    row.addEventListener("click", () => selectCustomer(row.dataset.customerId));
+  });
+  renderCustomerProfile(state.customers.find((item) => item.customer_id === state.selectedCustomerId) || state.customers[0]);
+}
+
+function boolLabel(value) {
+  if (value === true) return "是";
+  if (value === false) return "否";
+  return "未填写";
+}
+
+function renderCustomerProfile(customer) {
+  const node = $("customerProfile");
+  if (!customer) {
+    node.className = "profile-empty";
+    node.textContent = "请选择客户，查看家长画像、学习风险、当前阶段和攻单建议。";
+    return;
+  }
+
+  const latestFollowup = state.followups.find((item) => item.customer_id === customer.customer_id);
+  const suggestion = latestFollowup ? state.suggestions[latestFollowup.followup_id] : null;
+  node.className = "profile-card";
+  node.innerHTML = `
+    <div class="profile-title">
+      <div>
+        <strong>${customer.parent_name}</strong>
+        <span>${customer.student_name || "学生姓名未填写"} · ${customer.student_grade} · ${customer.intent_subject}</span>
+      </div>
+      <span class="badge">${stageLabel(customer.current_stage)}</span>
+    </div>
+    <div class="profile-grid">
+      <div><span>家长电话</span><strong>${customer.phone}</strong></div>
+      <div><span>在读学校</span><strong>${customer.current_school || "未填写"}</strong></div>
+      <div><span>成绩层级</span><strong>${customer.current_score_level || "未填写"}</strong></div>
+      <div><span>距离校区</span><strong>${customer.distance_km ?? "未填"} km</strong></div>
+      <div><span>正在别家学习</span><strong>${boolLabel(customer.is_learning_elsewhere)}</strong></div>
+      <div><span>历史补习经历</span><strong>${boolLabel(customer.has_previous_tutoring)}</strong></div>
+    </div>
+    <div class="strategy-box">
+      <span>学习现状</span>
+      <p>${customer.current_learning_status || "暂无学习现状记录。"}</p>
+    </div>
+    <div class="strategy-box">
+      <span>当前 AI 攻单建议</span>
+      <strong>${suggestion?.strategy_direction || "先补充有效跟进，再生成攻单建议"}</strong>
+      <p>${suggestion?.recommended_script || "建议先围绕家长最关心的学习阶段变化、机构专业度和到访测评价值展开。"}</p>
+    </div>
+  `;
+}
+
+function selectCustomer(customerId) {
+  state.selectedCustomerId = customerId;
+  const latestFollowup = state.followups.find((item) => item.customer_id === customerId);
+  state.selectedFollowupId = latestFollowup?.followup_id || "";
+  renderCustomers();
+  renderMetrics();
 }
 
 async function login() {
@@ -87,6 +150,9 @@ async function login() {
     }),
   });
   state.token = data.access_token;
+  $("loginBox").classList.add("hidden");
+  $("userCard").classList.remove("hidden");
+  $("userName").textContent = data.user.name;
   $("loginStatus").textContent = `已登录：${data.user.name}`;
   toast("登录成功，可以开始演示。");
   await refreshData();
@@ -100,10 +166,11 @@ async function refreshData() {
   state.customers = await api("/api/v1/customers");
   state.followups = await api("/api/v1/followups");
   if (state.customers[0]) {
-    state.selectedCustomerId = state.customers[0].customer_id;
+    state.selectedCustomerId = state.selectedCustomerId || state.customers[0].customer_id;
   }
   if (state.followups[0]) {
-    state.selectedFollowupId = state.followups[0].followup_id;
+    const selectedFollowup = state.followups.find((item) => item.customer_id === state.selectedCustomerId);
+    state.selectedFollowupId = selectedFollowup?.followup_id || state.followups[0].followup_id;
   }
   renderCustomers();
   renderMetrics();
@@ -114,10 +181,17 @@ async function createCustomer() {
     method: "POST",
     body: JSON.stringify({
       parent_name: $("parentName").value,
+      student_name: $("studentName").value,
       student_grade: $("studentGrade").value,
       intent_subject: $("intentSubject").value,
       lead_source: $("leadSource").value,
       phone: $("phone").value,
+      wechat_id: $("wechatId").value,
+      current_school: $("currentSchool").value,
+      current_score_level: $("scoreLevel").value,
+      distance_km: Number($("distanceKm").value || 0),
+      is_learning_elsewhere: $("learningElsewhere").value === "true",
+      current_learning_status: $("learningStatus").value,
     }),
   });
   state.selectedCustomerId = data.customer_id;
@@ -177,9 +251,10 @@ async function generateSuggestion() {
   const data = await api(`/api/v1/ai/followups/${state.selectedFollowupId}/suggestions`, {
     method: "POST",
   });
-  state.suggestions += 1;
+  state.suggestions[state.selectedFollowupId] = data;
   renderSuggestion(data);
   renderMetrics();
+  renderCustomerProfile(state.customers.find((item) => item.customer_id === state.selectedCustomerId));
   toast("AI 建议已生成。");
 }
 

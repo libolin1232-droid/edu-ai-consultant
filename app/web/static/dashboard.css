@@ -153,6 +153,29 @@ label {
   font-size: 12px;
 }
 
+.hidden {
+  display: none !important;
+}
+
+.user-card {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 8px;
+  color: #123d2a;
+  background: #dff3e7;
+}
+
+.user-card span,
+.user-card small {
+  color: #3c6c54;
+  font-size: 12px;
+}
+
+.user-card strong {
+  font-size: 18px;
+}
+
 .main {
   padding: 28px;
 }
@@ -228,13 +251,13 @@ label {
 
 .workspace-grid {
   display: grid;
-  grid-template-columns: 1fr 1.1fr 1fr;
+  grid-template-columns: 1.3fr 1fr 1fr;
   gap: 18px;
 }
 
 .lower-grid {
   display: grid;
-  grid-template-columns: 1.25fr 0.75fr;
+  grid-template-columns: 1.2fr 1fr 0.85fr;
   gap: 18px;
   margin-top: 18px;
 }
@@ -275,6 +298,10 @@ label {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 14px;
+}
+
+.form-grid .wide {
+  grid-column: 1 / -1;
 }
 
 .wide {
@@ -320,6 +347,80 @@ td {
 th {
   color: var(--muted);
   font-size: 13px;
+}
+
+tbody tr {
+  cursor: pointer;
+}
+
+tbody tr:hover {
+  background: #f1f8f3;
+}
+
+tbody tr.selected {
+  background: var(--green-2);
+}
+
+.profile-empty {
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.profile-card {
+  display: grid;
+  gap: 14px;
+}
+
+.profile-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.profile-title strong {
+  display: block;
+  font-size: 22px;
+}
+
+.profile-title span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.profile-grid div,
+.strategy-box {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  background: #f8fbf8;
+}
+
+.profile-grid span,
+.strategy-box span {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.profile-grid strong,
+.strategy-box strong {
+  display: block;
+}
+
+.strategy-box p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  line-height: 1.6;
 }
 
 .review-list {
@@ -377,7 +478,9 @@ th {
     grid-template-columns: 1fr 1fr;
   }
 
-  .copilot {
+  .customer-form-panel,
+  .copilot,
+  .profile-panel {
     grid-column: 1 / -1;
   }
 }
