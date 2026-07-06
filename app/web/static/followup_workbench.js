@@ -2,6 +2,7 @@ const state = {
   token: localStorage.getItem("eduAiToken") || "",
   customer: null,
   followups: [],
+  allFollowups: [],
 };
 
 const $ = (id) => document.getElementById(id);
@@ -61,6 +62,53 @@ function tomorrowIso() {
   date.setDate(date.getDate() + 1);
   date.setHours(10, 0, 0, 0);
   return date.toISOString();
+}
+
+function isScheduleStage(stage) {
+  return ["invited_wait_visit", "visited_wait_trial"].includes(stage);
+}
+
+function toDatetimeLocalValue(date) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function defaultScheduleValue() {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  date.setHours(10, 0, 0, 0);
+  return toDatetimeLocalValue(date);
+}
+
+function updateStageFields() {
+  const stage = $("stage").value;
+  const scheduleMode = isScheduleStage(stage);
+  $("objectionField").classList.toggle("hidden", scheduleMode);
+  $("scheduleField").classList.toggle("hidden", !scheduleMode);
+  if (scheduleMode && !$("scheduledAt").value) {
+    $("scheduledAt").value = defaultScheduleValue();
+  }
+  if (stage === "invited_wait_visit") {
+    $("nextAction").value = "确认来访时间并提前发送测评价值说明";
+  } else if (stage === "visited_wait_trial") {
+    $("nextAction").value = "确认试听/测评时间并提醒家长携带试卷";
+  }
+}
+
+function selectedNextFollowupAt() {
+  if (isScheduleStage($("stage").value)) {
+    return new Date($("scheduledAt").value).toISOString();
+  }
+  return tomorrowIso();
+}
+
+function findScheduleConflicts(nextTimeIso) {
+  const nextTime = new Date(nextTimeIso).getTime();
+  return state.allFollowups.filter((item) => {
+    if (!item.next_followup_at || item.customer_id === customerId) return false;
+    const existingTime = new Date(item.next_followup_at).getTime();
+    return Math.abs(existingTime - nextTime) < 60 * 60 * 1000;
+  });
 }
 
 function renderProfile() {
@@ -134,9 +182,11 @@ async function loadPage() {
   }
   state.customer = await api(`/api/v1/customers/${customerId}`);
   state.followups = await api(`/api/v1/followups?customer_id=${customerId}`);
+  state.allFollowups = await api("/api/v1/followups");
   renderProfile();
   renderHistory();
   renderGoal();
+  updateStageFields();
 }
 
 function renderSuggestion(data) {
@@ -149,6 +199,16 @@ function renderSuggestion(data) {
 }
 
 async function saveFollowup() {
+  const nextFollowupAt = selectedNextFollowupAt();
+  if (isScheduleStage($("stage").value)) {
+    const conflicts = findScheduleConflicts(nextFollowupAt);
+    if (conflicts.length) {
+      const names = conflicts.map((item) => new Date(item.next_followup_at).toLocaleString("zh-CN")).join("、");
+      const confirmed = window.confirm(`该时间段已有其他邀约安排：${names}。仍然保存吗？`);
+      if (!confirmed) return;
+    }
+  }
+
   const followup = await api("/api/v1/followups", {
     method: "POST",
     body: JSON.stringify({
@@ -158,13 +218,13 @@ async function saveFollowup() {
       is_valid_contact: true,
       stage_at_followup: $("stage").value,
       surface_feedback: "电话沟通后记录",
-      primary_objection: $("objection").value,
+      primary_objection: isScheduleStage($("stage").value) ? "need_consideration" : $("objection").value,
       guessed_real_reason: $("realReason").value,
       willing_to_visit: true,
       willing_to_trial: true,
       communication_summary: $("summary").value,
       next_action: $("nextAction").value,
-      next_followup_at: tomorrowIso(),
+      next_followup_at: nextFollowupAt,
       raw_input_text: $("summary").value,
     }),
   });
@@ -178,4 +238,5 @@ async function saveFollowup() {
 
 $("refreshBtn").addEventListener("click", () => loadPage().catch((error) => toast(error.message)));
 $("saveFollowupBtn").addEventListener("click", () => saveFollowup().catch((error) => toast(error.message)));
+$("stage").addEventListener("change", updateStageFields);
 loadPage().catch((error) => toast(error.message));

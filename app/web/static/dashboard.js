@@ -117,7 +117,7 @@ function renderPriorities() {
       <div><span>预约试听</span><strong>${buckets.trial}</strong></div>
       <div><span>信任补强</span><strong>${buckets.trust}</strong></div>
       <div><span>已超时</span><strong>${buckets.overdue}</strong></div>
-      <a href="/customer-pool">查看名单</a>
+      <a href="/followup-calendar">跟进日历</a>
     </div>
   `;
 }

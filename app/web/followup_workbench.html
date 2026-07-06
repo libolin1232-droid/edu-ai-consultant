@@ -17,6 +17,7 @@
         </div>
         <div class="top-actions">
           <a class="back-link" href="/demo">返回工作台</a>
+          <a class="back-link" href="/followup-calendar">跟进日历</a>
           <button id="refreshBtn" class="ghost">刷新</button>
         </div>
       </section>
@@ -57,7 +58,7 @@
                 <option value="quoted_wait_close">已报价待成交</option>
               </select>
             </label>
-            <label>主抗拒点
+            <label id="objectionField">主抗拒点
               <select id="objection">
                 <option value="consultant_not_trusted">专业信任不足</option>
                 <option value="need_consideration">家长要再考虑</option>
@@ -66,6 +67,9 @@
                 <option value="distance_far">距离太远</option>
                 <option value="progress_mismatch_need_custom_class">进度不匹配需组班</option>
               </select>
+            </label>
+            <label id="scheduleField" class="hidden">来访/试听时间
+              <input id="scheduledAt" type="datetime-local" />
             </label>
             <label>真实原因推测<input id="realReason" value="对机构专业度和班型匹配仍不够确定" /></label>
             <label>下次动作<input id="nextAction" value="确认到校测评时间并发送年级难点说明" /></label>

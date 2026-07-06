@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>跟进日历</title>
+    <link rel="stylesheet" href="/static/dashboard.css" />
+    <link rel="stylesheet" href="/static/followup_calendar.css" />
+  </head>
+  <body>
+    <main class="calendar-page">
+      <section class="calendar-header">
+        <div>
+          <p class="eyebrow">Follow-up Calendar</p>
+          <h1>跟进日历</h1>
+          <p>按时间纵览邀约上门、试听和重点回访安排。</p>
+        </div>
+        <div class="top-actions">
+          <a class="back-link" href="/demo">返回工作台</a>
+          <button id="prevWeekBtn" class="ghost">上一周</button>
+          <button id="todayBtn" class="ghost">本周</button>
+          <button id="nextWeekBtn" class="ghost">下一周</button>
+        </div>
+      </section>
+
+      <section class="calendar-summary">
+        <article class="metric">
+          <span>本周安排</span>
+          <strong id="weekTotal">0</strong>
+          <small>含回访、到访、试听</small>
+        </article>
+        <article class="metric">
+          <span>邀约到访</span>
+          <strong id="visitTotal">0</strong>
+          <small>需要确认到校时间</small>
+        </article>
+        <article class="metric">
+          <span>试听/测评</span>
+          <strong id="trialTotal">0</strong>
+          <small>需要提前准备接待</small>
+        </article>
+        <article class="metric accent">
+          <span>时间冲突</span>
+          <strong id="conflictTotal">0</strong>
+          <small>同一小时内多位客户</small>
+        </article>
+      </section>
+
+      <section class="panel calendar-shell">
+        <header>
+          <div>
+            <p class="eyebrow" id="weekLabel">Week</p>
+            <h2>周视图</h2>
+          </div>
+          <span class="badge">点击日程可查看和修改时间</span>
+        </header>
+        <div id="calendarGrid" class="calendar-grid"></div>
+      </section>
+
+      <div id="eventModal" class="modal hidden">
+        <div class="modal-card">
+          <header>
+            <div>
+              <p class="eyebrow">Schedule Detail</p>
+              <h2 id="modalTitle">日程详情</h2>
+            </div>
+            <button id="closeModalBtn" class="ghost">关闭</button>
+          </header>
+          <div id="modalBody" class="modal-body"></div>
+          <label>修改时间
+            <input id="modalTime" type="datetime-local" />
+          </label>
+          <div class="modal-actions">
+            <button id="saveTimeBtn">保存时间</button>
+            <a id="openWorkbenchLink" class="workbench-link" target="_blank">进入跟进页</a>
+          </div>
+        </div>
+      </div>
+
+      <p class="toast" id="toast"></p>
+    </main>
+    <script src="/static/followup_calendar.js"></script>
+  </body>
+</html>
