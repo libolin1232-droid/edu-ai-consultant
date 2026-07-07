@@ -18,6 +18,10 @@ env/
 *.sqlite
 *.sqlite3
 
+# Local source materials can be large or copyright-sensitive.
+context-pack/source-materials/*
+!context-pack/source-materials/.gitkeep
+
 # IDE/editor
 .idea/
 .vscode/

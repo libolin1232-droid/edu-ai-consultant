@@ -9,6 +9,7 @@
 3. `03_next_plan.md`
 4. `04_new_chat_prompt.md`
 5. `05_knowledge_base_plan.md`
+6. `knowledge-base/README.md`
 
 ## 使用方式
 
@@ -25,3 +26,13 @@ D:\教培ai项目\context-pack\source-materials
 ```
 
 后续可以使用已安装的 `book-to-skill` 把资料先整理成结构化知识，再由项目内的知识库功能吸收。
+
+## 知识库整理入口
+
+第一批原始资料放入后，知识库整理工作台位于：
+
+```text
+D:\教培ai项目\context-pack\knowledge-base
+```
+
+这里记录了资料清单、销售转化知识体系、创意营销案例库、去重导入规则、资料缺口和首批可导入场景。
