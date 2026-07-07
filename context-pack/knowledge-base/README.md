@@ -18,22 +18,40 @@
 ## 建议阅读顺序
 
 1. `source_inventory_v1.md`
-2. `sales_conversion_system_v1.md`
-3. `creative_marketing_cases_v1.md`
-4. `dedupe_and_import_rules_v1.md`
-5. `first_import_candidates_v1.md`
-6. `subject_knowledge_sources_v1.md`
-7. `readable_docx_report_v2.md`
-8. `unreadable_materials_v1.md`
-9. `school_info_strategy_v1.md`
-10. `product_and_class_model_v1.md`
-11. `material_gaps_v1.md`
+2. `readable_docx_report_v2.md`
+3. `seed-data/README.md`
+4. `sales_conversion_system_v1.md`
+5. `creative_marketing_cases_v1.md`
+6. `dedupe_and_import_rules_v1.md`
+7. `first_import_candidates_v1.md`
+8. `subject_knowledge_sources_v1.md`
+9. `unreadable_materials_v1.md`
+10. `school_info_strategy_v1.md`
+11. `product_and_class_model_v1.md`
+12. `material_gaps_v1.md`
+
+## 种子数据
+
+第一版可导入知识库的结构化种子数据位于：
+
+```text
+context-pack\knowledge-base\seed-data
+```
+
+当前包含：
+
+- `import_schema_v1.md`：知识条目导入结构。
+- `sales_knowledge_seed_v1.md`：销售话术和抗拒点处理种子数据。
+- `subject_knowledge_seed_v1.md`：学科知识和学习方法种子数据。
+- `student_psychology_seed_v1.md`：年级心理特点和学生画像种子数据。
 
 ## 与产品功能的关系
 
-后续产品内知识库建议分成两个模块：
+后续产品内知识库建议分成四个模块：
 
 - `SalesKnowledgeItem`：销售转化知识条目。
+- `SubjectKnowledgeItem`：学科知识、学习方法、年级特点条目。
+- `StudentPsychologyItem`：学生心理特点和沟通建议条目。
 - `InspirationCase`：营销/故事/案例启发条目。
 
 AI 给咨询师建议时，应先返回主策略、关键话术、知识点提示，再按相似场景可选返回 1 个启发案例。
