@@ -22,7 +22,11 @@
 3. `creative_marketing_cases_v1.md`
 4. `dedupe_and_import_rules_v1.md`
 5. `first_import_candidates_v1.md`
-6. `material_gaps_v1.md`
+6. `subject_knowledge_sources_v1.md`
+7. `unreadable_materials_v1.md`
+8. `school_info_strategy_v1.md`
+9. `product_and_class_model_v1.md`
+10. `material_gaps_v1.md`
 
 ## 与产品功能的关系
 

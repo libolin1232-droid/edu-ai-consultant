@@ -30,6 +30,7 @@ context-pack/source-materials/*
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+tmp/
 
 # OS
 Thumbs.db
