@@ -3,7 +3,106 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
 from app.models.ai_suggestion import AISuggestion, AISuggestionStatus, AISuggestionType
-from app.models.followup import CustomerFollowup
+from app.models.customer import Customer
+from app.models.followup import CustomerFollowup, PrimaryObjection
+
+
+def _customer_context(db: Session, followup: CustomerFollowup) -> dict[str, str]:
+    customer = db.get(Customer, followup.customer_id)
+    if not customer:
+        return {
+            "grade": "当前年级",
+            "subject": "目标科目",
+            "school": "在读学校",
+            "score_level": "当前成绩层级",
+        }
+
+    return {
+        "grade": customer.student_grade,
+        "subject": customer.intent_subject,
+        "school": customer.current_school or "在读学校未填写",
+        "score_level": customer.current_score_level or "成绩层级未填写",
+    }
+
+
+def _strategy_by_objection(
+    objection: PrimaryObjection,
+    context: dict[str, str],
+) -> dict[str, str | None]:
+    grade = context["grade"]
+    subject = context["subject"]
+    school = context["school"]
+    score_level = context["score_level"]
+
+    rules: dict[PrimaryObjection, dict[str, str | None]] = {
+        PrimaryObjection.PRICE_HIGH: {
+            "conflict_warning": "家长关注价格时，先不要急着降价或解释优惠，先确认家长是否认可问题诊断和提分路径。",
+            "strategy_direction": "先重塑课程价值，再拆解预算顾虑，最后锁定一次低风险测评或试听。",
+            "recommended_script": f"我理解您会关注费用。我们先不急着谈报课，先把孩子{grade}{subject}到底卡在哪里判断清楚。如果问题只是刷题量不够，方案会轻一些；如果是方法和知识结构断层，盲目省钱反而会耽误时间。您可以先带孩子来做一次测评，我们把问题讲清楚后再决定值不值得投入。",
+            "confidence_feedback": "遇到价格抗拒时，稳住节奏最重要。你不是在卖便宜课，而是在帮家长判断钱该不该花。",
+            "knowledge_tip": f"补充{grade}{subject}常见断层点，让家长先看到专业诊断价值。",
+        },
+        PrimaryObjection.STUDYING_ELSEWHERE: {
+            "conflict_warning": "家长已经在别家学习，直接否定竞品容易引发防御，建议用对比诊断切入。",
+            "strategy_direction": "承认现有学习安排，再争取一次差异化测评或试听对比。",
+            "recommended_script": f"孩子已经在学习是好事，说明家长很重视。我们不需要先判断哪家好坏，可以先看孩子在{school}当前进度下，{grade}{subject}有没有没被解决的具体问题。如果测评后发现现有安排已经足够，我们也会直接告诉您；如果发现有缺口，再考虑是否补充。",
+            "confidence_feedback": "这个场景不要硬抢客户，用专业诊断争取比较机会，你会显得更可信。",
+            "knowledge_tip": "准备一套“现有补习效果评估问题清单”，帮助家长意识到是否真的有效。",
+        },
+        PrimaryObjection.DISTANCE_FAR: {
+            "conflict_warning": "距离抗拒背后常常是家长觉得不值得跑一趟，核心不是路程，而是到访价值不足。",
+            "strategy_direction": "把路程成本转化为一次高价值诊断，先争取明确时间点。",
+            "recommended_script": f"确实距离要考虑，所以更不能让您白跑。我们这次到访重点不是简单介绍课程，而是把孩子{grade}{subject}的问题点、适合班型和后续路径一次讲清楚。您可以把它当成一次学习诊断，如果没有价值，我们也不建议您来回折腾。",
+            "confidence_feedback": "距离远时别急着弱化距离，要把到访这件事讲得足够值得。",
+            "knowledge_tip": "突出测评、班型匹配、阶段规划这三件只有到访才更容易讲清的价值。",
+        },
+        PrimaryObjection.NEED_CONSIDERATION: {
+            "conflict_warning": "“考虑一下”通常不是最终原因，必须追问具体卡点，否则客户容易进入长期沉默。",
+            "strategy_direction": "把模糊考虑拆成具体原因，并锁定下一次沟通时间。",
+            "recommended_script": "您考虑一下完全正常，我想确认一下，您现在主要是在考虑费用、时间、距离，还是还不确定我们是否真的适合孩子？我好根据您最担心的点，把信息补充清楚。我们也先约一个明确的时间，我到时候只围绕这个问题跟您沟通，不打扰您太久。",
+            "confidence_feedback": "你已经拿到继续沟通的口子了，下一步要把模糊抗拒问具体。",
+            "knowledge_tip": "把“考虑一下”拆成价格、信任、时间、距离、孩子意愿五类。",
+        },
+        PrimaryObjection.CONSULTANT_NOT_TRUSTED: {
+            "conflict_warning": "专业信任不足时，不要急着推班型，先用年级特点和学科方法建立判断力。",
+            "strategy_direction": "先讲清孩子当前阶段的学习压力和学科重难点，再推进测评。",
+            "recommended_script": f"{grade}阶段的{subject}不能只看今天会不会做题，更要看方法和知识结构有没有跟上。很多孩子表面是粗心，实际是模型、步骤和审题习惯没建立。我们可以先通过测评看孩子属于哪一种，再决定是否需要系统补。",
+            "confidence_feedback": "这个点是你的主场。只要你把阶段特点讲具体，家长会明显更愿意听你继续说。",
+            "knowledge_tip": f"准备{grade}{subject}的关键重难点、常见掉队原因和提分路径。",
+        },
+        PrimaryObjection.PROGRESS_MISMATCH_NEED_CUSTOM_CLASS: {
+            "conflict_warning": "进度不匹配时，不能硬塞标准班，否则后续退费和体验风险都会变高。",
+            "strategy_direction": "先确认学习断点，再给出定制班型或组班评估路径。",
+            "recommended_script": f"如果孩子当前进度和常规班不完全匹配，我们不会硬让孩子跟班。更稳妥的方式是先测出{grade}{subject}断点，再判断是适合插班、短期补差，还是需要单独组班。这样家长投入更可控，孩子也不会一上来就跟不上。",
+            "confidence_feedback": "你抓到了交付风险，这其实很专业。不要怕说不适合标准班，家长反而会更信任你。",
+            "knowledge_tip": "准备班型匹配口径：插班、短补、组班、个性化四种路径。",
+        },
+        PrimaryObjection.SCHEDULE_CONFLICT: {
+            "conflict_warning": "时间冲突不等于没有需求，关键是找到真实可用时间并锁定日历。",
+            "strategy_direction": "先确认家庭固定不可用时间，再给出两个明确备选时段。",
+            "recommended_script": "时间确实要匹配好，不然孩子也坚持不下来。我们先不泛泛约时间，我给您两个选择：一个是工作日晚间，一个是周末上午。您选一个最不容易变动的时间，我先帮您预留，到时候如果确实不合适再调整。",
+            "confidence_feedback": "时间问题要用选项推进，不要开放式地问“您什么时候有空”。",
+            "knowledge_tip": "用二选一邀约法，降低家长决策成本。",
+        },
+        PrimaryObjection.CHILD_UNWILLING: {
+            "conflict_warning": "孩子不愿意时，强推家长决策容易导致爽约或试听效果差。",
+            "strategy_direction": "先降低孩子心理压力，把到访包装成体验和诊断，而不是马上补课。",
+            "recommended_script": "孩子不愿意很正常，很多孩子一听补课就有压力。我们可以先不跟孩子说一定要报班，只说来做一次学习情况了解，看看哪些地方其实能更轻松。让孩子先感受到不是被批评，而是有人帮他找到方法。",
+            "confidence_feedback": "这个场景要照顾孩子感受，你越不强推，家长越容易配合你做第一步。",
+            "knowledge_tip": "准备低压力邀约话术，把“补课”换成“测评、体验、找方法”。",
+        },
+    }
+
+    return rules.get(
+        objection,
+        {
+            "conflict_warning": None,
+            "strategy_direction": "先补齐客户信息，确认真实抗拒点，再推进下一步。",
+            "recommended_script": f"我想先把孩子{grade}{subject}目前的情况了解清楚，再判断我们能不能帮上忙。这样对您和孩子都更负责。",
+            "confidence_feedback": "信息还不够时，不急着成交，先把关键问题问完整。",
+            "knowledge_tip": f"补充{grade}{subject}基础学习路径和当前成绩层级：{score_level}。",
+        },
+    )
 
 
 def generate_followup_suggestion(db: Session, followup: CustomerFollowup) -> AISuggestion:
@@ -26,13 +125,11 @@ def generate_followup_suggestion(db: Session, followup: CustomerFollowup) -> AIS
             created_at=datetime.now(timezone.utc),
         )
     else:
-        raw_json = {
-            "conflict_warning": None,
-            "strategy_direction": "先围绕家长核心顾虑建立专业信任，再推进到店或测评动作。",
-            "recommended_script": "先认可家长的顾虑，再结合孩子当前阶段的学习特点给出具体判断。",
-            "confidence_feedback": "你已经拿到了有效信息，下一步重点是把专业判断讲得更具体、更有信念感。",
-            "knowledge_tip": "补充该年级该科目的关键重难点，帮助家长建立信任。",
-        }
+        context = _customer_context(db, followup)
+        raw_json = _strategy_by_objection(followup.primary_objection, context)
+        raw_json["rule_engine_version"] = "v1"
+        raw_json["matched_objection"] = followup.primary_objection.value
+        raw_json["customer_context"] = context
         suggestion = AISuggestion(
             followup_id=followup.followup_id,
             customer_id=followup.customer_id,
