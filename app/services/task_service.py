@@ -1,0 +1,487 @@
+from datetime import datetime, time, timezone
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.appointment import AppointmentStatus, CustomerAppointment
+from app.models.customer import Customer, CustomerStage
+from app.models.followup import CustomerFollowup
+from app.models.manual_task import ManualTask, ManualTaskStatus
+from app.models.task_resolution import CustomerTaskResolution, TaskResolutionStatus
+from app.models.user import User, UserRole
+from app.schemas.task import ManualTaskCreate, ManualTaskUpdate, TaskCenterResponse, TaskItemResponse, TaskResolutionResponse, TaskResolveRequest
+
+
+TERMINAL_STAGES = {CustomerStage.WON, CustomerStage.LOST}
+RECOVERY_STATUSES = {
+    AppointmentStatus.NO_SHOW,
+    AppointmentStatus.CANCELLED,
+    AppointmentStatus.RESCHEDULED,
+}
+
+
+def _naive(value: datetime | None) -> datetime | None:
+    if not value:
+        return None
+    return value.replace(tzinfo=None)
+
+
+def _customer_task_base(customer: Customer) -> dict:
+    return {
+        "customer_id": customer.customer_id,
+        "parent_name": customer.parent_name,
+        "student_name": customer.student_name,
+        "student_grade": customer.student_grade,
+        "intent_subject": customer.intent_subject,
+        "phone": customer.phone,
+        "current_stage": customer.current_stage,
+    }
+
+
+def _manual_task_to_item(task: ManualTask, customer: Customer | None, now: datetime) -> TaskItemResponse:
+    due_at = _naive(task.due_at)
+    today = datetime.now(timezone.utc).date()
+    start_of_day = datetime.combine(today, time.min)
+    if customer:
+        base = _customer_task_base(customer)
+    else:
+        base = {
+            "customer_id": None,
+            "parent_name": "杂项任务",
+            "student_name": None,
+            "student_grade": "",
+            "intent_subject": "",
+            "phone": "无绑定客户",
+            "current_stage": None,
+        }
+    return TaskItemResponse(
+        task_id=f"manual-{task.task_id}",
+        task_type="manual_task",
+        priority=task.priority.value,
+        title=task.title,
+        reason=task.description or "手动记录的待办事项。",
+        suggested_action=task.description or "按约定时间完成该事项。",
+        due_at=task.due_at,
+        source_id=task.task_id,
+        source_type="manual_task",
+        is_overdue=due_at is not None and due_at < start_of_day and task.deferred_until is None,
+        **base,
+    )
+
+
+def _append_stage_tasks(items: list[TaskItemResponse], customer: Customer) -> None:
+    base = _customer_task_base(customer)
+    if customer.current_stage == CustomerStage.TRIAL_WAIT_PLAN:
+        items.append(
+            TaskItemResponse(
+                task_id=f"stage-plan-{customer.customer_id}",
+                task_type="plan_after_trial",
+                priority="medium",
+                title="试听后待出方案",
+                reason="客户已经完成试听或测评，需要尽快输出学习方案，避免热度下降。",
+                suggested_action="进入跟进页，补充试听反馈，约定方案沟通时间。",
+                source_type="customer_stage",
+                **base,
+            )
+        )
+    if customer.current_stage == CustomerStage.QUOTED_WAIT_CLOSE:
+        items.append(
+            TaskItemResponse(
+                task_id=f"stage-close-{customer.customer_id}",
+                task_type="close_quote",
+                priority="high",
+                title="报价后待成交",
+                reason="客户已到报价/成交前阶段，需要确认决策人、预算和最后顾虑。",
+                suggested_action="进入跟进页，记录家长顾虑并推进报名确认。",
+                source_type="customer_stage",
+                **base,
+            )
+        )
+
+
+def _is_resolution_active(resolution: CustomerTaskResolution, now: datetime) -> bool:
+    if resolution.status == TaskResolutionStatus.RESOLVED:
+        return True
+    if resolution.status == TaskResolutionStatus.DEFERRED:
+        resume_at = _naive(resolution.resume_at)
+        return resume_at is not None and resume_at > _naive(now)
+    return False
+
+
+def _filter_resolved_tasks(
+    db: Session,
+    items: list[TaskItemResponse],
+    current_user: User,
+    now: datetime,
+) -> list[TaskItemResponse]:
+    if not items:
+        return items
+    task_ids = [item.task_id for item in items]
+    rows = db.scalars(
+        select(CustomerTaskResolution).where(
+            CustomerTaskResolution.task_id.in_(task_ids),
+            CustomerTaskResolution.resolved_by == current_user.user_id,
+        )
+    ).all()
+    active_task_ids = {
+        row.task_id
+        for row in rows
+        if _is_resolution_active(row, now)
+    }
+    return [item for item in items if item.task_id not in active_task_ids]
+
+
+def _visible_manual_task_stmt(current_user: User):
+    stmt = select(ManualTask).where(ManualTask.status.in_([ManualTaskStatus.PENDING, ManualTaskStatus.DEFERRED]))
+    if current_user.role == UserRole.CONSULTANT:
+        stmt = stmt.where(ManualTask.assigned_to == current_user.user_id)
+    return stmt
+
+
+def _can_manage_manual_task(current_user: User, task: ManualTask) -> bool:
+    if current_user.role in {UserRole.PRINCIPAL, UserRole.CONSULTANT_MANAGER, UserRole.ADMIN}:
+        return True
+    return task.assigned_to == current_user.user_id or task.created_by == current_user.user_id
+
+
+def _recover_disappeared_task(
+    db: Session,
+    current_user: User,
+    task_id: str,
+) -> tuple[str, UUID, UUID | None] | None:
+    customer_prefixes = {
+        "first-touch-": "first_touch",
+        "stage-plan-": "plan_after_trial",
+        "stage-close-": "close_quote",
+    }
+    for prefix, task_type in customer_prefixes.items():
+        if task_id.startswith(prefix):
+            try:
+                customer_id = UUID(task_id.removeprefix(prefix))
+            except ValueError:
+                return None
+            customer = db.get(Customer, customer_id)
+            if not customer or customer.is_deleted:
+                return None
+            if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
+                return None
+            return task_type, customer_id, None
+
+    followup_prefixes = {
+        "overdue-followup-": "overdue_followup",
+        "today-followup-": "today_followup",
+    }
+    for prefix, task_type in followup_prefixes.items():
+        if task_id.startswith(prefix):
+            try:
+                followup_id = UUID(task_id.removeprefix(prefix))
+            except ValueError:
+                return None
+            followup = db.get(CustomerFollowup, followup_id)
+            if not followup:
+                return None
+            if current_user.role == UserRole.CONSULTANT and followup.consultant_id != current_user.user_id:
+                return None
+            return task_type, followup.customer_id, followup.followup_id
+
+    if task_id.startswith("appointment-recovery-"):
+        try:
+            appointment_id = UUID(task_id.removeprefix("appointment-recovery-"))
+        except ValueError:
+            return None
+        appointment = db.get(CustomerAppointment, appointment_id)
+        if not appointment:
+            return None
+        if current_user.role == UserRole.CONSULTANT and appointment.consultant_id != current_user.user_id:
+            return None
+        return "appointment_recovery", appointment.customer_id, appointment.appointment_id
+    return None
+
+
+def build_task_center(db: Session, current_user: User, include_resolved: bool = False) -> TaskCenterResponse:
+    now = datetime.now(timezone.utc)
+    today = datetime.now(timezone.utc).date()
+    start_of_day = datetime.combine(today, time.min)
+    end_of_day = datetime.combine(today, time.max)
+
+    customer_stmt = select(Customer).where(
+        Customer.is_deleted.is_(False),
+        Customer.current_stage.notin_([CustomerStage.WON, CustomerStage.LOST]),
+    )
+    if current_user.role == UserRole.CONSULTANT:
+        customer_stmt = customer_stmt.where(Customer.owner_id == current_user.user_id)
+    customers = list(db.scalars(customer_stmt).all())
+    customers_by_id = {customer.customer_id: customer for customer in customers}
+
+    followup_stmt = select(CustomerFollowup).order_by(
+        CustomerFollowup.customer_id,
+        CustomerFollowup.followup_time.desc(),
+    )
+    if current_user.role == UserRole.CONSULTANT:
+        followup_stmt = followup_stmt.where(CustomerFollowup.consultant_id == current_user.user_id)
+    latest_followups: dict[UUID, CustomerFollowup] = {}
+    for followup in db.scalars(followup_stmt).all():
+        if followup.customer_id in customers_by_id:
+            latest_followups.setdefault(followup.customer_id, followup)
+
+    items: list[TaskItemResponse] = []
+    for customer in customers:
+        base = _customer_task_base(customer)
+        latest = latest_followups.get(customer.customer_id)
+        _append_stage_tasks(items, customer)
+        if not latest:
+            items.append(
+                TaskItemResponse(
+                    task_id=f"first-touch-{customer.customer_id}",
+                    task_type="first_touch",
+                    priority="medium",
+                    title="新客户待首次有效触达",
+                    reason="客户还没有跟进记录，需要先确认需求、年级科目和到访可能性。",
+                    suggested_action="进入跟进页，完成首次沟通记录。",
+                    source_type="customer",
+                    **base,
+                )
+            )
+            continue
+
+        due_at = _naive(latest.next_followup_at)
+        if due_at and due_at < start_of_day:
+            items.append(
+                TaskItemResponse(
+                    task_id=f"overdue-followup-{latest.followup_id}",
+                    task_type="overdue_followup",
+                    priority="high",
+                    title="超期未跟进",
+                    reason=f"原计划跟进时间是 {due_at.strftime('%Y-%m-%d %H:%M')}，现在已经超期。",
+                    suggested_action="优先联系家长，并更新下一步动作。",
+                    due_at=latest.next_followup_at,
+                    source_id=latest.followup_id,
+                    source_type="followup",
+                    is_overdue=True,
+                    **base,
+                )
+            )
+        elif due_at and due_at <= end_of_day:
+            items.append(
+                TaskItemResponse(
+                    task_id=f"today-followup-{latest.followup_id}",
+                    task_type="today_followup",
+                    priority="medium",
+                    title="今日应跟进",
+                    reason=f"计划今天 {due_at.strftime('%H:%M')} 跟进。",
+                    suggested_action=latest.next_action,
+                    due_at=latest.next_followup_at,
+                    source_id=latest.followup_id,
+                    source_type="followup",
+                    **base,
+                )
+            )
+
+    appointment_stmt = select(CustomerAppointment).where(CustomerAppointment.status.in_(RECOVERY_STATUSES))
+    if current_user.role == UserRole.CONSULTANT:
+        appointment_stmt = appointment_stmt.where(CustomerAppointment.consultant_id == current_user.user_id)
+    appointments = db.scalars(appointment_stmt.order_by(CustomerAppointment.scheduled_at.desc())).all()
+    for appointment in appointments:
+        customer = customers_by_id.get(appointment.customer_id)
+        if not customer or customer.current_stage in TERMINAL_STAGES:
+            continue
+        base = _customer_task_base(customer)
+        status_label = {
+            AppointmentStatus.NO_SHOW: "爽约",
+            AppointmentStatus.CANCELLED: "取消",
+            AppointmentStatus.RESCHEDULED: "改期",
+        }.get(appointment.status, "邀约变动")
+        items.append(
+            TaskItemResponse(
+                task_id=f"appointment-recovery-{appointment.appointment_id}",
+                task_type="appointment_recovery",
+                priority="high" if appointment.status in {AppointmentStatus.NO_SHOW, AppointmentStatus.CANCELLED} else "medium",
+                title=f"{status_label}后待跟进",
+                reason="该客户的邀约没有按原计划完成，需要尽快确认原因和下一次安排。",
+                suggested_action="进入跟进页，记录真实原因，并重新约定时间或调整转化策略。",
+                due_at=appointment.scheduled_at,
+                source_id=appointment.appointment_id,
+                source_type="appointment",
+                is_overdue=_naive(appointment.scheduled_at) is not None and _naive(appointment.scheduled_at) < start_of_day,
+                **base,
+            )
+        )
+
+    manual_stmt = _visible_manual_task_stmt(current_user).order_by(ManualTask.due_at.asc())
+    manual_tasks = db.scalars(manual_stmt).all()
+    manual_customer_ids = [task.customer_id for task in manual_tasks if task.customer_id]
+    manual_customers = {
+        customer.customer_id: customer
+        for customer in db.scalars(select(Customer).where(Customer.customer_id.in_(manual_customer_ids))).all()
+    } if manual_customer_ids else {}
+    for manual_task in manual_tasks:
+        if manual_task.status == ManualTaskStatus.DEFERRED:
+            deferred_until = _naive(manual_task.deferred_until)
+            if deferred_until is not None and deferred_until > _naive(now):
+                continue
+        customer = manual_customers.get(manual_task.customer_id)
+        if customer and customer.current_stage in TERMINAL_STAGES:
+            continue
+        items.append(_manual_task_to_item(manual_task, customer, now))
+
+    priority_rank = {"high": 0, "medium": 1, "low": 2}
+    if not include_resolved:
+        items = _filter_resolved_tasks(db=db, items=items, current_user=current_user, now=now)
+    items.sort(key=lambda item: (priority_rank.get(item.priority, 9), _naive(item.due_at) or datetime.max))
+    return TaskCenterResponse(
+        total=len(items),
+        high_count=sum(1 for item in items if item.priority == "high"),
+        overdue_count=sum(1 for item in items if item.is_overdue),
+        appointment_recovery_count=sum(1 for item in items if item.task_type == "appointment_recovery"),
+        close_action_count=sum(1 for item in items if item.task_type in {"plan_after_trial", "close_quote"}),
+        items=items[:80],
+    )
+
+
+def resolve_task(
+    db: Session,
+    current_user: User,
+    task_id: str,
+    payload: TaskResolveRequest,
+) -> CustomerTaskResolution | ManualTask | None:
+    task = next(
+        (item for item in build_task_center(db=db, current_user=current_user, include_resolved=True).items if item.task_id == task_id),
+        None,
+    )
+    if task and task_id.startswith("manual-") and task.source_id:
+        manual_task = db.get(ManualTask, task.source_id)
+        if not manual_task or not _can_manage_manual_task(current_user, manual_task):
+            return None
+        manual_task.notes = payload.notes
+        if payload.status == TaskResolutionStatus.RESOLVED:
+            manual_task.status = ManualTaskStatus.RESOLVED
+            manual_task.completed_at = datetime.now(timezone.utc)
+            manual_task.completed_by = current_user.user_id
+            manual_task.deferred_until = None
+        else:
+            manual_task.status = ManualTaskStatus.DEFERRED
+            manual_task.deferred_until = payload.resume_at
+        db.add(manual_task)
+        db.commit()
+        db.refresh(manual_task)
+        return manual_task
+
+    task_type = task.task_type if task else None
+    if not task_type and task_id.startswith("appointment-recovery-"):
+        task_type = "appointment_recovery"
+    if (
+        task_type == "appointment_recovery"
+        and payload.status == TaskResolutionStatus.RESOLVED
+        and not (payload.notes or "").strip()
+    ):
+        raise ValueError("完成邀约挽回时请填写处理结果。")
+
+    resolution = db.scalar(
+        select(CustomerTaskResolution).where(
+            CustomerTaskResolution.task_id == task_id,
+            CustomerTaskResolution.resolved_by == current_user.user_id,
+        )
+    )
+    if not task and not resolution:
+        recovered = _recover_disappeared_task(db=db, current_user=current_user, task_id=task_id)
+        if not recovered:
+            return None
+        task_type, customer_id, source_id = recovered
+        resolution = CustomerTaskResolution(
+            task_id=task_id,
+            task_type=task_type,
+            customer_id=customer_id,
+            source_id=source_id,
+            resolved_by=current_user.user_id,
+            status=payload.status,
+        )
+    if not resolution:
+        assert task is not None
+        resolution = CustomerTaskResolution(
+            task_id=task.task_id,
+            task_type=task.task_type,
+            customer_id=task.customer_id,
+            source_id=task.source_id,
+            resolved_by=current_user.user_id,
+            status=payload.status,
+        )
+    resolution.status = payload.status
+    resolution.notes = payload.notes
+    resolution.resume_at = payload.resume_at if payload.status == TaskResolutionStatus.DEFERRED else None
+    db.add(resolution)
+    db.commit()
+    db.refresh(resolution)
+    return resolution
+
+
+def create_manual_task(db: Session, current_user: User, payload: ManualTaskCreate) -> ManualTask:
+    assigned_to = payload.assigned_to or current_user.user_id
+    if assigned_to != current_user.user_id and current_user.role not in {UserRole.PRINCIPAL, UserRole.CONSULTANT_MANAGER, UserRole.ADMIN}:
+        raise PermissionError("仅主管、校长或管理员可以给他人下发任务。")
+    task = ManualTask(
+        title=payload.title.strip(),
+        description=payload.description.strip() if payload.description else None,
+        priority=payload.priority,
+        due_at=payload.due_at,
+        assigned_to=assigned_to,
+        created_by=current_user.user_id,
+        customer_id=payload.customer_id,
+    )
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+def update_manual_task(db: Session, current_user: User, task_id: UUID, payload: ManualTaskUpdate) -> ManualTask | None:
+    task = db.get(ManualTask, task_id)
+    if not task or not _can_manage_manual_task(current_user, task):
+        return None
+    if payload.assigned_to and payload.assigned_to != task.assigned_to:
+        if current_user.role not in {UserRole.PRINCIPAL, UserRole.CONSULTANT_MANAGER, UserRole.ADMIN}:
+            raise PermissionError("仅主管、校长或管理员可以改派任务。")
+        task.assigned_to = payload.assigned_to
+    for field in ["title", "description", "priority", "status", "due_at", "customer_id", "notes"]:
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(task, field, value.strip() if isinstance(value, str) else value)
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+def list_task_resolutions(
+    db: Session,
+    current_user: User,
+    limit: int = 20,
+) -> list[TaskResolutionResponse]:
+    stmt = (
+        select(CustomerTaskResolution, Customer, User)
+        .join(Customer, Customer.customer_id == CustomerTaskResolution.customer_id)
+        .join(User, User.user_id == CustomerTaskResolution.resolved_by)
+        .order_by(CustomerTaskResolution.updated_at.desc())
+        .limit(limit)
+    )
+    if current_user.role == UserRole.CONSULTANT:
+        stmt = stmt.where(CustomerTaskResolution.resolved_by == current_user.user_id)
+    rows = db.execute(stmt).all()
+    return [
+        TaskResolutionResponse(
+            resolution_id=resolution.resolution_id,
+            task_id=resolution.task_id,
+            task_type=resolution.task_type,
+            status=resolution.status,
+            notes=resolution.notes,
+            resume_at=resolution.resume_at,
+            resolved_by=resolution.resolved_by,
+            resolver_name=user.name,
+            customer_id=customer.customer_id,
+            parent_name=customer.parent_name,
+            student_grade=customer.student_grade,
+            intent_subject=customer.intent_subject,
+            created_at=resolution.updated_at or resolution.created_at,
+        )
+        for resolution, customer, user in rows
+    ]

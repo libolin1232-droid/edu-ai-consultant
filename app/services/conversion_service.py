@@ -1,0 +1,62 @@
+from datetime import datetime, timezone
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
+from app.models.customer import Customer, CustomerStage, CustomerStageLog
+from app.schemas.conversion import CustomerConversionOutcomeUpsert
+
+
+STATUS_TO_STAGE = {
+    ConversionOutcomeStatus.WON: CustomerStage.WON,
+    ConversionOutcomeStatus.LOST: CustomerStage.LOST,
+    ConversionOutcomeStatus.PAUSED: CustomerStage.PAUSED,
+}
+
+
+def get_conversion_outcome(db: Session, customer_id: UUID) -> CustomerConversionOutcome | None:
+    return db.scalar(
+        select(CustomerConversionOutcome).where(CustomerConversionOutcome.customer_id == customer_id)
+    )
+
+
+def upsert_conversion_outcome(
+    db: Session,
+    customer: Customer,
+    payload: CustomerConversionOutcomeUpsert,
+    recorded_by: UUID,
+) -> CustomerConversionOutcome:
+    outcome = get_conversion_outcome(db, customer.customer_id)
+    values = payload.model_dump()
+    if outcome:
+        for field, value in values.items():
+            setattr(outcome, field, value)
+        outcome.recorded_by = recorded_by
+    else:
+        outcome = CustomerConversionOutcome(
+            customer_id=customer.customer_id,
+            recorded_by=recorded_by,
+            **values,
+        )
+
+    target_stage = STATUS_TO_STAGE[payload.status]
+    if customer.current_stage != target_stage:
+        db.add(
+            CustomerStageLog(
+                customer_id=customer.customer_id,
+                from_stage=customer.current_stage,
+                to_stage=target_stage,
+                changed_by=recorded_by,
+                reason=f"登记客户结果：{payload.status.value}",
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        customer.current_stage = target_stage
+
+    db.add(customer)
+    db.add(outcome)
+    db.commit()
+    db.refresh(outcome)
+    return outcome

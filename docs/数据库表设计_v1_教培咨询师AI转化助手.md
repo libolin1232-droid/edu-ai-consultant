@@ -1,5 +1,77 @@
 # 教培咨询师 AI 转化助手数据库表设计 v1
 
+## 2026-07-10 当前已实现补充：`customer_appointments` 邀约记录表
+
+用途：保存到访、试听等正式邀约，以及爽约、取消、改期、到访、试听完成等实际结果。
+
+字段：
+- `appointment_id` UUID PK
+- `customer_id` UUID NOT NULL FK -> customers.customer_id
+- `consultant_id` UUID NOT NULL FK -> users.user_id
+- `source_followup_id` UUID NULL FK -> customer_followups.followup_id
+- `appointment_type` ENUM NOT NULL：`visit`、`trial`
+- `scheduled_at` TIMESTAMP NOT NULL
+- `status` ENUM NOT NULL：`scheduled`、`arrived`、`completed`、`no_show`、`cancelled`、`rescheduled`
+- `result_notes` TEXT NULL
+- `rescheduled_to` TIMESTAMP NULL
+- `next_followup_at` TIMESTAMP NULL
+- `created_at` TIMESTAMP NOT NULL
+- `updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+- 跟进工作台保存到访/试听计划时，会通过 `source_followup_id` 关联来源跟进并创建正式邀约。
+- 日历登记 `arrived` 会推进客户阶段到 `visited_wait_trial`。
+- 日历登记 `completed` 且类型为 `trial` 时，会推进客户阶段到 `trial_wait_plan`。
+- 爽约、取消、改期暂不直接进入流失，后续适合进入任务中心继续跟进。
+
+## 2026-07-10 当前已实现补充：`customer_task_resolutions` 任务处理记录表
+
+用途：记录自动生成任务被谁处理、处理状态、备注和稍后恢复时间。
+
+字段：
+- `resolution_id` UUID PK
+- `task_id` VARCHAR(180) NOT NULL
+- `task_type` VARCHAR(80) NOT NULL
+- `customer_id` UUID NOT NULL FK -> customers.customer_id
+- `source_id` UUID NULL
+- `status` ENUM NOT NULL：`resolved`、`deferred`
+- `notes` TEXT NULL
+- `resume_at` TIMESTAMP NULL
+- `resolved_by` UUID NOT NULL FK -> users.user_id
+- `created_at` TIMESTAMP NOT NULL
+- `updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+- 任务本身仍由客户阶段、跟进计划和邀约结果实时生成。
+- `resolved` 状态会隐藏对应任务。
+- `deferred` 状态会在 `resume_at` 到期前隐藏对应任务，到期后重新显示。
+
+## 2026-07-11 当前已实现补充：`manual_tasks` 手动/下发任务表
+
+用途：记录咨询师自建杂项任务，以及主管、校长、管理员下发给咨询师的任务。该表用于承载无法从客户跟进自动推导出来的待办。
+
+字段：
+- `task_id` UUID PK
+- `title` VARCHAR(120) NOT NULL
+- `description` TEXT NULL
+- `priority` ENUM NOT NULL：`low`、`medium`、`high`
+- `status` ENUM NOT NULL：`pending`、`resolved`、`deferred`、`cancelled`
+- `due_at` DATETIME NOT NULL
+- `assigned_to` UUID NOT NULL FK -> users.user_id
+- `created_by` UUID NOT NULL FK -> users.user_id
+- `customer_id` UUID NULL FK -> customers.customer_id
+- `completed_at` DATETIME NULL
+- `completed_by` UUID NULL FK -> users.user_id
+- `deferred_until` DATETIME NULL
+- `notes` TEXT NULL
+- `created_at` DATETIME
+- `updated_at` DATETIME
+
+关键说明：
+- `customer_id` 可为空，用于支持不绑定客户的杂项待办。
+- 咨询师只能给自己创建/处理任务；主管、校长、管理员可给其他咨询师下发或改派任务。
+- 手动任务会合并进入 `/api/v1/tasks`，并展示在首页今日任务、任务中心和待办日历中。
+
 ## 1. 文档目的
 这份文档把前面的 PRD 和 SOP 翻译成后端可开发的数据结构，目标是：
 
@@ -33,6 +105,8 @@ MVP 建议至少包含以下 8 张核心表：
 6. `followup_knowledge_links` 跟进与语料关联表
 7. `customer_stage_logs` 客户阶段流转表
 8. `monthly_review_snapshots` 月度复盘快照表
+
+当前 MVP 已先实现统一知识条目表 `knowledge_items`，用于同时承载销售话术、学科知识、学生心理和启发案例。后续如果数据量和检索复杂度上升，可再拆回更细的语料表和关联表。
 
 说明：
 - 如果后续需要更强的枚举治理，可以再拆字典表。
@@ -113,7 +187,32 @@ MVP 建议至少包含以下 8 张核心表：
 - `customers` 存当前状态。
 - 阶段历史不要直接覆盖，应写入阶段日志表。
 
-### 4.3 `customer_followups` 跟进记录表
+### 4.3 `customer_conversion_outcomes` 客户转化结果表
+用途：保存客户当前最终结果，避免成交、流失信息只散落在单次跟进记录里。
+
+字段：
+- `outcome_id` UUID PK
+- `customer_id` UUID NOT NULL UNIQUE FK -> customers.customer_id
+- `status` ENUM NOT NULL
+  - `won`
+  - `lost`
+  - `paused`
+- `course_name` VARCHAR(120) NULL
+- `deal_amount` NUMERIC(12,2) NULL
+- `lesson_hours` NUMERIC(8,2) NULL
+- `loss_reason` VARCHAR(200) NULL
+- `can_reactivate` BOOLEAN NULL
+- `pause_until` VARCHAR(30) NULL
+- `notes` TEXT NULL
+- `recorded_by` UUID NOT NULL FK -> users.user_id
+- `created_at` TIMESTAMP NOT NULL
+- `updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+- 一个客户只保留一份当前结果档案，可再次修改。
+- 每次结果状态变化同时更新 `customers.current_stage` 并写入阶段日志。
+
+### 4.4 `customer_followups` 跟进记录表
 用途：存储每一次电话、微信、到店等跟进行为，是最核心的业务表。
 
 建议字段：
@@ -135,7 +234,9 @@ MVP 建议至少包含以下 8 张核心表：
   - `invalid_number`
   - `contact_later`
 - `stage_at_followup` ENUM NOT NULL
-  - 与 `customers.current_stage` 保持一致
+  - 有效沟通保存后同步到 `customers.current_stage`，并写入 `customer_stage_logs`
+  - 无效沟通保留客户原阶段
+  - 成交、流失、暂缓由正式结果档案维护
 - `surface_feedback` TEXT NOT NULL
 - `primary_objection` ENUM NOT NULL
   - `price_high`
@@ -182,7 +283,7 @@ MVP 建议至少包含以下 8 张核心表：
 - `raw_input_text` 用于保存自然语言原始输入，便于后续自动结构化和复盘。
 - 如果 `is_valid_contact = false`，则 AI 建议可以不生成。
 
-### 4.4 `ai_suggestions` AI 建议表
+### 4.5 `ai_suggestions` AI 建议表
 用途：存储 AI 对某次跟进给出的结构化建议。
 
 建议字段：
@@ -250,6 +351,50 @@ MVP 建议至少包含以下 8 张核心表：
 - 这张表是后面做检索增强的基础。
 - `content_markdown` 既方便后台录入，也方便前端展示。
 
+### 4.5.1 `knowledge_items` 统一知识条目表（当前已实现）
+
+用途：MVP 阶段统一维护可被咨询师后台查看、编辑，并可被 AI 攻单建议调用的知识条目。
+
+已实现字段：
+- `knowledge_id` UUID PK
+- `item_type` ENUM NOT NULL
+  - `sales`
+  - `subject`
+  - `student_psychology`
+  - `inspiration_case`
+- `title` VARCHAR(200) NOT NULL
+- `category` VARCHAR(80) NOT NULL
+- `scenario` VARCHAR(120) NULL
+- `stage` VARCHAR(120) NULL
+- `objection` VARCHAR(80) NULL
+- `grade` VARCHAR(80) NULL
+- `subject` VARCHAR(80) NULL
+- `school_name` VARCHAR(120) NULL
+- `topic` VARCHAR(120) NULL
+- `parent_expression` TEXT NULL
+- `real_reason` TEXT NULL
+- `wrong_way` TEXT NULL
+- `strategy` TEXT NULL
+- `script` TEXT NULL
+- `next_action` TEXT NULL
+- `confidence_feedback` TEXT NULL
+- `content` TEXT NULL
+- `talking_points` TEXT NULL
+- `diagnostic_questions` TEXT NULL
+- `recommended_action` TEXT NULL
+- `source_file` VARCHAR(200) NULL
+- `tags` JSON NOT NULL
+- `priority` VARCHAR(20) NOT NULL
+- `is_active` BOOLEAN NOT NULL
+- `is_deleted` BOOLEAN NOT NULL
+- `created_at` TIMESTAMP NOT NULL
+- `updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+- 当前 AI 建议会根据年级、科目、学校、抗拒点和关键词匹配 `knowledge_items`。
+- `is_deleted` 用于软删除，避免误删知识资产。
+- `source_file` 用于追溯条目来自哪一批整理资料。
+
 ### 4.6 `followup_knowledge_links` 跟进与语料关联表
 用途：记录某次跟进推荐了哪些语料，便于分析“什么语料更有用”。
 
@@ -302,6 +447,29 @@ MVP 建议至少包含以下 8 张核心表：
 关键说明：
 - 第一版可以先用 JSONB 保存结果，避免过早拆太细。
 
+### 4.9 `knowledge_usage_events` 知识使用事件表
+
+用途：记录咨询师复制或采纳知识建议的行为，为后续分析知识条目与成交、流失结果的关系提供依据。
+
+当前字段：
+
+- `event_id` UUID PK
+- `knowledge_id` UUID NOT NULL FK -> knowledge_items.knowledge_id
+- `event_type` ENUM NOT NULL
+  - `copied`
+  - `adopted`
+- `customer_id` UUID NULL FK -> customers.customer_id
+- `followup_id` UUID NULL FK -> customer_followups.followup_id
+- `suggestion_id` UUID NULL FK -> ai_suggestions.suggestion_id
+- `recorded_by` UUID NOT NULL FK -> users.user_id
+- `created_at` TIMESTAMP NOT NULL
+- `updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+
+- “复制”表示咨询师取用了内容，“采纳”表示咨询师明确认可本条建议。
+- 后续可将事件与客户成交、流失结果关联，计算知识条目的实际转化贡献。
+
 ## 5. 表关系说明
 
 ### 5.1 一对多关系
@@ -309,6 +477,7 @@ MVP 建议至少包含以下 8 张核心表：
 - 一个 `customer` 可以拥有多个 `customer_followups`
 - 一个 `customer` 可以拥有多个 `customer_stage_logs`
 - 一个 `customer_followup` 可以拥有多个 `ai_suggestions`
+- 一个 `knowledge_item` 可以拥有多个 `knowledge_usage_events`
 
 ### 5.2 多对多关系
 - 一个 `customer_followup` 可以关联多个 `subject_knowledge_assets`

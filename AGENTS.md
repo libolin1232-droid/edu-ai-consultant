@@ -79,13 +79,15 @@ http://127.0.0.1:8000/followup-workbench
 http://127.0.0.1:8000/followup-calendar
 ```
 
-## 已安装的辅助 Skill
+## 辅助 Skill 说明
 
-已安装：
+旧电脑曾安装：
 
 ```text
 C:\Users\DELL\.codex\skills\book-to-skill
 ```
+
+当前新电脑 `C:\Users\HP` 下未安装该 Skill。它只用于把 PDF、DOCX、网页等资料整理成结构化知识，不负责开发上下文记录；项目上下文仍通过 `context-pack` 和 `dev-logs` 维护。
 
 用途：
 
@@ -93,7 +95,22 @@ C:\Users\DELL\.codex\skills\book-to-skill
 - 可用于前期处理学科资料、SOP、话术、学校信息。
 - 不建议直接作为产品线上知识库；产品内知识库仍需在本项目中建表、建接口、建后台维护页面。
 
-注意：新安装的 Codex skill 通常需要重启 Codex 后才能在技能列表中自动出现。
+注意：如后续需要继续批量加工资料，可在新电脑重新安装；新安装的 Codex skill 通常需要重启 Codex 后才能在技能列表中自动出现。
+
+## 项目专属产品 UX Skill
+
+已安装：
+
+```text
+项目专属产品 UX Skill：design-k12-consultant-ux
+个人安装路径：C:\Users\HP\.codex\skills\design-k12-consultant-ux
+```
+
+用途：
+
+- 审查和设计页面职责、工作流、按钮层级、提醒优先级、表单与跨页面联动。
+- 页面或工作流调整前，优先调用 `$design-k12-consultant-ux` 确认业务闭环和验收标准。
+- Hallmark、UI UX Pro Max 等视觉工具只能在业务流程确定后使用，视觉调整不得破坏已确认的业务逻辑。
 
 ## 下一阶段建议
 

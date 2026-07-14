@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db, require_manager_or_admin
 from app.models.customer import Customer
+from app.models.followup import CustomerFollowup
 from app.models.user import User, UserRole
 from app.schemas.customer import (
     CustomerCreate,
@@ -14,9 +15,20 @@ from app.schemas.customer import (
     CustomerStageTransitionRequest,
     CustomerUpdate,
 )
+from app.schemas.conversion import CustomerConversionOutcomeResponse, CustomerConversionOutcomeUpsert
+from app.services.conversion_service import get_conversion_outcome, upsert_conversion_outcome
 from app.services.customer_service import create_customer, transition_customer_stage, update_customer
 
 router = APIRouter()
+
+
+def _accessible_customer(customer_id: UUID, db: Session, current_user: User) -> Customer:
+    customer = db.get(Customer, customer_id)
+    if not customer or customer.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found.")
+    if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Customer access denied.")
+    return customer
 
 
 @router.post("", response_model=CustomerResponse, status_code=status.HTTP_201_CREATED)
@@ -44,7 +56,23 @@ def list_customers(
     if stage:
         stmt = stmt.where(Customer.current_stage == stage)
     customers = db.scalars(stmt.order_by(Customer.created_at.desc())).all()
-    return [CustomerListItem.model_validate(item) for item in customers]
+    rows: list[CustomerListItem] = []
+    for customer in customers:
+        latest_followup = db.scalar(
+            select(CustomerFollowup)
+            .where(CustomerFollowup.customer_id == customer.customer_id)
+            .order_by(CustomerFollowup.followup_time.desc())
+            .limit(1)
+        )
+        item = CustomerListItem.model_validate(customer)
+        if latest_followup:
+            item.last_followup_at = latest_followup.followup_time
+            item.next_followup_at = latest_followup.next_followup_at
+            item.last_followup_id = latest_followup.followup_id
+            item.last_objection = latest_followup.primary_objection.value
+        return_item = item
+        rows.append(return_item)
+    return rows
 
 
 @router.get("/{customer_id}", response_model=CustomerResponse)
@@ -53,12 +81,36 @@ def get_customer(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> CustomerResponse:
-    customer = db.get(Customer, customer_id)
-    if not customer or customer.is_deleted:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found.")
-    if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Customer access denied.")
+    customer = _accessible_customer(customer_id, db, current_user)
     return CustomerResponse.model_validate(customer)
+
+
+@router.get("/{customer_id}/outcome", response_model=CustomerConversionOutcomeResponse | None)
+def get_customer_outcome(
+    customer_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> CustomerConversionOutcomeResponse | None:
+    customer = _accessible_customer(customer_id, db, current_user)
+    outcome = get_conversion_outcome(db, customer.customer_id)
+    return CustomerConversionOutcomeResponse.model_validate(outcome) if outcome else None
+
+
+@router.put("/{customer_id}/outcome", response_model=CustomerConversionOutcomeResponse)
+def save_customer_outcome(
+    customer_id: UUID,
+    payload: CustomerConversionOutcomeUpsert,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> CustomerConversionOutcomeResponse:
+    customer = _accessible_customer(customer_id, db, current_user)
+    outcome = upsert_conversion_outcome(
+        db=db,
+        customer=customer,
+        payload=payload,
+        recorded_by=current_user.user_id,
+    )
+    return CustomerConversionOutcomeResponse.model_validate(outcome)
 
 
 @router.patch("/{customer_id}", response_model=CustomerResponse)

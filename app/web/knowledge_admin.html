@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>知识库维护</title>
+    <link rel="stylesheet" href="/static/dashboard.css" />
+    <link rel="stylesheet" href="/static/knowledge_admin.css?v=filter-compact-20260712" />
+  </head>
+  <body>
+    <main class="knowledge-page access-checking">
+      <section class="knowledge-header">
+        <div>
+          <p class="eyebrow">Knowledge Base</p>
+          <h1>知识库维护</h1>
+          <p>维护咨询师可引用的话术、学科知识和学生心理提示。</p>
+        </div>
+        <div class="top-actions">
+          <a class="back-link" href="/demo">返回工作台</a>
+          <button id="refreshBtn" class="ghost">刷新</button>
+          <button id="newBtn">新建空白条目</button>
+        </div>
+      </section>
+
+      <section id="accessDenied" class="panel access-denied hidden">
+        <p class="eyebrow">Permission</p>
+        <h2 id="accessDeniedTitle">正在确认访问权限</h2>
+        <p id="accessDeniedMessage">请稍候。</p>
+        <a class="back-link" href="/demo">返回咨询工作台</a>
+      </section>
+
+      <section class="knowledge-stats">
+        <article class="panel stat-card">
+          <span>总条目</span>
+          <strong id="totalItems">0</strong>
+          <small>当前启用和停用的知识条目</small>
+        </article>
+        <article class="panel stat-card">
+          <span>销售话术</span>
+          <strong id="salesItems">0</strong>
+          <small>抗拒点处理、邀约、促单</small>
+        </article>
+        <article class="panel stat-card">
+          <span>学科知识</span>
+          <strong id="subjectItems">0</strong>
+          <small>年级特点、学习方法、重难点</small>
+        </article>
+        <article class="panel stat-card hot">
+          <span>心理提示</span>
+          <strong id="psychologyItems">0</strong>
+          <small>孩子状态、家长沟通、低压力话术</small>
+        </article>
+      </section>
+
+      <section class="panel import-panel">
+        <header>
+          <div>
+            <p class="eyebrow">Seed Import</p>
+            <h2>批量导入预览</h2>
+          </div>
+          <div class="import-actions">
+            <button id="previewImportBtn" class="ghost">预览导入</button>
+            <button id="applyImportBtn">导入预览中的新增条目</button>
+          </div>
+        </header>
+        <div class="import-summary" id="importSummary">
+          <div><span>待解析</span><strong>0</strong></div>
+          <div><span>可新增</span><strong>0</strong></div>
+          <div><span>会跳过</span><strong>0</strong></div>
+        </div>
+        <div id="importPreviewList" class="import-preview-list">
+          <div class="profile-empty">点击“预览导入”，先查看 Markdown 种子数据会新增哪些条目、跳过哪些重复条目。</div>
+        </div>
+      </section>
+
+      <section class="panel gap-panel">
+        <header>
+          <div>
+            <p class="eyebrow">Gaps</p>
+            <h2>知识缺口看板</h2>
+          </div>
+          <button id="refreshGapsBtn" class="ghost">刷新缺口</button>
+        </header>
+        <div class="gap-grid">
+          <div>
+            <div class="gap-title">
+              <span>学校资料缺口</span>
+              <strong id="schoolGapCount">0 个待补</strong>
+            </div>
+            <div id="schoolGapList" class="gap-list">
+              <div class="profile-empty">点击“刷新缺口”，查看客户表里哪些学校还没有知识资料。</div>
+            </div>
+          </div>
+          <div>
+            <div class="gap-title">
+              <span>抗拒点话术缺口</span>
+              <strong id="objectionGapCount">0 个待补</strong>
+            </div>
+            <div id="objectionGapList" class="gap-list">
+              <div class="profile-empty">点击“刷新缺口”，查看哪些抗拒点还缺少可用话术。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="knowledge-main">
+        <aside class="panel filter-panel">
+          <header>
+            <div>
+              <p class="eyebrow">Filter</p>
+              <h2>筛选</h2>
+            </div>
+          </header>
+          <label>关键词<input id="keyword" placeholder="标题、内容、话术" /></label>
+          <label>类型
+            <select id="typeFilter">
+              <option value="">全部类型</option>
+              <option value="sales">销售转化</option>
+              <option value="subject">学科知识</option>
+              <option value="student_psychology">学生心理</option>
+              <option value="school_info">学校信息</option>
+              <option value="inspiration_case">启发案例</option>
+            </select>
+          </label>
+          <label>启用状态
+            <select id="statusFilter">
+              <option value="">全部状态</option>
+              <option value="true">仅启用</option>
+              <option value="false">仅停用</option>
+            </select>
+          </label>
+          <label>抗拒点
+            <select id="objectionFilter">
+              <option value="">全部抗拒点</option>
+              <option value="price_high">价格太高</option>
+              <option value="studying_elsewhere">已在别家</option>
+              <option value="distance_far">距离太远</option>
+              <option value="schedule_conflict">时间不合适</option>
+              <option value="need_consideration">考虑一下</option>
+              <option value="child_unwilling">孩子不愿意</option>
+              <option value="effect_uncertain">效果不确定</option>
+              <option value="consultant_not_trusted">专业信任不足</option>
+              <option value="progress_mismatch_need_custom_class">进度不匹配</option>
+            </select>
+          </label>
+          <label>年级<input id="gradeFilter" placeholder="例如：初二" /></label>
+          <label>科目<input id="subjectFilter" placeholder="例如：数学" /></label>
+          <button id="applyFilterBtn">应用筛选</button>
+        </aside>
+
+        <section class="panel item-list-panel">
+          <header>
+            <div>
+              <p class="eyebrow">Items</p>
+              <h2>知识条目</h2>
+            </div>
+            <span class="badge" id="listCount">0 条</span>
+          </header>
+          <div id="itemList" class="item-list"></div>
+        </section>
+
+        <section class="panel editor-panel">
+          <header>
+            <div>
+              <p class="eyebrow">Editor</p>
+              <h2 id="editorTitle">新增条目</h2>
+            </div>
+            <div class="editor-header-actions">
+              <span class="badge hot" id="editMode">新建</span>
+              <button id="cancelSelectBtn" class="ghost small-btn hidden">取消选择，改为新增</button>
+            </div>
+          </header>
+
+          <div class="editor-grid">
+            <label>标题<input id="title" /></label>
+            <label>类型
+              <select id="itemType">
+                <option value="sales">销售转化</option>
+                <option value="subject">学科知识</option>
+                <option value="student_psychology">学生心理</option>
+                <option value="school_info">学校信息</option>
+                <option value="inspiration_case">启发案例</option>
+              </select>
+            </label>
+            <label>分类<input id="category" /></label>
+            <label>优先级
+              <select id="priority">
+                <option value="P0">P0</option>
+                <option value="P1">P1</option>
+                <option value="P2">P2</option>
+              </select>
+            </label>
+            <label>适用阶段<input id="stage" placeholder="contacted_wait_invite" /></label>
+            <label>适用场景<input id="scenario" placeholder="电话邀约/面谈" /></label>
+            <label>抗拒点<input id="objection" placeholder="price_high" /></label>
+            <label>年级<input id="grade" placeholder="初二" /></label>
+            <label>科目<input id="subject" placeholder="数学" /></label>
+            <label>学校<input id="schoolName" /></label>
+            <label>主题<input id="topic" /></label>
+            <label>来源<input id="sourceFile" placeholder="seed markdown 或资料文件" /></label>
+            <label class="wide">标签<input id="tags" placeholder="用中文逗号或英文逗号分隔" /></label>
+            <label class="wide">家长常见表达<textarea id="parentExpression"></textarea></label>
+            <label class="wide">真实原因<textarea id="realReason"></textarea></label>
+            <label class="wide">错误应对<textarea id="wrongWay"></textarea></label>
+            <label class="wide">推荐策略<textarea id="strategy"></textarea></label>
+            <label class="wide">建议话术<textarea id="script"></textarea></label>
+            <label class="wide">知识正文<textarea id="content"></textarea></label>
+            <label class="wide">沟通要点<textarea id="talkingPoints"></textarea></label>
+            <label class="wide">诊断问题<textarea id="diagnosticQuestions"></textarea></label>
+            <label class="wide">下一步动作<textarea id="nextAction"></textarea></label>
+            <label class="wide">信心反馈<textarea id="confidenceFeedback"></textarea></label>
+            <label class="switch-row">
+              <input id="isActive" type="checkbox" checked />
+              <span>启用条目</span>
+            </label>
+          </div>
+          <div class="editor-actions">
+            <button id="saveBtn">保存当前编辑</button>
+            <button id="blankBtn" class="ghost">新建空白条目</button>
+            <button id="deleteBtn" class="danger hidden">停用并删除</button>
+          </div>
+        </section>
+      </section>
+
+      <p class="toast" id="toast"></p>
+    </main>
+    <script src="/static/knowledge_admin.js?v=role-access-20260713"></script>
+  </body>
+</html>

@@ -1,14 +1,26 @@
 from app.db.base_class import Base
 from app.models.ai_suggestion import AISuggestion
+from app.models.appointment import CustomerAppointment
 from app.models.customer import Customer, CustomerStageLog
+from app.models.conversion import CustomerConversionOutcome
 from app.models.followup import CustomerFollowup
+from app.models.knowledge import KnowledgeItem
+from app.models.knowledge_usage import KnowledgeUsageEvent
+from app.models.manual_task import ManualTask
+from app.models.task_resolution import CustomerTaskResolution
 from app.models.user import User
 
 __all__ = [
     "AISuggestion",
     "Base",
     "Customer",
+    "CustomerAppointment",
+    "CustomerConversionOutcome",
     "CustomerFollowup",
     "CustomerStageLog",
+    "KnowledgeItem",
+    "KnowledgeUsageEvent",
+    "ManualTask",
+    "CustomerTaskResolution",
     "User",
 ]

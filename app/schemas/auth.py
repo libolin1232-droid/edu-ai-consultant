@@ -8,6 +8,12 @@ class UserLoginRequest(BaseModel):
     password: str
 
 
+class FeishuLoginRequest(BaseModel):
+    code: str | None = None
+    open_id: str | None = None
+    union_id: str | None = None
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str

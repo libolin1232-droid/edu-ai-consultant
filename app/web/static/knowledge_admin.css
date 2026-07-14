@@ -1,0 +1,382 @@
+.knowledge-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding: 28px;
+}
+
+.access-checking > section:not(.knowledge-header),
+.access-checking .knowledge-header button,
+.access-blocked > section:not(.knowledge-header):not(.access-denied),
+.access-blocked .knowledge-header button {
+  display: none;
+}
+
+.access-denied {
+  max-width: 680px;
+  padding: 24px;
+}
+
+.access-denied h2 {
+  margin: 4px 0 10px;
+}
+
+.access-denied p:not(.eyebrow) {
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.knowledge-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.knowledge-header h1 {
+  margin: 4px 0 6px;
+  font-size: clamp(30px, 4vw, 46px);
+}
+
+.knowledge-header p:last-child {
+  margin: 0;
+  color: var(--muted);
+}
+
+.knowledge-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.import-panel {
+  margin-bottom: 18px;
+}
+
+.gap-panel {
+  margin-bottom: 18px;
+}
+
+.import-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.import-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.import-summary div {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  background: #f8fbf8;
+}
+
+.import-summary span,
+.import-preview-item span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.import-summary strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 24px;
+}
+
+.import-preview-list {
+  display: grid;
+  gap: 8px;
+  max-height: clamp(260px, 38vh, 520px);
+  overflow: auto;
+}
+
+.import-preview-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #f8fbf8;
+}
+
+.import-preview-item.create {
+  border-color: rgba(31, 122, 77, 0.35);
+  background: #f3fbf6;
+}
+
+.import-preview-item.skip {
+  background: #fbfaf6;
+}
+
+.import-preview-item strong {
+  display: block;
+  margin-top: 4px;
+}
+
+.gap-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.gap-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.gap-title span,
+.gap-item span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.gap-list {
+  display: grid;
+  gap: 8px;
+  max-height: clamp(260px, 38vh, 520px);
+  overflow: auto;
+}
+
+.gap-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #f8fbf8;
+}
+
+.gap-item.missing {
+  border-color: #e0a14b;
+  background: #fff8eb;
+}
+
+.gap-item strong {
+  display: block;
+  margin-top: 4px;
+}
+
+.stat-card {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+}
+
+.stat-card span,
+.stat-card small {
+  color: var(--muted);
+}
+
+.stat-card strong {
+  font-size: 34px;
+}
+
+.stat-card.hot {
+  color: white;
+  background: linear-gradient(135deg, #1f7a4d, #1b5f8f);
+}
+
+.stat-card.hot span,
+.stat-card.hot small {
+  color: #dff3e7;
+}
+
+.knowledge-main {
+  display: grid;
+  grid-template-columns: 260px minmax(360px, 0.95fr) minmax(440px, 1.25fr);
+  gap: 18px;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.filter-panel {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  align-items: stretch;
+}
+
+.filter-panel label {
+  gap: 5px;
+}
+
+.filter-panel input,
+.filter-panel select {
+  min-height: 36px;
+  padding: 7px 9px;
+  font-size: 13px;
+}
+
+.filter-panel button {
+  min-height: 38px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.item-list-panel,
+.editor-panel {
+  min-height: 0;
+}
+
+.item-list-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.item-list {
+  display: grid;
+  align-content: start;
+  flex: 1;
+  gap: 10px;
+  max-height: none;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.knowledge-item {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  background: #f8fbf8;
+  cursor: pointer;
+}
+
+.knowledge-item:hover,
+.knowledge-item.active {
+  border-color: rgba(31, 122, 77, 0.45);
+  background: var(--green-2);
+}
+
+.knowledge-item header {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.knowledge-item strong {
+  line-height: 1.45;
+}
+
+.knowledge-item p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mini-badge {
+  border-radius: 999px;
+  padding: 4px 8px;
+  color: var(--blue);
+  background: #e7f2f8;
+  font-size: 12px;
+}
+
+.mini-badge.off {
+  color: #8b3f13;
+  background: #fff1dc;
+}
+
+.editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.editor-header-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.editor-grid .wide,
+.switch-row {
+  grid-column: 1 / -1;
+}
+
+.editor-grid textarea {
+  min-height: 74px;
+}
+
+.switch-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.switch-row input {
+  width: auto;
+}
+
+.editor-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+button.danger {
+  background: #a83d2a;
+}
+
+button.danger:hover {
+  background: #8d2f20;
+}
+
+@media (max-width: 1180px) {
+  .knowledge-stats,
+  .import-summary,
+  .gap-grid,
+  .knowledge-main,
+  .knowledge-header {
+    grid-template-columns: 1fr 1fr;
+    display: grid;
+  }
+
+  .editor-panel {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .knowledge-page {
+    padding: 18px;
+  }
+
+  .knowledge-stats,
+  .import-summary,
+  .gap-grid,
+  .knowledge-main,
+  .knowledge-header,
+  .editor-grid {
+    grid-template-columns: 1fr;
+  }
+}

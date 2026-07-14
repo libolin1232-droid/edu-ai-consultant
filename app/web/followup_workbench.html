@@ -17,7 +17,9 @@
         </div>
         <div class="top-actions">
           <a class="back-link" href="/demo">返回工作台</a>
-          <a class="back-link" href="/followup-calendar">跟进日历</a>
+          <a id="customerDetailLink" class="back-link">客户详情</a>
+          <a class="back-link manager-only hidden" href="/knowledge-admin">知识库维护</a>
+          <a class="back-link" href="/followup-calendar">待办日历</a>
           <button id="refreshBtn" class="ghost">刷新</button>
         </div>
       </section>
@@ -46,19 +48,37 @@
             </div>
             <span class="badge">边聊边记</span>
           </header>
+          <label>本次联系结果
+            <select id="contactResult">
+              <option value="valid">已有效沟通</option>
+              <option value="invalid">未形成有效沟通</option>
+            </select>
+          </label>
+          <label id="invalidReasonField" class="hidden">未有效沟通原因
+            <select id="invalidReason">
+              <option value="not_answered">无人接听</option>
+              <option value="rejected">拒接</option>
+              <option value="hung_up">接通后挂断</option>
+              <option value="invalid_number">号码无效</option>
+              <option value="contact_later">家长要求稍后联系</option>
+            </select>
+          </label>
           <label class="wide">通话速记
-            <textarea id="summary">家长今天重点关注孩子当前阶段是否还能追上，希望先了解测评价值和班型匹配。</textarea>
+            <textarea id="summary" placeholder="记录家长反馈、孩子情况和关键判断"></textarea>
           </label>
           <div class="form-grid">
-            <label>当前阶段
+            <label class="valid-only">本次沟通所处阶段
               <select id="stage">
+                <option value="new_lead">新线索待跟进</option>
+                <option value="first_contact">首次接触中</option>
                 <option value="contacted_wait_invite">已建立联系待邀约</option>
                 <option value="invited_wait_visit">已邀约待到访</option>
                 <option value="visited_wait_trial">已到访待试听</option>
+                <option value="trial_wait_plan">已试听待方案</option>
                 <option value="quoted_wait_close">已报价待成交</option>
               </select>
             </label>
-            <label id="objectionField">主抗拒点
+            <label id="objectionField" class="valid-only">主抗拒点
               <select id="objection">
                 <option value="consultant_not_trusted">专业信任不足</option>
                 <option value="need_consideration">家长要再考虑</option>
@@ -71,10 +91,21 @@
             <label id="scheduleField" class="hidden">来访/试听时间
               <input id="scheduledAt" type="datetime-local" />
             </label>
-            <label>真实原因推测<input id="realReason" value="对机构专业度和班型匹配仍不够确定" /></label>
-            <label>下次动作<input id="nextAction" value="确认到校测评时间并发送年级难点说明" /></label>
+            <label id="nextFollowupField">下次联系时间
+              <input id="nextFollowupAt" type="datetime-local" />
+            </label>
+            <label class="valid-only">注意事项<input id="realReason" placeholder="例如：决策人未参与、需要先确认时间" /></label>
+            <label>下一步动作<input id="nextAction" placeholder="例如：明日上午再次电话联系" /></label>
           </div>
-          <button id="saveFollowupBtn">保存跟进并生成建议</button>
+          <button id="saveFollowupBtn">保存本次跟进</button>
+          <div id="saveStatus" class="save-status hidden" role="status">
+            <strong id="saveStatusTitle">本次跟进已保存</strong>
+            <p id="saveStatusDetail"></p>
+            <div class="save-status-actions">
+              <button id="retrySuggestionBtn" class="ghost small-btn hidden" type="button">重试生成建议</button>
+              <button id="retryTaskBtn" class="ghost small-btn hidden" type="button">重试完成任务</button>
+            </div>
+          </div>
         </section>
 
         <aside class="panel">
@@ -87,6 +118,18 @@
           <div class="strategy-box">
             <span>建议先聊</span>
             <p id="talkingPoint">初二数学进入函数、几何综合和压轴题雏形阶段，家长需要先相信我们能判断问题。</p>
+          </div>
+          <div class="knowledge-panel">
+            <div class="knowledge-panel-title">
+              <div>
+                <span>本客户推荐知识</span>
+                <strong id="knowledgeCount">匹配中...</strong>
+              </div>
+              <button id="refreshKnowledgeBtn" class="ghost small-btn">更新</button>
+            </div>
+            <div id="knowledgeList" class="knowledge-list">
+              <div class="profile-empty">正在根据客户画像匹配话术和知识点。</div>
+            </div>
           </div>
           <div id="aiOutput" class="ai-output">
             <strong>等待本次跟进建议</strong>
@@ -107,6 +150,7 @@
 
       <p class="toast" id="toast"></p>
     </main>
-    <script src="/static/followup_workbench.js"></script>
+    <script src="/static/role_navigation.js?v=role-access-20260713"></script>
+    <script src="/static/followup_workbench.js?v=followup-safe-save-20260713"></script>
   </body>
 </html>

@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from app.models.customer import CustomerStage
 from app.models.followup import (
@@ -40,6 +40,20 @@ class FollowupBase(BaseModel):
     ai_adopted: bool | None = None
     manual_notes: str | None = None
     raw_input_text: str | None = None
+
+    @model_validator(mode="after")
+    def validate_contact_result(self):
+        if self.is_valid_contact and self.invalid_reason is not None:
+            raise ValueError("有效沟通不能填写无效原因。")
+        if not self.is_valid_contact and self.invalid_reason is None:
+            raise ValueError("无效沟通必须填写无效原因。")
+        if self.is_valid_contact and self.stage_at_followup in {
+            CustomerStage.WON,
+            CustomerStage.LOST,
+            CustomerStage.PAUSED,
+        }:
+            raise ValueError("成交、流失或暂缓请通过客户结果登记完成。")
+        return self
 
 
 class FollowupCreate(FollowupBase):
@@ -108,6 +122,13 @@ class FollowupResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    @field_validator("followup_time", "next_followup_at", "created_at", "updated_at")
+    @classmethod
+    def restore_utc_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
 
 class FollowupParseRequest(BaseModel):
     raw_input_text: str
@@ -134,3 +155,11 @@ class TodayPriorityResponse(BaseModel):
     last_summary: str | None = None
     target: str
     is_overdue: bool
+    created_at: datetime
+
+    @field_validator("next_followup_at", "created_at")
+    @classmethod
+    def restore_priority_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value

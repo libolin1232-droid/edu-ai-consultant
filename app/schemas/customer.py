@@ -54,12 +54,20 @@ class CustomerListItem(BaseModel):
 
     customer_id: UUID
     parent_name: str
+    student_name: str | None = None
     student_grade: str
     intent_subject: str
     lead_source: LeadSource
     phone: str
+    current_school: str | None = None
+    current_score_level: str | None = None
+    distance_km: float | None = None
     current_stage: CustomerStage
     owner_id: UUID
+    last_followup_at: datetime | None = None
+    next_followup_at: datetime | None = None
+    last_followup_id: UUID | None = None
+    last_objection: str | None = None
     created_at: datetime
     updated_at: datetime
 

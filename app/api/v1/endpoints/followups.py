@@ -18,8 +18,10 @@ from app.schemas.followup import (
     FollowupUpdate,
 )
 from app.services.followup_service import create_followup, parse_followup_input, update_followup
+from app.services.appointment_service import sync_appointment_from_followup
 
 router = APIRouter()
+SUBMISSION_MARKER_PREFIX = "__submission_key__:"
 
 
 def _priority_target(followup: CustomerFollowup | None, customer: Customer) -> str:
@@ -87,6 +89,7 @@ def list_today_priorities(
                 last_summary=latest_followup.communication_summary if latest_followup else None,
                 target=_priority_target(latest_followup, customer),
                 is_overdue=due_at is not None and due_at.replace(tzinfo=None) < datetime.combine(selected_date, time.min),
+                created_at=customer.created_at,
             )
         )
 
@@ -104,7 +107,27 @@ def create_followup_endpoint(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found.")
     if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Customer access denied.")
-    followup = create_followup(db=db, payload=payload, consultant_id=current_user.user_id)
+    if payload.manual_notes and payload.manual_notes.startswith(SUBMISSION_MARKER_PREFIX):
+        existing = db.scalar(
+            select(CustomerFollowup)
+            .where(
+                CustomerFollowup.customer_id == payload.customer_id,
+                CustomerFollowup.consultant_id == current_user.user_id,
+                CustomerFollowup.manual_notes == payload.manual_notes,
+            )
+            .order_by(CustomerFollowup.created_at.desc())
+            .limit(1)
+        )
+        if existing:
+            sync_appointment_from_followup(db=db, followup=existing)
+            return FollowupResponse.model_validate(existing)
+    followup = create_followup(
+        db=db,
+        payload=payload,
+        consultant_id=current_user.user_id,
+        customer=customer,
+    )
+    sync_appointment_from_followup(db=db, followup=followup)
     return FollowupResponse.model_validate(followup)
 
 
@@ -150,6 +173,7 @@ def update_followup_endpoint(
     if current_user.role == UserRole.CONSULTANT and followup.consultant_id != current_user.user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Followup access denied.")
     updated = update_followup(db=db, followup=followup, payload=payload)
+    sync_appointment_from_followup(db=db, followup=updated)
     return FollowupResponse.model_validate(updated)
 
 

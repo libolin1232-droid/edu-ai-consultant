@@ -9,7 +9,12 @@
 3. `03_next_plan.md`
 4. `04_new_chat_prompt.md`
 5. `05_knowledge_base_plan.md`
-6. `knowledge-base/README.md`
+6. `06_new_computer_handoff_manual.md`
+7. `knowledge-base/README.md`
+
+持续功能盘点与最终交付清单：
+
+- `..\docs\功能清单_v1_教培咨询师AI转化助手.md`
 
 ## 使用方式
 

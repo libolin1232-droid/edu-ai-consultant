@@ -1,0 +1,444 @@
+from datetime import datetime, timezone
+from uuid import UUID
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.models.customer import Customer
+from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
+from app.models.followup import CustomerFollowup, PrimaryObjection
+from app.models.knowledge import KnowledgeItem, KnowledgeItemType
+from app.models.knowledge_usage import KnowledgeUsageEvent, KnowledgeUsageEventType
+from app.schemas.knowledge import KnowledgeItemCreate, KnowledgeItemUpdate, KnowledgeUsageEventCreate
+
+
+def create_knowledge_item(db: Session, payload: KnowledgeItemCreate) -> KnowledgeItem:
+    item = KnowledgeItem(**payload.model_dump())
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_knowledge_item(db: Session, item: KnowledgeItem, payload: KnowledgeItemUpdate) -> KnowledgeItem:
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(item, field, value)
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def soft_delete_knowledge_item(db: Session, item: KnowledgeItem) -> None:
+    item.is_deleted = True
+    item.is_active = False
+    db.add(item)
+    db.commit()
+
+
+def create_knowledge_usage_event(
+    db: Session,
+    knowledge_id: UUID,
+    recorded_by: UUID,
+    payload: KnowledgeUsageEventCreate,
+) -> KnowledgeUsageEvent:
+    if payload.event_type == KnowledgeUsageEventType.ADOPTED and payload.customer_id:
+        existing = db.scalar(
+            select(KnowledgeUsageEvent).where(
+                KnowledgeUsageEvent.knowledge_id == knowledge_id,
+                KnowledgeUsageEvent.recorded_by == recorded_by,
+                KnowledgeUsageEvent.customer_id == payload.customer_id,
+                KnowledgeUsageEvent.event_type == KnowledgeUsageEventType.ADOPTED,
+            ).limit(1)
+        )
+        if existing:
+            return existing
+    event = KnowledgeUsageEvent(
+        knowledge_id=knowledge_id,
+        recorded_by=recorded_by,
+        **payload.model_dump(),
+    )
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+    return event
+
+
+def summarize_knowledge_usage(db: Session) -> list[dict[str, object]]:
+    rows = db.execute(
+        select(
+            KnowledgeUsageEvent.knowledge_id,
+            KnowledgeUsageEvent.event_type,
+            func.count(KnowledgeUsageEvent.event_id),
+        ).group_by(KnowledgeUsageEvent.knowledge_id, KnowledgeUsageEvent.event_type)
+    ).all()
+    summaries: dict[UUID, dict[str, object]] = {}
+    for knowledge_id, event_type, count in rows:
+        item = summaries.setdefault(
+            knowledge_id,
+            {"knowledge_id": knowledge_id, "copied_count": 0, "adopted_count": 0},
+        )
+        if event_type == KnowledgeUsageEventType.COPIED:
+            item["copied_count"] = int(count)
+        elif event_type == KnowledgeUsageEventType.ADOPTED:
+            item["adopted_count"] = int(count)
+    return list(summaries.values())
+
+
+def analyze_knowledge_effectiveness(
+    db: Session,
+    recorded_by: UUID | None = None,
+    start_at: datetime | None = None,
+    end_at: datetime | None = None,
+    period_key: str = "all",
+    min_sample_size: int = 3,
+) -> dict[str, object]:
+    report_end_at = end_at or datetime.now(timezone.utc)
+    event_stmt = select(KnowledgeUsageEvent)
+    if recorded_by:
+        event_stmt = event_stmt.where(KnowledgeUsageEvent.recorded_by == recorded_by)
+    if start_at:
+        event_stmt = event_stmt.where(KnowledgeUsageEvent.created_at >= start_at)
+    event_stmt = event_stmt.where(KnowledgeUsageEvent.created_at <= report_end_at)
+    events = list(db.scalars(event_stmt).all())
+
+    knowledge_ids = {event.knowledge_id for event in events}
+    knowledge_map = {
+        item.knowledge_id: item
+        for item in db.scalars(select(KnowledgeItem).where(KnowledgeItem.knowledge_id.in_(knowledge_ids))).all()
+    } if knowledge_ids else {}
+
+    adopted_customer_ids = {
+        event.customer_id
+        for event in events
+        if event.event_type == KnowledgeUsageEventType.ADOPTED and event.customer_id
+    }
+    outcome_map = {
+        outcome.customer_id: outcome
+        for outcome in db.scalars(
+            select(CustomerConversionOutcome).where(CustomerConversionOutcome.customer_id.in_(adopted_customer_ids))
+        ).all()
+    } if adopted_customer_ids else {}
+
+    grouped: dict[UUID, list[KnowledgeUsageEvent]] = {}
+    for event in events:
+        grouped.setdefault(event.knowledge_id, []).append(event)
+
+    items: list[dict[str, object]] = []
+    for knowledge_id, item_events in grouped.items():
+        knowledge = knowledge_map.get(knowledge_id)
+        if not knowledge:
+            continue
+        usage_customers = {event.customer_id for event in item_events if event.customer_id}
+        adopted_customers = {
+            event.customer_id
+            for event in item_events
+            if event.event_type == KnowledgeUsageEventType.ADOPTED and event.customer_id
+        }
+        outcomes = [outcome_map[customer_id] for customer_id in adopted_customers if customer_id in outcome_map]
+        won = [outcome for outcome in outcomes if outcome.status == ConversionOutcomeStatus.WON]
+        lost = [outcome for outcome in outcomes if outcome.status == ConversionOutcomeStatus.LOST]
+        paused = [outcome for outcome in outcomes if outcome.status == ConversionOutcomeStatus.PAUSED]
+        attributed_amount = round(sum(float(outcome.deal_amount or 0) for outcome in won), 2)
+        sample_sufficient = len(outcomes) >= min_sample_size
+        won_rate = round(len(won) / len(outcomes), 4) if outcomes else 0
+        if not sample_sufficient:
+            performance_label = "observe_more"
+        elif won_rate >= 0.6:
+            performance_label = "high_value"
+        elif len(adopted_customers) >= min_sample_size and won_rate < 0.3:
+            performance_label = "high_adoption_low_conversion"
+        else:
+            performance_label = "normal"
+        items.append(
+            {
+                "knowledge_id": knowledge_id,
+                "title": knowledge.title,
+                "item_type": knowledge.item_type,
+                "category": knowledge.category,
+                "copied_count": sum(event.event_type == KnowledgeUsageEventType.COPIED for event in item_events),
+                "adopted_count": sum(event.event_type == KnowledgeUsageEventType.ADOPTED for event in item_events),
+                "usage_customer_count": len(usage_customers),
+                "adopted_customer_count": len(adopted_customers),
+                "outcome_customer_count": len(outcomes),
+                "won_customer_count": len(won),
+                "lost_customer_count": len(lost),
+                "paused_customer_count": len(paused),
+                "won_rate": won_rate,
+                "attributed_deal_amount": attributed_amount,
+                "sample_sufficient": sample_sufficient,
+                "performance_label": performance_label,
+            }
+        )
+    items.sort(
+        key=lambda item: (
+            -int(item["won_customer_count"]),
+            -int(item["adopted_count"]),
+            -int(item["copied_count"]),
+            str(item["title"]),
+        )
+    )
+
+    all_outcomes = list(outcome_map.values())
+    won_outcomes = [outcome for outcome in all_outcomes if outcome.status == ConversionOutcomeStatus.WON]
+    return {
+        "period_key": period_key,
+        "start_at": start_at,
+        "end_at": report_end_at,
+        "min_sample_size": min_sample_size,
+        "total_events": len(events),
+        "copied_events": sum(event.event_type == KnowledgeUsageEventType.COPIED for event in events),
+        "adopted_events": sum(event.event_type == KnowledgeUsageEventType.ADOPTED for event in events),
+        "used_knowledge_count": len(grouped),
+        "usage_customer_count": len({event.customer_id for event in events if event.customer_id}),
+        "outcome_customer_count": len(all_outcomes),
+        "won_customer_count": len(won_outcomes),
+        "lost_customer_count": sum(outcome.status == ConversionOutcomeStatus.LOST for outcome in all_outcomes),
+        "paused_customer_count": sum(outcome.status == ConversionOutcomeStatus.PAUSED for outcome in all_outcomes),
+        "attributed_deal_amount": round(sum(float(outcome.deal_amount or 0) for outcome in won_outcomes), 2),
+        "insufficient_sample_item_count": sum(not bool(item["sample_sufficient"]) for item in items),
+        "high_value_item_count": sum(item["performance_label"] == "high_value" for item in items),
+        "low_conversion_item_count": sum(
+            item["performance_label"] == "high_adoption_low_conversion" for item in items
+        ),
+        "items": items,
+    }
+
+
+def knowledge_effectiveness_summary(report: dict[str, object]) -> dict[str, int | float]:
+    keys = [
+        "total_events",
+        "adopted_events",
+        "used_knowledge_count",
+        "usage_customer_count",
+        "outcome_customer_count",
+        "won_customer_count",
+        "lost_customer_count",
+        "attributed_deal_amount",
+    ]
+    return {key: report[key] for key in keys}
+
+
+def list_knowledge_items(
+    db: Session,
+    item_type: KnowledgeItemType | None = None,
+    category: str | None = None,
+    grade: str | None = None,
+    subject: str | None = None,
+    objection: str | None = None,
+    keyword: str | None = None,
+    is_active: bool | None = True,
+    limit: int = 100,
+) -> list[KnowledgeItem]:
+    stmt = select(KnowledgeItem).where(KnowledgeItem.is_deleted.is_(False))
+    if item_type:
+        stmt = stmt.where(KnowledgeItem.item_type == item_type)
+    if category:
+        stmt = stmt.where(KnowledgeItem.category.ilike(f"%{category}%"))
+    if grade:
+        stmt = stmt.where(KnowledgeItem.grade.ilike(f"%{grade}%"))
+    if subject:
+        stmt = stmt.where(KnowledgeItem.subject.ilike(f"%{subject}%"))
+    if objection:
+        stmt = stmt.where(KnowledgeItem.objection == objection)
+    if is_active is not None:
+        stmt = stmt.where(KnowledgeItem.is_active.is_(is_active))
+    if keyword:
+        pattern = f"%{keyword}%"
+        stmt = stmt.where(
+            or_(
+                KnowledgeItem.title.ilike(pattern),
+                KnowledgeItem.category.ilike(pattern),
+                KnowledgeItem.topic.ilike(pattern),
+                KnowledgeItem.content.ilike(pattern),
+                KnowledgeItem.talking_points.ilike(pattern),
+                KnowledgeItem.script.ilike(pattern),
+            )
+        )
+    stmt = stmt.order_by(KnowledgeItem.priority.asc(), KnowledgeItem.created_at.desc()).limit(limit)
+    return list(db.scalars(stmt).all())
+
+
+def _contains(haystack: str | None, needle: str | None) -> bool:
+    if not haystack or not needle:
+        return False
+    left = haystack.lower()
+    right = needle.lower()
+    return right in left or left in right
+
+
+def _score_item(
+    item: KnowledgeItem,
+    grade: str | None,
+    subject: str | None,
+    school_name: str | None,
+    objection: str | None,
+    keyword: str | None,
+) -> int:
+    score = 0
+    matched_core = False
+    if objection and item.objection == objection:
+        score += 10
+        matched_core = True
+    if grade and _contains(item.grade, grade):
+        score += 5
+        matched_core = True
+    if subject and subject != "通用" and _contains(item.subject, subject):
+        score += 5
+        matched_core = True
+    elif subject and subject != "通用" and item.subject == "通用" and matched_core:
+        score += 1
+    if school_name and _contains(item.school_name, school_name):
+        score += 3
+        matched_core = True
+    if keyword:
+        searchable = " ".join(
+            filter(
+                None,
+                [
+                    item.title,
+                    item.category,
+                    item.topic,
+                    item.content,
+                    item.talking_points,
+                    item.script,
+                    item.parent_expression,
+                ],
+            )
+        )
+        if _contains(searchable, keyword):
+            score += 3
+            matched_core = True
+    if item.item_type == KnowledgeItemType.SALES and objection and item.objection == objection:
+        score += 2
+    if item.item_type == KnowledgeItemType.SUBJECT and matched_core:
+        score += 2
+    if item.item_type == KnowledgeItemType.STUDENT_PSYCHOLOGY and matched_core:
+        score += 1
+    if score > 0 and item.priority == "P0":
+        score += 2
+    elif score > 0 and item.priority == "P1":
+        score += 1
+    return score
+
+
+def recommend_knowledge_items(
+    db: Session,
+    grade: str | None = None,
+    subject: str | None = None,
+    school_name: str | None = None,
+    objection: str | None = None,
+    keyword: str | None = None,
+    limit: int = 6,
+) -> list[KnowledgeItem]:
+    candidates = list_knowledge_items(db=db, is_active=True, limit=300)
+    scored = [
+        (_score_item(item, grade, subject, school_name, objection, keyword), item)
+        for item in candidates
+    ]
+    matched = [(score, item) for score, item in scored if score > 0]
+    matched.sort(key=lambda pair: (-pair[0], pair[1].priority, pair[1].title))
+    return [item for _, item in matched[:limit]]
+
+
+def recommend_for_customer(
+    db: Session,
+    customer_id: UUID | None,
+    followup_id: UUID | None = None,
+    grade: str | None = None,
+    subject: str | None = None,
+    school_name: str | None = None,
+    objection: str | None = None,
+    keyword: str | None = None,
+    limit: int = 6,
+) -> list[KnowledgeItem]:
+    if followup_id:
+        followup = db.get(CustomerFollowup, followup_id)
+        if followup:
+            objection = objection or followup.primary_objection.value
+            customer_id = customer_id or followup.customer_id
+    if customer_id:
+        customer = db.get(Customer, customer_id)
+        if customer:
+            grade = grade or customer.student_grade
+            subject = subject or customer.intent_subject
+            school_name = school_name or customer.current_school
+    return recommend_knowledge_items(
+        db=db,
+        grade=grade,
+        subject=subject,
+        school_name=school_name,
+        objection=objection,
+        keyword=keyword,
+        limit=limit,
+    )
+
+
+def analyze_knowledge_gaps(db: Session) -> dict[str, list[dict[str, object]]]:
+    school_rows = db.execute(
+        select(Customer.current_school, func.count(Customer.customer_id))
+        .where(Customer.is_deleted.is_(False))
+        .where(Customer.current_school.is_not(None))
+        .where(Customer.current_school != "")
+        .group_by(Customer.current_school)
+        .order_by(func.count(Customer.customer_id).desc(), Customer.current_school.asc())
+    ).all()
+    school_gaps = []
+    for school_name, customer_count in school_rows:
+        has_knowledge = db.scalar(
+            select(KnowledgeItem.knowledge_id)
+            .where(KnowledgeItem.is_deleted.is_(False))
+            .where(KnowledgeItem.is_active.is_(True))
+            .where(KnowledgeItem.school_name == school_name)
+            .limit(1)
+        )
+        school_gaps.append(
+            {
+                "school_name": school_name,
+                "customer_count": customer_count,
+                "has_knowledge": bool(has_knowledge),
+            }
+        )
+
+    followup_rows = dict(
+        db.execute(
+            select(CustomerFollowup.primary_objection, func.count(CustomerFollowup.followup_id))
+            .group_by(CustomerFollowup.primary_objection)
+        ).all()
+    )
+    objection_gaps = []
+    for objection in PrimaryObjection:
+        followup_count = int(followup_rows.get(objection, 0))
+        has_knowledge = db.scalar(
+            select(KnowledgeItem.knowledge_id)
+            .where(KnowledgeItem.is_deleted.is_(False))
+            .where(KnowledgeItem.is_active.is_(True))
+            .where(KnowledgeItem.objection == objection.value)
+            .limit(1)
+        )
+        if followup_count or not has_knowledge:
+            objection_gaps.append(
+                {
+                    "objection": objection.value,
+                    "followup_count": followup_count,
+                    "has_knowledge": bool(has_knowledge),
+                }
+            )
+    def objection_gap_rank(item: dict[str, object]) -> tuple[int, int, str]:
+        count = int(item["followup_count"])
+        has_knowledge = bool(item["has_knowledge"])
+        if count > 0 and not has_knowledge:
+            group = 0
+        elif count > 0 and has_knowledge:
+            group = 1
+        elif count == 0 and not has_knowledge:
+            group = 2
+        else:
+            group = 3
+        return (group, -count, str(item["objection"]))
+
+    objection_gaps.sort(key=objection_gap_rank)
+    return {
+        "school_gaps": school_gaps,
+        "objection_gaps": objection_gaps,
+    }

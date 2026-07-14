@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>任务处理中心</title>
+    <link rel="stylesheet" href="/static/dashboard.css?v=recovery-tracking-20260714" />
+    <link rel="stylesheet" href="/static/task_center.css?v=recovery-tracking-20260714" />
+  </head>
+  <body>
+    <main class="task-page">
+      <section class="task-header">
+        <div>
+          <p class="eyebrow">Task Center</p>
+          <h1>任务中心</h1>
+          <p>用于统筹今日之外的风险和积压：超期、稍后处理、邀约挽回、成交推进和主管下发任务。</p>
+        </div>
+        <div class="top-actions">
+          <a class="back-link" href="/demo">返回工作台</a>
+          <a class="back-link" href="/customer-pool">客户池</a>
+          <button id="refreshBtn" class="ghost">刷新</button>
+        </div>
+      </section>
+
+      <section class="task-summary">
+        <article class="metric">
+          <span>全部待办</span>
+          <strong id="totalTasks">0</strong>
+          <small>当前可处理任务</small>
+        </article>
+        <article class="metric accent">
+          <span>高优先级</span>
+          <strong id="highTasks">0</strong>
+          <small>建议优先处理</small>
+        </article>
+        <article class="metric">
+          <span>超期未跟进</span>
+          <strong id="overdueTasks">0</strong>
+          <small>已超过计划时间</small>
+        </article>
+        <article class="metric">
+          <span>邀约挽回</span>
+          <strong id="recoveryTasks">0</strong>
+          <small>爽约/取消/改期后</small>
+        </article>
+      </section>
+
+      <section class="panel task-shell">
+        <header>
+          <div>
+            <p class="eyebrow">Queue</p>
+            <h2>跨天任务池</h2>
+          </div>
+          <div class="task-filters">
+            <button class="filter-btn active" data-filter="all" type="button">全部</button>
+            <button class="filter-btn" data-filter="high" type="button">高优先级</button>
+            <button class="filter-btn" data-filter="overdue" type="button">超期</button>
+            <button class="filter-btn" data-filter="appointment_recovery" type="button">邀约挽回</button>
+            <button class="filter-btn" data-filter="close" type="button">成交推进</button>
+          </div>
+        </header>
+        <div id="taskList" class="task-list"></div>
+      </section>
+
+      <p class="toast" id="toast"></p>
+    </main>
+    <script src="/static/task_center.js?v=recovery-tracking-20260714"></script>
+  </body>
+</html>

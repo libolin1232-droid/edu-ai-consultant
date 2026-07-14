@@ -3,20 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>跟进日历</title>
-    <link rel="stylesheet" href="/static/dashboard.css" />
-    <link rel="stylesheet" href="/static/followup_calendar.css" />
+    <title>待办日历</title>
+    <link rel="stylesheet" href="/static/dashboard.css?v=responsive-home-final-20260713" />
+    <link rel="stylesheet" href="/static/followup_calendar.css?v=responsive-calendar-final-20260713" />
   </head>
   <body>
     <main class="calendar-page">
       <section class="calendar-header">
         <div>
-          <p class="eyebrow">Follow-up Calendar</p>
-          <h1>跟进日历</h1>
-          <p>按时间纵览邀约上门、试听和重点回访安排。</p>
+          <p class="eyebrow">Task Calendar</p>
+          <h1>待办日历</h1>
+          <p>按时间纵览电话回访、邀约到访、试听测评和后续待办。</p>
         </div>
         <div class="top-actions">
           <a class="back-link" href="/demo">返回工作台</a>
+          <a class="back-link" href="/task-center">任务中心</a>
           <button id="prevWeekBtn" class="ghost">上一周</button>
           <button id="todayBtn" class="ghost">本周</button>
           <button id="nextWeekBtn" class="ghost">下一周</button>
@@ -28,6 +29,11 @@
           <span>本周安排</span>
           <strong id="weekTotal">0</strong>
           <small>含回访、到访、试听</small>
+        </article>
+        <article class="metric">
+          <span>电话回访</span>
+          <strong id="phoneTotal">0</strong>
+          <small>需要按时联系家长</small>
         </article>
         <article class="metric">
           <span>邀约到访</span>
@@ -52,7 +58,7 @@
             <p class="eyebrow" id="weekLabel">Week</p>
             <h2>周视图</h2>
           </div>
-          <span class="badge">点击日程可查看和修改时间</span>
+          <span class="badge">点击日程可登记到访、试听、爽约、取消或改期</span>
         </header>
         <div id="calendarGrid" class="calendar-grid"></div>
       </section>
@@ -67,18 +73,30 @@
             <button id="closeModalBtn" class="ghost">关闭</button>
           </header>
           <div id="modalBody" class="modal-body"></div>
-          <label>修改时间
+          <label>修改/改期时间
             <input id="modalTime" type="datetime-local" />
           </label>
+          <label>结果备注
+            <textarea id="modalNotes" rows="3" placeholder="例如：已到校测评，家长关注数学提分；或爽约原因、下次联系时间"></textarea>
+          </label>
+          <div class="result-actions">
+            <button id="arrivedBtn" type="button">已到访</button>
+            <button id="completedBtn" type="button">试听完成</button>
+            <button id="noShowBtn" type="button" class="ghost">爽约</button>
+            <button id="cancelBtn" type="button" class="ghost">取消</button>
+            <button id="rescheduleBtn" type="button" class="ghost">改期</button>
+          </div>
           <div class="modal-actions">
             <button id="saveTimeBtn">保存时间</button>
             <a id="openWorkbenchLink" class="workbench-link" target="_blank">进入跟进页</a>
+            <a id="openCustomerLink" class="workbench-link" target="_blank">查看客户详情</a>
+            <a id="openRecoveryLink" class="workbench-link hidden">查看挽回任务</a>
           </div>
         </div>
       </div>
 
       <p class="toast" id="toast"></p>
     </main>
-    <script src="/static/followup_calendar.js"></script>
+    <script src="/static/followup_calendar.js?v=recovery-tracking-20260714"></script>
   </body>
 </html>

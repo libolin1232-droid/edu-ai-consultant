@@ -1,15 +1,36 @@
+from datetime import datetime, timezone
+
 from sqlalchemy.orm import Session
 
+from app.models.customer import Customer, CustomerStageLog
 from app.models.followup import CustomerFollowup
 from app.schemas.followup import FollowupCreate, FollowupParseResponse, FollowupUpdate
 
 
-def create_followup(db: Session, payload: FollowupCreate, consultant_id) -> CustomerFollowup:
+def create_followup(
+    db: Session,
+    payload: FollowupCreate,
+    consultant_id,
+    customer: Customer,
+) -> CustomerFollowup:
     followup = CustomerFollowup(
         consultant_id=consultant_id,
         **payload.model_dump(),
     )
     db.add(followup)
+    if payload.is_valid_contact and customer.current_stage != payload.stage_at_followup:
+        db.add(
+            CustomerStageLog(
+                customer_id=customer.customer_id,
+                from_stage=customer.current_stage,
+                to_stage=payload.stage_at_followup,
+                changed_by=consultant_id,
+                reason="保存有效跟进后自动同步客户阶段",
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        customer.current_stage = payload.stage_at_followup
+        db.add(customer)
     db.commit()
     db.refresh(followup)
     return followup

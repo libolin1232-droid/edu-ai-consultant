@@ -42,6 +42,7 @@ context-pack\knowledge-base\seed-data
 
 - `import_schema_v1.md`：知识条目导入结构。
 - `sales_knowledge_seed_v1.md`：销售话术和抗拒点处理种子数据。
+- `class_strategy_seed_v1.md`：班型策略和进度匹配种子数据。
 - `subject_knowledge_seed_v1.md`：学科知识和学习方法种子数据。
 - `student_psychology_seed_v1.md`：年级心理特点和学生画像种子数据。
 

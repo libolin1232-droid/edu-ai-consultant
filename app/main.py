@@ -36,9 +36,25 @@ def create_application() -> FastAPI:
     def customer_pool_page() -> FileResponse:
         return FileResponse(WEB_DIR / "customer_pool.html")
 
+    @app.get("/customer-detail", include_in_schema=False)
+    def customer_detail_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "customer_detail.html")
+
     @app.get("/followup-calendar", include_in_schema=False)
     def followup_calendar_page() -> FileResponse:
         return FileResponse(WEB_DIR / "followup_calendar.html")
+
+    @app.get("/task-center", include_in_schema=False)
+    def task_center_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "task_center.html")
+
+    @app.get("/manager-dashboard", include_in_schema=False)
+    def manager_dashboard_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "manager_dashboard.html")
+
+    @app.get("/knowledge-admin", include_in_schema=False)
+    def knowledge_admin_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "knowledge_admin.html")
 
     return app
 

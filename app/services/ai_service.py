@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 from app.models.ai_suggestion import AISuggestion, AISuggestionStatus, AISuggestionType
 from app.models.customer import Customer
 from app.models.followup import CustomerFollowup, PrimaryObjection
+from app.models.knowledge import KnowledgeItem
+from app.services.knowledge_service import recommend_knowledge_items
 
 
 def _customer_context(db: Session, followup: CustomerFollowup) -> dict[str, str]:
@@ -105,6 +107,69 @@ def _strategy_by_objection(
     )
 
 
+def _knowledge_summary(items: list[KnowledgeItem]) -> str | None:
+    if not items:
+        return None
+    points = []
+    for item in items[:3]:
+        detail = item.talking_points or item.strategy or item.content or item.script
+        if detail:
+            points.append(f"{item.title}：{detail}")
+        else:
+            points.append(item.title)
+    return "\n".join(points)
+
+
+def _knowledge_reference(item: KnowledgeItem) -> dict[str, str | list[str] | bool]:
+    return {
+        "knowledge_id": str(item.knowledge_id),
+        "item_type": item.item_type.value,
+        "title": item.title,
+        "category": item.category,
+        "grade": item.grade or "",
+        "subject": item.subject or "",
+        "objection": item.objection or "",
+        "talking_points": item.talking_points or "",
+        "script": item.script or "",
+        "source_file": item.source_file or "",
+        "tags": item.tags,
+        "is_active": item.is_active,
+    }
+
+
+def _apply_knowledge_context(
+    db: Session,
+    raw_json: dict[str, str | None],
+    objection: PrimaryObjection,
+    context: dict[str, str],
+) -> dict[str, str | None]:
+    matched_items = recommend_knowledge_items(
+        db=db,
+        grade=context["grade"],
+        subject=context["subject"],
+        school_name=context["school"],
+        objection=objection.value,
+        keyword=context["score_level"],
+        limit=5,
+    )
+    if not matched_items:
+        raw_json["knowledge_tip"] = raw_json.get("knowledge_tip")
+        raw_json["matched_knowledge"] = []
+        return raw_json
+
+    sales_item = next((item for item in matched_items if item.objection == objection.value and item.script), None)
+    if sales_item:
+        raw_json["recommended_script"] = sales_item.script
+        raw_json["confidence_feedback"] = sales_item.confidence_feedback or raw_json.get("confidence_feedback")
+
+    knowledge_tip = _knowledge_summary(matched_items)
+    if knowledge_tip:
+        raw_json["knowledge_tip"] = knowledge_tip
+    raw_json["matched_knowledge"] = [_knowledge_reference(item) for item in matched_items]
+    raw_json["knowledge_engine_version"] = "v1"
+    return raw_json
+
+
 def generate_followup_suggestion(db: Session, followup: CustomerFollowup) -> AISuggestion:
     if not followup.is_valid_contact:
         raw_json = {
@@ -127,6 +192,7 @@ def generate_followup_suggestion(db: Session, followup: CustomerFollowup) -> AIS
     else:
         context = _customer_context(db, followup)
         raw_json = _strategy_by_objection(followup.primary_objection, context)
+        raw_json = _apply_knowledge_context(db, raw_json, followup.primary_objection, context)
         raw_json["rule_engine_version"] = "v1"
         raw_json["matched_objection"] = followup.primary_objection.value
         raw_json["customer_context"] = context

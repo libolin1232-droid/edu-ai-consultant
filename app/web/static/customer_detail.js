@@ -1,0 +1,289 @@
+const state = {
+  token: localStorage.getItem("eduAiToken") || "",
+  customer: null,
+  followups: [],
+  appointments: [],
+  outcome: null,
+  outcomeActionHandled: false,
+};
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(window.location.search);
+const customerId = params.get("customerId");
+const requestedAction = params.get("action");
+
+function toast(message) {
+  const node = $("toast");
+  node.textContent = message;
+  node.classList.add("show");
+  window.setTimeout(() => node.classList.remove("show"), 2600);
+}
+
+async function api(path, options = {}) {
+  const headers = {
+    "Content-Type": "application/json",
+    ...(options.headers || {}),
+  };
+  if (state.token) headers.Authorization = `Bearer ${state.token}`;
+  const response = await fetch(path, { ...options, headers });
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!response.ok) throw new Error(data?.detail || `请求失败：${response.status}`);
+  return data;
+}
+
+function stageLabel(stage) {
+  const labels = {
+    new_lead: "新线索",
+    first_contact: "首次接触",
+    contacted_wait_invite: "待邀约",
+    invited_wait_visit: "待到访",
+    visited_wait_trial: "待试听",
+    trial_wait_plan: "待方案",
+    quoted_wait_close: "待成交",
+    won: "已成交",
+    paused: "暂缓",
+    lost: "已流失",
+  };
+  return labels[stage] || stage || "未记录";
+}
+
+function objectionLabel(objection) {
+  const labels = {
+    price_high: "价格高",
+    studying_elsewhere: "已在别家",
+    distance_far: "距离远",
+    schedule_conflict: "时间冲突",
+    need_consideration: "考虑一下",
+    child_unwilling: "孩子不愿意",
+    effect_uncertain: "效果不确定",
+    consultant_not_trusted: "专业信任不足",
+    progress_mismatch_need_custom_class: "进度不匹配",
+    demand_not_urgent: "需求不急",
+    just_asking: "随便问问",
+    insufficient_information: "信息不足",
+  };
+  return labels[objection] || objection || "未判断";
+}
+
+function appointmentTypeLabel(type) {
+  return type === "trial" ? "试听/测评" : "到访";
+}
+
+function appointmentStatusLabel(status) {
+  const labels = {
+    scheduled: "待到店",
+    arrived: "已到访",
+    completed: "试听完成",
+    no_show: "爽约",
+    cancelled: "已取消",
+    rescheduled: "已改期",
+  };
+  return labels[status] || status || "未记录";
+}
+
+function outcomeStatusLabel(status) {
+  const labels = {
+    won: "已成交",
+    lost: "已流失",
+    paused: "暂缓跟进",
+  };
+  return labels[status] || status || "未登记";
+}
+
+function formatDateTime(value) {
+  if (!value) return "未记录";
+  return new Date(value).toLocaleString("zh-CN");
+}
+
+function renderProfile() {
+  const customer = state.customer;
+  $("detailTitle").textContent = `${customer.parent_name} · ${customer.student_grade}${customer.intent_subject}`;
+  $("detailSubtitle").textContent = `${customer.current_school || "学校未填写"} · ${customer.phone}`;
+  $("stageBadge").textContent = stageLabel(customer.current_stage);
+  $("workbenchLink").href = `/followup-workbench?customerId=${customer.customer_id}`;
+  $("calendarLink").href = `/followup-calendar?customerId=${customer.customer_id}`;
+  $("profileBox").innerHTML = `
+    <div class="detail-facts">
+      <div class="fact"><span>学生</span><strong>${customer.student_name || "未填写"}</strong></div>
+      <div class="fact"><span>电话</span><strong>${customer.phone}</strong></div>
+      <div class="fact"><span>学校</span><strong>${customer.current_school || "未填写"}</strong></div>
+      <div class="fact"><span>年级</span><strong>${customer.student_grade}</strong></div>
+      <div class="fact"><span>意向科目</span><strong>${customer.intent_subject}</strong></div>
+      <div class="fact"><span>成绩层级</span><strong>${customer.current_score_level || "未填写"}</strong></div>
+      <div class="fact"><span>距离校区</span><strong>${customer.distance_km ?? "未填写"} km</strong></div>
+      <div class="fact"><span>曾补习</span><strong>${customer.has_previous_tutoring ? "是" : "否"}</strong></div>
+      <div class="fact"><span>别家在读</span><strong>${customer.is_learning_elsewhere ? "是" : "否"}</strong></div>
+    </div>
+    <div class="note-box">
+      <span>学习现状</span>
+      <p>${customer.current_learning_status || "暂无记录"}</p>
+    </div>
+  `;
+}
+
+function renderOutcome() {
+  const box = $("outcomeBox");
+  $("openOutcomeBtn").textContent = state.outcome ? "修改结果" : "登记结果";
+  if (!state.outcome) {
+    box.innerHTML = `<div class="empty-state">暂未登记成交、流失或暂缓结果。</div>`;
+    return;
+  }
+  const item = state.outcome;
+  box.innerHTML = `
+    <div class="result-box"><span>结果</span><strong>${outcomeStatusLabel(item.status)}</strong></div>
+    <div class="result-box"><span>课程/产品</span><strong>${item.course_name || "未填写"}</strong></div>
+    <div class="result-box"><span>成交金额</span><strong>${item.deal_amount ?? "未填写"}</strong></div>
+    <div class="result-box"><span>课时</span><strong>${item.lesson_hours ?? "未填写"}</strong></div>
+    <div class="result-box"><span>流失原因</span><strong>${item.loss_reason || "未填写"}</strong></div>
+    <div class="result-box"><span>可重新激活</span><strong>${item.can_reactivate === true ? "是" : item.can_reactivate === false ? "否" : "未填写"}</strong></div>
+    <div class="note-box"><span>补充说明</span><p>${item.notes || "暂无记录"}</p></div>
+  `;
+}
+
+function syncOutcomeFields() {
+  const status = $("outcomeStatus").value;
+  $("wonFields").classList.toggle("hidden", status !== "won");
+  $("lostFields").classList.toggle("hidden", status !== "lost");
+  $("pausedFields").classList.toggle("hidden", status !== "paused");
+}
+
+function fillOutcomeForm() {
+  const item = state.outcome;
+  $("outcomeStatus").value = item?.status || "won";
+  $("courseName").value = item?.course_name || "";
+  $("dealAmount").value = item?.deal_amount ?? "";
+  $("lessonHours").value = item?.lesson_hours ?? "";
+  $("lossReason").value = item?.loss_reason || "";
+  $("canReactivate").checked = item?.can_reactivate === true;
+  $("pauseUntil").value = item?.pause_until || "";
+  $("outcomeNotes").value = item?.notes || "";
+  syncOutcomeFields();
+}
+
+function openOutcome() {
+  fillOutcomeForm();
+  const actionLabel = state.outcome ? "修改客户结果" : "登记客户结果";
+  $("outcomeTitle").textContent = state.customer ? `${actionLabel} · ${state.customer.parent_name}` : actionLabel;
+  $("outcomeDialog").showModal();
+}
+
+function closeOutcome() {
+  $("outcomeDialog").close();
+}
+
+async function saveOutcome(event) {
+  event.preventDefault();
+  const status = $("outcomeStatus").value;
+  if (status === "won" && !$("courseName").value.trim()) {
+    toast("登记成交结果时，请填写课程或产品名称。");
+    $("courseName").focus();
+    return;
+  }
+  if (status === "lost" && !$("lossReason").value.trim()) {
+    toast("登记流失结果时，请填写流失原因。");
+    $("lossReason").focus();
+    return;
+  }
+
+  const saveButton = $("saveOutcomeBtn");
+  saveButton.disabled = true;
+  saveButton.textContent = "保存中...";
+  try {
+    await api(`/api/v1/customers/${customerId}/outcome`, {
+      method: "PUT",
+      body: JSON.stringify({
+        status,
+        course_name: status === "won" ? $("courseName").value.trim() || null : null,
+        deal_amount: status === "won" && $("dealAmount").value ? Number($("dealAmount").value) : null,
+        lesson_hours: status === "won" && $("lessonHours").value ? Number($("lessonHours").value) : null,
+        loss_reason: status === "lost" ? $("lossReason").value.trim() || null : null,
+        can_reactivate: status === "lost" ? $("canReactivate").checked : null,
+        pause_until: status === "paused" ? $("pauseUntil").value || null : null,
+        notes: $("outcomeNotes").value.trim() || null,
+      }),
+    });
+    closeOutcome();
+    await loadPage();
+    toast("客户结果已保存，阶段已同步。");
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    saveButton.disabled = false;
+    saveButton.textContent = "保存客户结果";
+  }
+}
+
+function renderAppointments() {
+  const box = $("appointmentList");
+  if (!state.appointments.length) {
+    box.innerHTML = `<div class="empty-state">暂未生成正式邀约记录。</div>`;
+    return;
+  }
+  box.innerHTML = state.appointments
+    .map((item) => {
+      const warning = ["no_show", "cancelled", "rescheduled"].includes(item.status);
+      return `
+        <article class="timeline-item ${item.appointment_type === "trial" ? "trial" : ""} ${warning ? "warning" : ""}">
+          <span>${formatDateTime(item.scheduled_at)} · ${appointmentTypeLabel(item.appointment_type)}</span>
+          <strong>${appointmentStatusLabel(item.status)}</strong>
+          <p>${item.result_notes || "暂无备注"}</p>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function renderFollowups() {
+  const box = $("followupList");
+  if (!state.followups.length) {
+    box.innerHTML = `<div class="empty-state">暂未记录跟进。</div>`;
+    return;
+  }
+  box.innerHTML = state.followups
+    .map(
+      (item) => `
+        <article class="timeline-item">
+          <span>${formatDateTime(item.followup_time)} · ${objectionLabel(item.primary_objection)}</span>
+          <strong>${item.next_action}</strong>
+          <p>${item.communication_summary || item.surface_feedback || "暂无摘要"}</p>
+        </article>
+      `,
+    )
+    .join("");
+}
+
+async function loadPage() {
+  if (!state.token) {
+    toast("请先从工作台登录。");
+    return;
+  }
+  if (!customerId) {
+    toast("缺少客户 ID，请从客户池进入。");
+    return;
+  }
+  state.customer = await api(`/api/v1/customers/${customerId}`);
+  state.followups = await api(`/api/v1/followups?customer_id=${customerId}`);
+  state.appointments = await api(`/api/v1/appointments?customer_id=${customerId}`);
+  state.outcome = await api(`/api/v1/customers/${customerId}/outcome`);
+  renderProfile();
+  renderOutcome();
+  renderAppointments();
+  renderFollowups();
+  if (requestedAction === "outcome" && !state.outcomeActionHandled) {
+    state.outcomeActionHandled = true;
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete("action");
+    window.history.replaceState({}, "", cleanUrl);
+    openOutcome();
+  }
+}
+
+$("refreshBtn").addEventListener("click", () => loadPage().catch((error) => toast(error.message)));
+$("openOutcomeBtn").addEventListener("click", openOutcome);
+$("outcomeStatus").addEventListener("change", syncOutcomeFields);
+$("closeOutcomeBtn").addEventListener("click", closeOutcome);
+$("cancelOutcomeBtn").addEventListener("click", closeOutcome);
+$("outcomeForm").addEventListener("submit", saveOutcome);
+
+loadPage().catch((error) => toast(error.message));

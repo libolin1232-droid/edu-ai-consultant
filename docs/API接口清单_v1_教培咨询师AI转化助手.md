@@ -1,5 +1,151 @@
 # 教培咨询师 AI 转化助手 API 接口清单 v1
 
+## 2026-07-10 当前已实现补充：邀约结果接口
+
+### 邀约列表
+- `GET /api/v1/appointments`
+
+查询参数：
+- `customer_id`
+- `status`
+
+用途：查询当前咨询师可见的到访、试听邀约记录。
+
+### 创建邀约
+- `POST /api/v1/appointments`
+
+请求示例：
+```json
+{
+  "customer_id": "uuid",
+  "appointment_type": "visit",
+  "scheduled_at": "2026-07-11T10:00:00+08:00",
+  "source_followup_id": "uuid",
+  "result_notes": "家长同意周六到校测评"
+}
+```
+
+### 更新邀约结果
+- `PATCH /api/v1/appointments/{appointment_id}`
+
+支持状态：`scheduled`、`arrived`、`completed`、`no_show`、`cancelled`、`rescheduled`。
+
+说明：
+- `arrived` 会把客户推进到 `visited_wait_trial`。
+- `completed` 且邀约类型为 `trial` 时，会把客户推进到 `trial_wait_plan`。
+- `rescheduled` 需要提供 `rescheduled_to` 或新的 `scheduled_at`。
+
+## 2026-07-10 当前已实现补充：任务中心接口
+
+### 任务中心
+- `GET /api/v1/tasks`
+
+用途：
+- 汇总当前咨询师需要处理的任务。
+- 客户相关任务由客户阶段、最新跟进计划和邀约结果自动推导。
+- 杂项任务/主管下发任务来自 `manual_tasks`，可不绑定客户。
+
+返回字段摘要：
+- `total`：全部待办数
+- `high_count`：高优先级任务数
+- `overdue_count`：超期任务数
+- `appointment_recovery_count`：邀约挽回任务数
+- `close_action_count`：待方案/待成交任务数
+- `items`：任务列表
+
+当前任务类型：
+- `first_touch`：新客户待首次触达
+- `today_followup`：今日应跟进
+- `overdue_followup`：超期未跟进
+- `appointment_recovery`：爽约/取消/改期后待挽回
+- `plan_after_trial`：试听后待出方案
+- `close_quote`：报价后待成交
+- `manual_task`：杂项任务或主管/校长下发任务
+
+### 手动/下发任务
+- `POST /api/v1/tasks/manual`
+- `PATCH /api/v1/tasks/manual/{manual_task_id}`
+
+用途：
+- 咨询师可给自己记录杂项任务。
+- 主管、校长、管理员可给指定咨询师下发任务。
+- 任务可选择绑定客户，也可以作为独立待办进入首页今日任务、任务中心和待办日历。
+
+创建请求示例：
+```json
+{
+  "title": "整理明天到访接待材料",
+  "description": "确认测评卷、接待话术和老师时间",
+  "priority": "medium",
+  "due_at": "2026-07-11T15:00:00+08:00",
+  "assigned_to": null,
+  "customer_id": null
+}
+```
+
+更新请求示例：
+```json
+{
+  "due_at": "2026-07-11T16:00:00+08:00",
+  "notes": "已调整到下午处理"
+}
+```
+
+### 任务处理回写
+- `POST /api/v1/tasks/{task_id}/resolve`
+
+用途：
+- 将自动生成任务、杂项任务或主管下发任务标记为已处理或稍后处理。
+- 已处理的任务会从任务中心隐藏。
+- 稍后处理的任务会在 `resume_at` 到期前隐藏。
+
+请求示例：
+```json
+{
+  "status": "deferred",
+  "notes": "家长说明明天上午方便沟通",
+  "resume_at": "2026-07-11T09:00:00+08:00"
+}
+```
+
+### 任务处理记录
+- `GET /api/v1/tasks/resolutions`
+
+用途：
+- 查看最近任务处理记录。
+- 咨询师账号仅返回本人处理记录。
+- 主管、校长、管理员账号返回全体处理记录。
+
+查询参数：
+- `limit`：默认 20，最大 100。
+
+## 2026-07-10 当前已实现补充：主管看板接口
+
+### 主管看板
+- `GET /api/v1/dashboard/manager`
+
+用途：
+- 按咨询师汇总客户、跟进、任务、邀约和成交/流失结果。
+- 咨询师账号返回本人统计；主管、校长、管理员账号返回全体咨询师统计。
+
+返回字段摘要：
+- `total_consultants`
+- `total_customers`
+- `active_customers`
+- `total_tasks`
+- `high_tasks`
+- `overdue_tasks`
+- `appointment_recovery_count`
+- `items`
+
+单个咨询师字段摘要：
+- 客户数：`total_customers`、`active_customers`
+- 结果数：`won_customers`、`lost_customers`
+- 跟进数：`total_followups`、`valid_followups`、`valid_contact_rate`
+- 任务数：`total_tasks`、`high_tasks`、`overdue_tasks`
+- 邀约数：`appointment_total`、`appointment_success_count`、`appointment_recovery_count`
+- 风险：`risk_level`、`suggestion`
+
 ## 1. 文档目的
 这份文档定义 MVP 第一版的核心接口，作为后端开发、飞书接入和后续前端展示的统一依据。
 
@@ -121,6 +267,32 @@
 }
 ```
 
+### 4.6 查询客户转化结果
+- `GET /api/v1/customers/{customer_id}/outcome`
+
+用途：
+- 查询客户是否已登记成交、流失或暂缓结果
+
+### 4.7 保存客户转化结果
+- `PUT /api/v1/customers/{customer_id}/outcome`
+
+用途：
+- 成交时记录课程、成交金额和课时
+- 流失时记录流失原因及是否可重新激活
+- 暂缓时记录建议恢复日期
+- 保存后自动同步客户当前阶段并写入阶段日志
+
+请求体示例：
+```json
+{
+  "status": "won",
+  "course_name": "初二数学暑期班",
+  "deal_amount": 9800,
+  "lesson_hours": 60,
+  "notes": "家长已确认合同和开课时间"
+}
+```
+
 ## 5. 跟进记录接口
 
 ### 5.1 创建跟进记录
@@ -203,7 +375,7 @@
 ## 6. AI 建议接口
 
 ### 6.1 生成 AI 跟进建议
-- `POST /api/v1/followups/{followup_id}/ai-suggestions`
+- `POST /api/v1/ai/followups/{followup_id}/suggestions`
 
 用途：
 - 对某次有效跟进生成 AI 建议
@@ -216,20 +388,147 @@
   "strategy_direction": "先强化专业信任，再锁定周末到店",
   "recommended_script": "您现在最担心的其实是孩子进入初二后难度明显上升...",
   "confidence_feedback": "这次你已经抓到了家长对阶段难度的关注点，下一步重点是把专业感讲透。",
-  "knowledge_tip": "可补充初二数学知识量和函数入门带来的变化。"
+  "knowledge_tip": "可补充初二数学知识量和函数入门带来的变化。",
+  "referenced_knowledge": [
+    {
+      "knowledge_id": "uuid",
+      "item_type": "subject",
+      "title": "初二数学阶段特点",
+      "category": "学科知识",
+      "is_active": true
+    }
+  ]
 }
 ```
 
 规则说明：
 - 若 `is_valid_contact = false`，接口直接返回规则 SOP，不走大模型。
+- `referenced_knowledge` 明确返回本次建议引用的启用知识条目，便于前端展示和后续追溯。
 
 ### 6.2 查看某次跟进的 AI 建议列表
-- `GET /api/v1/followups/{followup_id}/ai-suggestions`
+- `GET /api/v1/ai/followups/{followup_id}/suggestions`
 
 用途：
 - 查看历史建议、重试结果和版本差异
 
+### 跟进与邀约联动规则
+
+- 创建或更新跟进时，若 `stage_at_followup = invited_wait_visit`，系统自动创建或更新一条 `visit` 正式邀约。
+- 若 `stage_at_followup = visited_wait_trial`，系统自动创建或更新一条 `trial` 正式邀约。
+- 正式邀约通过 `source_followup_id` 与跟进记录关联，同一跟进不会重复创建邀约。
+- 邀约时间使用跟进的 `next_followup_at`，接口返回时统一补充 UTC 时区标记。
+
 ## 7. 学科语料接口
+
+当前 MVP 已先实现统一知识库接口 `/api/v1/knowledge`，用于维护销售话术、学科知识、学生心理和启发案例。原 `knowledge-assets` 可作为后续更细拆分时的接口方向。
+
+权限规则：
+- 咨询师可查询知识、获取推荐、查看单条知识并记录复制/采纳行为。
+- 主管、校长和管理员可新增、编辑、停用、删除、批量导入知识，并查看缺口和使用汇总。
+- 咨询师访问维护接口时返回 `403`，不能通过手动输入网址绕过页面限制。
+
+### 7.0 当前已实现：知识条目列表
+- `GET /api/v1/knowledge`
+
+查询参数：
+- `item_type`
+- `category`
+- `grade`
+- `subject`
+- `objection`
+- `keyword`
+- `is_active`
+- `limit`
+
+不传 `is_active` 时返回启用和停用条目；传 `true` 或 `false` 可按状态筛选。AI 推荐始终只使用启用条目。
+
+### 7.0.1 当前已实现：创建知识条目
+- `POST /api/v1/knowledge`
+
+### 7.0.2 当前已实现：知识条目详情
+- `GET /api/v1/knowledge/{knowledge_id}`
+
+### 7.0.3 当前已实现：更新知识条目
+- `PATCH /api/v1/knowledge/{knowledge_id}`
+
+### 7.0.4 当前已实现：软删除知识条目
+- `DELETE /api/v1/knowledge/{knowledge_id}`
+
+### 7.0.5 当前已实现：获取推荐知识
+- `POST /api/v1/knowledge/recommendations`
+
+请求体示例：
+```json
+{
+  "customer_id": "uuid",
+  "followup_id": "uuid",
+  "grade": "初二",
+  "subject": "数学",
+  "objection": "consultant_not_trusted",
+  "keyword": "中等偏下",
+  "limit": 5
+}
+```
+
+用途：
+- 根据客户画像或跟进记录推荐适合咨询师引用的话术、学科知识和心理提示。
+- AI 攻单建议内部也会调用同一套匹配逻辑。
+
+### 7.0.6 当前已实现：记录知识使用行为
+
+- `POST /api/v1/knowledge/{knowledge_id}/usage-events`
+
+请求体示例：
+
+```json
+{
+  "event_type": "adopted",
+  "customer_id": "uuid",
+  "followup_id": null,
+  "suggestion_id": null
+}
+```
+
+用途：记录咨询师复制 `copied` 或采纳 `adopted` 知识条目的行为。
+
+### 7.0.7 当前已实现：知识使用汇总
+
+- `GET /api/v1/knowledge/usage-summary`
+
+用途：按知识条目统计累计复制次数和采纳次数，供知识库后台展示。
+
+### 7.0.8 当前已实现：知识转化效果分析
+
+- `GET /api/v1/knowledge/effectiveness`
+
+查询参数：
+
+- `period`：`7d`、`30d`、`all`、`custom`，默认 `30d`。
+- `start_date`、`end_date`：`period=custom` 时必填，格式 `YYYY-MM-DD`。
+- `consultant_id`：主管、校长和管理员可按咨询师筛选；咨询师只能查询本人。
+- `min_sample_size`：最低结果客户样本量，默认 `3`，范围 1-100。
+
+用途：
+
+- 统计知识条目的复制次数、采纳次数和覆盖客户数。
+- 将明确采纳知识的客户与成交、流失、暂缓结果关联。
+- 返回成交客户数、流失客户数、结果客户成交率和关联成交金额。
+- 咨询师只能查看自己的使用效果；主管、校长和管理员可查看团队汇总。
+
+统计口径：
+
+- 只有 `adopted` 明确采纳事件参与成交/流失归因，单纯复制不直接算作采纳。
+- 同一咨询师对同一客户、同一知识重复采纳只记录一次。
+- 当前属于业务关联统计，不代表严格的因果关系。
+- 每条知识返回 `sample_sufficient`，只有结果客户数达到 `min_sample_size` 才为 `true`。
+- 咨询师经营复盘默认返回近 30 天知识效果摘要；主管看板返回团队累计摘要。
+
+效果标签：
+
+- `observe_more`：结果客户数未达到最低样本量，继续观察。
+- `high_value`：样本量足够且结果客户成交率不低于 60%。
+- `high_adoption_low_conversion`：采纳客户数达到最低样本量，但结果客户成交率低于 30%。
+- `normal`：样本量足够，暂未进入上述重点分类。
 
 ### 7.1 语料列表
 - `GET /api/v1/knowledge-assets`
@@ -271,11 +570,88 @@
 
 ## 8. 管理看板接口
 
+### 2026-07-14 工作台经营指标补充
+
+`GET /api/v1/dashboard/overview` 和 `GET /api/v1/dashboard/manager` 新增：
+
+- `weekly_appointments`：当前上海时区自然周的正式邀约汇总。
+- `conversion_funnel`：客户当前阶段快照。
+
+`weekly_appointments` 主要字段：
+
+- `week_start`、`week_end`：本周日期范围。
+- `total`：本周正式邀约总数。
+- `visit_total`、`trial_total`：到访和试听/测评邀约数。
+- `scheduled`、`arrived`、`completed`、`no_show`、`cancelled`、`rescheduled`：各结果状态数量。
+- `result_count`：已有明确结果的邀约数，不含仍待到店的邀约。
+- `success_count`：已到访与试听完成数量。
+- `success_rate`：`success_count / result_count`；暂无结果时为 0。
+
+`conversion_funnel` 固定返回七个当前阶段分组：新线索、已联系、已邀约、已到访、已试听、待成交、已成交。暂缓和流失不进入当前转化漏斗，继续在结果统计与经营复盘中查看。
+
+说明：该漏斗是当前客户阶段数量，不是历史转化率。历史阶段趋势需要基于阶段日志另行统计。
+
+### 2026-07-14 邀约挽回追踪补充
+
+- `GET /api/v1/dashboard/appointment-recovery`
+
+权限：
+
+- `consultant_manager`
+- `principal`
+- `admin`
+
+用途：
+
+- 汇总当前状态仍为爽约、取消或改期的邀约挽回处理状态。
+- 返回 `pending`、`deferred`、`resolved` 数量和明细。
+- 明细包含客户、负责咨询师、原邀约状态和时间、处理备注、恢复时间。
+
+状态口径：
+
+- `pending`：尚未处理，或延期时间已经到期。
+- `deferred`：已安排稍后处理，且恢复时间尚未到达。
+- `resolved`：咨询师或管理人员已登记处理结果。
+
+`POST /api/v1/tasks/{task_id}/resolve` 补充规则：当 `task_type` 为 `appointment_recovery` 且提交 `resolved` 时，`notes` 必填；空结果返回 `422`。
+
+### 2026-07-14 历史转化统计补充
+
+- `GET /api/v1/dashboard/conversion-history`
+
+查询参数：
+
+- `days=30`：近30天新客批次。
+- `days=90`：近90天新客批次。
+- 其他周期返回 `422`，防止页面和统计口径任意漂移。
+
+权限与范围：
+
+- 咨询师只统计本人名下客户。
+- 主管、校长和管理员统计团队客户。
+
+返回内容：
+
+- `cohort_size`：周期内新建客户数。
+- `stage_log_customer_count`、`stage_log_coverage_rate`：有阶段日志的客户数和覆盖率。
+- `sample_sufficient`：当前批次是否至少有10位客户。
+- `trend`：按周统计新增客户和真实发生的邀约、到访、试听、成交阶段推进。
+- `stage_rates`：各里程碑到达人数、上一阶段人数、相邻阶段转化率和相对新客累计转化率。
+
+口径说明：
+
+- 每周推进趋势只使用 `customer_stage_logs` 中真实记录的阶段变化。
+- 批次转化率使用周期内新建客户当前阶段及阶段日志中的最高阶段。
+- 暂缓和流失不是正向里程碑，但会保留其结束前已经达到的最高阶段。
+- 覆盖率不足时不能把趋势中的0直接解释为真实业务零转化。
+
 ### 8.1 管理首页概览
 - `GET /api/v1/dashboard/overview`
 
 用途：
-- 返回总客户数、有效沟通率、邀约率、到访率等核心指标
+- 返回总客户数、有效沟通率、阶段/抗拒点/流失原因分布和知识缺口等核心指标
+- 同时返回 `weekly_review`（近 7 天）与 `monthly_review`（近 30 天）
+- 周期复盘包含跟进量、有效沟通率、到访/试听意向、超期跟进客户数、流失结果、专业信任风险、高频抗拒点和建议动作
 
 ### 8.2 抗拒点分布
 - `GET /api/v1/dashboard/objections`
@@ -398,3 +774,116 @@
 5. 管理者查看过程数据和复盘结果
 
 下一步就可以正式进入项目脚手架搭建和数据库模型编码。
+
+## 2026-07-10 飞书集成准备接口补充
+
+### 飞书本地绑定登录
+- `POST /api/v1/auth/feishu/login`
+
+用途：
+- 用已绑定的飞书 `open_id` 或 `union_id` 换取系统登录 token。
+- 当前用于本地联调和账号映射验证；真实飞书 `code` 换取身份信息需等开放平台应用配置后接入。
+
+请求体示例：
+```json
+{
+  "open_id": "ou_demo_manager"
+}
+```
+
+返回：
+- 与账号密码登录一致，返回 `access_token`、`token_type` 和当前用户信息。
+
+### 用户列表
+- `GET /api/v1/users`
+
+用途：
+- 主管、校长、管理员查看系统用户列表。
+- 用于后续飞书账号绑定维护页、团队权限配置和组织通讯录同步。
+
+权限：
+- `consultant_manager`
+- `principal`
+- `admin`
+
+### 更新用户飞书绑定
+- `PATCH /api/v1/users/{user_id}/feishu-binding`
+
+用途：
+- 为指定用户维护 `feishu_open_id` 和 `feishu_union_id`。
+- 后续可接到管理后台或飞书通讯录同步任务。
+
+请求体示例：
+```json
+{
+  "feishu_open_id": "ou_demo_manager",
+  "feishu_union_id": "on_demo_manager"
+}
+```
+
+权限：
+- `consultant_manager`
+- `principal`
+- `admin`
+
+### 当前用户信息
+- `GET /api/v1/users/me`
+
+用途：
+- 获取当前 token 对应的用户资料、角色和飞书绑定信息。
+
+说明：
+- `/api/v1/auth/login` 会在登录返回体里直接带 `user`，页面初始化可优先复用登录返回值；刷新页面或重新校验身份时使用 `/api/v1/users/me`。
+
+## 2026-07-13 数据质量检查接口补充
+
+### 客户与跟进数据质量报告
+
+- `GET /api/v1/dashboard/data-quality`
+
+查询参数：
+
+- `consultant_id`：可选。管理角色按咨询师筛选；咨询师只能查询本人。
+- `stale_days`：阶段停滞天数，默认 14 天，可设置 7 至 90 天。
+
+当前检查内容：
+
+- 客户已进入成交、流失或暂缓阶段，但没有结果档案。
+- 客户阶段与已登记结果不一致。
+- 活跃客户创建满 3 天仍没有跟进记录。
+- 最近跟进缺少沟通摘要、下一步动作或下次跟进时间。
+- 活跃客户在指定天数内没有新跟进，且阶段没有推进。
+
+返回内容：
+
+- 问题总数、高优问题数和受影响客户数。
+- 缺结果、跟进质量、阶段停滞分类数量。
+- 每条问题对应的客户、严重程度、原因、建议动作和最近跟进时间。
+
+联动说明：
+
+- `/api/v1/dashboard/overview` 已增加当前咨询师的 `data_quality` 摘要。
+- `/api/v1/dashboard/manager` 已增加团队 `data_quality` 摘要，并在每位咨询师数据中增加问题数和缺结果数。
+
+## 2026-07-13 跟进安全保存与无效沟通补充
+
+### 跟进联系结果校验
+
+- `POST /api/v1/followups`
+
+规则：
+
+- `is_valid_contact=true` 时，`invalid_reason` 必须为空。
+- `is_valid_contact=false` 时，必须填写 `invalid_reason`。
+- 无效原因支持无人接听、拒接、接通后挂断、号码无效和稍后联系。
+- 无效沟通仍需填写明确的 `next_action` 和 `next_followup_at`，用于生成下一次工作安排。
+- 有效沟通保存后，若 `stage_at_followup` 与客户当前阶段不同，系统自动更新 `customers.current_stage` 并写入阶段变化日志。
+- 无效沟通不修改客户当前阶段。
+- 普通跟进不能把阶段直接设置为成交、流失或暂缓；这三类状态必须通过客户结果登记接口完成。
+- 跟进导致阶段或下次时间变化后，原动态任务可能退出实时待办；任务处理接口仍可按原任务编号补记完成结果。
+
+### 同一次提交防重复
+
+- 跟进工作台为每次保存生成内部提交标识。
+- 如果网络中断或后续步骤失败，相同提交标识再次调用时返回原跟进记录，不新增重复记录。
+- 跟进保存、AI 建议生成和任务完成在页面上分别反馈；AI 或任务失败只重试对应步骤。

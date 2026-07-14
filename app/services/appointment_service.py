@@ -1,0 +1,124 @@
+from datetime import datetime, timezone
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
+from app.models.customer import Customer, CustomerStage, CustomerStageLog
+from app.models.followup import CustomerFollowup
+from app.schemas.appointment import AppointmentCreate, AppointmentUpdate
+
+
+def create_appointment(db: Session, payload: AppointmentCreate, consultant_id: UUID) -> CustomerAppointment:
+    appointment = CustomerAppointment(
+        customer_id=payload.customer_id,
+        consultant_id=consultant_id,
+        source_followup_id=payload.source_followup_id,
+        appointment_type=payload.appointment_type,
+        scheduled_at=payload.scheduled_at,
+        result_notes=payload.result_notes,
+    )
+    db.add(appointment)
+    db.commit()
+    db.refresh(appointment)
+    return appointment
+
+
+def list_appointments(
+    db: Session,
+    consultant_id: UUID | None = None,
+    customer_id: UUID | None = None,
+    status: AppointmentStatus | None = None,
+) -> list[CustomerAppointment]:
+    stmt = select(CustomerAppointment)
+    if consultant_id:
+        stmt = stmt.where(CustomerAppointment.consultant_id == consultant_id)
+    if customer_id:
+        stmt = stmt.where(CustomerAppointment.customer_id == customer_id)
+    if status:
+        stmt = stmt.where(CustomerAppointment.status == status)
+    return list(db.scalars(stmt.order_by(CustomerAppointment.scheduled_at.desc())).all())
+
+
+def sync_appointment_from_followup(db: Session, followup: CustomerFollowup) -> CustomerAppointment | None:
+    stage_to_type = {
+        CustomerStage.INVITED_WAIT_VISIT: AppointmentType.VISIT,
+        CustomerStage.VISITED_WAIT_TRIAL: AppointmentType.TRIAL,
+    }
+    appointment_type = stage_to_type.get(followup.stage_at_followup)
+    if not appointment_type:
+        return None
+
+    appointment = db.scalar(
+        select(CustomerAppointment).where(CustomerAppointment.source_followup_id == followup.followup_id).limit(1)
+    )
+    if appointment:
+        appointment.appointment_type = appointment_type
+        appointment.scheduled_at = followup.next_followup_at
+        appointment.result_notes = followup.communication_summary or followup.surface_feedback
+    else:
+        appointment = CustomerAppointment(
+            customer_id=followup.customer_id,
+            consultant_id=followup.consultant_id,
+            source_followup_id=followup.followup_id,
+            appointment_type=appointment_type,
+            scheduled_at=followup.next_followup_at,
+            result_notes=followup.communication_summary or followup.surface_feedback,
+        )
+    db.add(appointment)
+    db.commit()
+    db.refresh(appointment)
+    return appointment
+
+
+def _target_stage(appointment: CustomerAppointment, status: AppointmentStatus | None) -> CustomerStage | None:
+    if status == AppointmentStatus.ARRIVED:
+        return CustomerStage.VISITED_WAIT_TRIAL
+    if status == AppointmentStatus.COMPLETED:
+        if appointment.appointment_type == AppointmentType.TRIAL:
+            return CustomerStage.TRIAL_WAIT_PLAN
+        return CustomerStage.VISITED_WAIT_TRIAL
+    return None
+
+
+def update_appointment(
+    db: Session,
+    appointment: CustomerAppointment,
+    customer: Customer,
+    payload: AppointmentUpdate,
+    changed_by: UUID,
+) -> CustomerAppointment:
+    values = payload.model_dump(exclude_unset=True)
+    new_status = values.get("status")
+    if new_status == AppointmentStatus.RESCHEDULED:
+        new_time = values.get("rescheduled_to") or values.get("scheduled_at")
+        if new_time:
+            appointment.rescheduled_to = new_time
+            appointment.scheduled_at = new_time
+    for field, value in values.items():
+        if field == "rescheduled_to" and new_status == AppointmentStatus.RESCHEDULED:
+            continue
+        if field == "scheduled_at" and new_status == AppointmentStatus.RESCHEDULED:
+            continue
+        setattr(appointment, field, value)
+
+    target_stage = _target_stage(appointment, new_status)
+    if target_stage and customer.current_stage != target_stage:
+        db.add(
+            CustomerStageLog(
+                customer_id=customer.customer_id,
+                from_stage=customer.current_stage,
+                to_stage=target_stage,
+                changed_by=changed_by,
+                reason=f"登记邀约结果：{appointment.appointment_type.value}/{new_status.value}",
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        customer.current_stage = target_stage
+
+    db.add(customer)
+    db.add(appointment)
+    db.commit()
+    db.refresh(appointment)
+    return appointment

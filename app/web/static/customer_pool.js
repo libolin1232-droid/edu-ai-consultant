@@ -2,10 +2,34 @@ const state = {
   token: localStorage.getItem("eduAiToken") || "",
   customers: [],
   priorities: [],
+  hoverCard: null,
   keyword: "",
+  filters: {
+    school: "",
+    grade: "",
+    subject: "",
+    stage: "",
+    followupStatus: "",
+  },
 };
 
 const $ = (id) => document.getElementById(id);
+const queryParams = new URLSearchParams(window.location.search);
+const queryStages = new Set((queryParams.get("stages") || "").split(",").filter(Boolean));
+const queryLabel = queryParams.get("label") || "";
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function fallback(value) {
+  return value === null || value === undefined || value === "" ? "未填写" : value;
+}
 
 function toast(message) {
   const node = $("toast");
@@ -54,6 +78,133 @@ function objectionLabel(objection) {
   return labels[objection] || "待判断";
 }
 
+function startOfToday() {
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
+function endOfToday() {
+  const date = new Date();
+  date.setHours(23, 59, 59, 999);
+  return date;
+}
+
+function isToday(value) {
+  if (!value) return false;
+  const time = new Date(value);
+  return time >= startOfToday() && time <= endOfToday();
+}
+
+function formatDateTime(value) {
+  if (!value) return "未安排";
+  return new Date(value).toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function followupStatus(item) {
+  if (isToday(item.created_at) && !item.last_followup_at) return "new_today";
+  if (!item.last_followup_at) return "no_followup";
+  if (!item.next_followup_at) return "no_followup";
+  const next = new Date(item.next_followup_at);
+  if (next < startOfToday()) return "overdue";
+  if (next <= endOfToday()) return "today";
+  return "future";
+}
+
+function followupStatusLabel(item) {
+  const status = followupStatus(item);
+  const labels = {
+    new_today: "今日新增，待首次触达",
+    no_followup: "暂无跟进计划",
+    overdue: "已超期，需要优先回访",
+    today: "今日待跟进",
+    future: "已有后续跟进安排",
+  };
+  return labels[status] || status;
+}
+
+function ensureHoverCard() {
+  if (state.hoverCard) return state.hoverCard;
+  const card = document.createElement("aside");
+  card.className = "customer-hover-card";
+  card.setAttribute("role", "tooltip");
+  card.hidden = true;
+  document.body.appendChild(card);
+  state.hoverCard = card;
+  return card;
+}
+
+function buildCustomerIntro(item) {
+  const distance = item.distance_km || item.distance_km === 0 ? `${item.distance_km}km` : "未填写";
+  const objection = item.last_objection ? objectionLabel(item.last_objection) : "暂无最近抗拒点";
+  return `
+    <div class="hover-card-head">
+      <strong>${escapeHtml(item.parent_name)} · ${escapeHtml(item.student_grade)}${escapeHtml(item.intent_subject)}</strong>
+      <span>${escapeHtml(stageLabel(item.current_stage))}</span>
+    </div>
+    <p>${escapeHtml(fallback(item.student_name))}，${escapeHtml(fallback(item.current_school))}，成绩层级：${escapeHtml(fallback(item.current_score_level))}。</p>
+    <dl>
+      <div><dt>电话</dt><dd>${escapeHtml(item.phone)}</dd></div>
+      <div><dt>距离</dt><dd>${escapeHtml(distance)}</dd></div>
+      <div><dt>最近卡点</dt><dd>${escapeHtml(objection)}</dd></div>
+      <div><dt>跟进状态</dt><dd>${escapeHtml(followupStatusLabel(item))}</dd></div>
+    </dl>
+  `;
+}
+
+function moveHoverCard(event) {
+  const card = ensureHoverCard();
+  const margin = 14;
+  const rect = card.getBoundingClientRect();
+  let left = event.clientX + margin;
+  let top = event.clientY + margin;
+  if (left + rect.width > window.innerWidth - margin) {
+    left = event.clientX - rect.width - margin;
+  }
+  if (top + rect.height > window.innerHeight - margin) {
+    top = window.innerHeight - rect.height - margin;
+  }
+  card.style.left = `${Math.max(margin, left)}px`;
+  card.style.top = `${Math.max(margin, top)}px`;
+}
+
+function showCustomerIntro(item, event) {
+  const card = ensureHoverCard();
+  card.innerHTML = buildCustomerIntro(item);
+  card.hidden = false;
+  moveHoverCard(event);
+}
+
+function hideCustomerIntro() {
+  if (state.hoverCard) state.hoverCard.hidden = true;
+}
+
+function uniqueOptions(field) {
+  return [...new Set(state.customers.map((item) => item[field]).filter(Boolean))].sort((a, b) =>
+    String(a).localeCompare(String(b), "zh-CN"),
+  );
+}
+
+function fillSelectOptions(id, values, labeler = (value) => value) {
+  const select = $(id);
+  const current = select.value;
+  const first = select.options[0]?.outerHTML || `<option value="">全部</option>`;
+  select.innerHTML = first + values.map((value) => `<option value="${value}">${labeler(value)}</option>`).join("");
+  select.value = values.includes(current) ? current : "";
+}
+
+function renderFilters() {
+  fillSelectOptions("schoolFilter", uniqueOptions("current_school"));
+  fillSelectOptions("gradeFilter", uniqueOptions("student_grade"));
+  fillSelectOptions("subjectFilter", uniqueOptions("intent_subject"));
+  fillSelectOptions("stageFilter", uniqueOptions("current_stage"), stageLabel);
+}
+
 function renderStats() {
   $("totalCustomers").textContent = state.customers.length;
   $("activeCustomers").textContent = state.customers.filter((item) => !["won", "lost"].includes(item.current_stage)).length;
@@ -92,36 +243,48 @@ function renderPriorities() {
   }
   box.innerHTML = state.priorities
     .slice(0, 8)
-    .map(
-      (item) => `
-        <article class="priority-mini ${item.is_overdue ? "overdue" : ""}">
-          <span>${item.is_overdue ? "已超时" : "今日"} · ${stageLabel(item.current_stage)}</span>
+    .map((item) => {
+      const isNewToday = !item.followup_id && isToday(item.created_at);
+      const levelClass = item.is_overdue ? "overdue" : isNewToday ? "new-today" : "today";
+      const levelText = item.is_overdue ? "已超时" : isNewToday ? "今日新增" : "今日待跟进";
+      return `
+        <article class="priority-mini ${levelClass}">
+          <span>${levelText} · ${stageLabel(item.current_stage)}</span>
           <strong>${item.parent_name} · ${item.student_grade}${item.intent_subject}</strong>
           <small>卡点：${objectionLabel(item.last_objection)}</small>
-          <a href="/followup-workbench?customerId=${item.customer_id}" target="_blank">进入跟进</a>
+          <a href="/followup-workbench?customerId=${item.customer_id}">进入跟进</a>
         </article>
-      `,
-    )
+      `;
+    })
     .join("");
 }
 
 function filteredCustomers() {
   const keyword = state.keyword.trim().toLowerCase();
-  if (!keyword) return state.customers;
-  return state.customers.filter((item) =>
-    [item.parent_name, item.student_name, item.phone, item.current_school, item.student_grade, item.intent_subject]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase()
-      .includes(keyword),
-  );
+  return state.customers.filter((item) => {
+    const keywordMatched =
+      !keyword ||
+      [item.parent_name, item.student_name, item.phone, item.current_school, item.student_grade, item.intent_subject]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(keyword);
+    const filtersMatched =
+      (!state.filters.school || item.current_school === state.filters.school) &&
+      (!state.filters.grade || item.student_grade === state.filters.grade) &&
+      (!state.filters.subject || item.intent_subject === state.filters.subject) &&
+      (!state.filters.stage || item.current_stage === state.filters.stage) &&
+      (!queryStages.size || queryStages.has(item.current_stage)) &&
+      (!state.filters.followupStatus || followupStatus(item) === state.filters.followupStatus);
+    return keywordMatched && filtersMatched;
+  });
 }
 
 function renderTable() {
   const rows = $("customerRows");
   const items = filteredCustomers();
   if (!items.length) {
-    rows.innerHTML = `<tr><td colspan="9">没有匹配客户。</td></tr>`;
+    rows.innerHTML = `<tr><td colspan="11">没有匹配客户。</td></tr>`;
     return;
   }
   rows.innerHTML = items
@@ -136,15 +299,27 @@ function renderTable() {
           <td>${item.intent_subject}</td>
           <td>${stageLabel(item.current_stage)}</td>
           <td>${item.current_score_level || "未填写"}</td>
-          <td><a class="open-link" href="/followup-workbench?customerId=${item.customer_id}" target="_blank">打开</a></td>
+          <td>${formatDateTime(item.last_followup_at)}</td>
+          <td>${formatDateTime(item.next_followup_at)}</td>
+          <td class="row-actions">
+            <a class="open-link" href="/customer-detail?customerId=${item.customer_id}">详情</a>
+            <a class="open-link" href="/followup-workbench?customerId=${item.customer_id}">跟进</a>
+            <a class="open-link" href="/customer-detail?customerId=${item.customer_id}&action=outcome">登记结果</a>
+          </td>
         </tr>
       `,
     )
     .join("");
   rows.querySelectorAll("tr[data-customer-id]").forEach((row) => {
+    row.addEventListener("mouseenter", (event) => {
+      const item = state.customers.find((entry) => entry.customer_id === row.dataset.customerId);
+      if (item) showCustomerIntro(item, event);
+    });
+    row.addEventListener("mousemove", moveHoverCard);
+    row.addEventListener("mouseleave", hideCustomerIntro);
     row.addEventListener("click", (event) => {
-      if (event.target.tagName.toLowerCase() === "a") return;
-      window.open(`/followup-workbench?customerId=${row.dataset.customerId}`, "_blank");
+      if (event.target.closest("a, button")) return;
+      window.location.href = `/customer-detail?customerId=${row.dataset.customerId}`;
     });
   });
 }
@@ -156,6 +331,11 @@ async function loadData() {
   }
   state.customers = await api("/api/v1/customers");
   state.priorities = await api("/api/v1/followups/today-priorities");
+  renderFilters();
+  if (queryStages.size) {
+    $("queryFilterBadge").textContent = `漏斗筛选：${queryLabel || "指定阶段"}`;
+    $("queryFilterBadge").classList.remove("hidden");
+  }
   renderStats();
   renderStageBars();
   renderPriorities();
@@ -167,5 +347,24 @@ $("keyword").addEventListener("input", (event) => {
   state.keyword = event.target.value;
   renderTable();
 });
-
+[
+  ["schoolFilter", "school"],
+  ["gradeFilter", "grade"],
+  ["subjectFilter", "subject"],
+  ["stageFilter", "stage"],
+  ["followupStatusFilter", "followupStatus"],
+].forEach(([id, key]) => {
+  $(id).addEventListener("change", (event) => {
+    state.filters[key] = event.target.value;
+    if (key === "stage" && queryStages.size) {
+      queryStages.clear();
+      $("queryFilterBadge").classList.add("hidden");
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete("stages");
+      cleanUrl.searchParams.delete("label");
+      window.history.replaceState({}, "", cleanUrl);
+    }
+    renderTable();
+  });
+});
 loadData().catch((error) => toast(error.message));

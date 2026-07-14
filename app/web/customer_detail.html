@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>客户详情</title>
+    <link rel="stylesheet" href="/static/dashboard.css" />
+    <link rel="stylesheet" href="/static/customer_detail.css" />
+  </head>
+  <body>
+    <main class="detail-page">
+      <section class="detail-header">
+        <div>
+          <p class="eyebrow">Customer Detail</p>
+          <h1 id="detailTitle">客户详情</h1>
+          <p id="detailSubtitle">集中查看客户档案、跟进、邀约和最终结果。</p>
+        </div>
+        <div class="top-actions">
+          <a class="back-link" href="/customer-pool">返回客户池</a>
+          <a id="workbenchLink" class="back-link">进入跟进</a>
+          <a id="calendarLink" class="back-link">查看该客户日历</a>
+          <button id="refreshBtn" class="ghost">刷新</button>
+        </div>
+      </section>
+
+      <section class="detail-grid">
+        <article class="panel profile-panel">
+          <header>
+            <div>
+              <p class="eyebrow">Profile</p>
+              <h2>客户档案</h2>
+            </div>
+            <span id="stageBadge" class="badge">阶段</span>
+          </header>
+          <div id="profileBox" class="detail-card"></div>
+        </article>
+
+        <article class="panel outcome-panel">
+          <header>
+            <div>
+              <p class="eyebrow">Result</p>
+              <h2>成交/流失结果</h2>
+            </div>
+            <button id="openOutcomeBtn" class="ghost" type="button">登记结果</button>
+          </header>
+          <div id="outcomeBox" class="detail-card"></div>
+        </article>
+      </section>
+
+      <section class="detail-grid lower">
+        <article class="panel">
+          <header>
+            <div>
+              <p class="eyebrow">Appointments</p>
+              <h2>邀约历史</h2>
+            </div>
+          </header>
+          <div id="appointmentList" class="timeline-list"></div>
+        </article>
+
+        <article class="panel">
+          <header>
+            <div>
+              <p class="eyebrow">Followups</p>
+              <h2>跟进历史</h2>
+            </div>
+          </header>
+          <div id="followupList" class="timeline-list"></div>
+        </article>
+      </section>
+
+      <dialog id="outcomeDialog" class="outcome-dialog">
+        <form id="outcomeForm" method="dialog">
+          <header>
+            <div>
+              <p class="eyebrow">Conversion Result</p>
+              <h2 id="outcomeTitle">登记客户结果</h2>
+            </div>
+            <button id="closeOutcomeBtn" class="icon-close ghost" type="button" aria-label="关闭">×</button>
+          </header>
+          <label>结果状态
+            <select id="outcomeStatus">
+              <option value="won">已成交</option>
+              <option value="lost">已流失</option>
+              <option value="paused">暂缓跟进</option>
+            </select>
+          </label>
+          <div id="wonFields" class="outcome-fields">
+            <label>课程或产品名称<input id="courseName" placeholder="例如：初二数学暑期班" /></label>
+            <label>成交金额<input id="dealAmount" type="number" min="0" step="0.01" placeholder="元" /></label>
+            <label>课时数<input id="lessonHours" type="number" min="0" step="0.5" placeholder="课时" /></label>
+          </div>
+          <div id="lostFields" class="outcome-fields hidden">
+            <label>流失原因<input id="lossReason" placeholder="例如：价格、距离、选择其他机构" /></label>
+            <label class="check-row"><input id="canReactivate" type="checkbox" /> 后续可以重新激活</label>
+          </div>
+          <div id="pausedFields" class="outcome-fields hidden">
+            <label>建议恢复日期<input id="pauseUntil" type="date" /></label>
+          </div>
+          <label>补充说明<textarea id="outcomeNotes" placeholder="记录关键背景、后续注意事项"></textarea></label>
+          <div class="dialog-actions">
+            <button id="cancelOutcomeBtn" class="ghost" type="button">取消</button>
+            <button id="saveOutcomeBtn" type="submit">保存客户结果</button>
+          </div>
+        </form>
+      </dialog>
+
+      <p class="toast" id="toast"></p>
+    </main>
+    <script src="/static/customer_detail.js?v=outcome-owner-20260713"></script>
+  </body>
+</html>
