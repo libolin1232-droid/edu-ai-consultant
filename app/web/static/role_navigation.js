@@ -6,6 +6,9 @@
     document.querySelectorAll(".manager-only").forEach((item) => {
       item.classList.toggle("hidden", !allowed);
     });
+    document.querySelectorAll(".admin-only").forEach((item) => {
+      item.classList.toggle("hidden", user?.role !== "admin");
+    });
   }
 
   setVisibility(null);

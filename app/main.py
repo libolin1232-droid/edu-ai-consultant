@@ -68,6 +68,10 @@ def create_application() -> FastAPI:
     def user_admin_page() -> FileResponse:
         return FileResponse(WEB_DIR / "user_admin.html")
 
+    @app.get("/system-admin", include_in_schema=False)
+    def system_admin_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "system_admin.html")
+
     return app
 
 

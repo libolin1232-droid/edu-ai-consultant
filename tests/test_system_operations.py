@@ -164,6 +164,20 @@ class SystemOperationsTestCase(unittest.TestCase):
         self.assertEqual(response.json()[0]["actor_name"], "System Consultant")
         self.assertNotIn("traceback", response.text.lower())
 
+    def test_system_admin_page_exposes_safe_admin_workflow(self) -> None:
+        response = self.client.get("/system-admin")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("系统管理", response.text)
+        self.assertIn("/static/system_admin.js", response.text)
+
+        script = self.client.get("/static/system_admin.js")
+        self.assertEqual(script.status_code, 200, script.text)
+        self.assertIn("/api/v1/system/status", script.text)
+        self.assertIn("/api/v1/system/errors?limit=200", script.text)
+        self.assertIn("/api/v1/system/audit-logs?limit=200", script.text)
+        self.assertIn('currentUser.role !== "admin"', script.text)
+        self.assertNotIn("FEISHU_APP_SECRET", script.text)
+
     def test_production_runtime_config_rejects_unsafe_defaults(self) -> None:
         unsafe = Settings(
             _env_file=None,

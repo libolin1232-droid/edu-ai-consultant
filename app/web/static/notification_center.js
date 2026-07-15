@@ -108,6 +108,7 @@ async function initialize() {
     if (!token) throw new Error("未登录");
     const user = await api("/api/v1/users/me");
     if (!managerRoles.has(user.role)) throw new Error("无管理权限");
+    document.getElementById("systemAdminLink")?.classList.toggle("hidden", user.role !== "admin");
     page.classList.remove("access-checking");
     await Promise.all([loadConfig(), loadDeliveries()]);
     await preview();

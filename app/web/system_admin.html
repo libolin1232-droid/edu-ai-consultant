@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>系统管理</title>
+    <link rel="stylesheet" href="/static/dashboard.css?v=system-admin-20260715" />
+    <link rel="stylesheet" href="/static/system_admin.css?v=system-admin-20260715" />
+  </head>
+  <body>
+    <main class="system-admin-page access-checking">
+      <header class="page-header">
+        <div><p class="eyebrow">System Operations</p><h1>系统管理</h1></div>
+        <nav class="top-actions" aria-label="系统管理导航">
+          <a href="/demo">工作台</a>
+          <a href="/user-admin">员工账号</a>
+          <a href="/notification-center">飞书通知</a>
+          <button id="refreshBtn" type="button">刷新</button>
+        </nav>
+      </header>
+
+      <section id="accessDenied" class="access-denied hidden">
+        <h2>当前账号没有系统管理权限</h2>
+        <a href="/demo">返回工作台</a>
+      </section>
+
+      <div id="systemContent">
+        <section class="status-summary" aria-labelledby="statusHeading">
+          <div>
+            <p class="eyebrow">Runtime Status</p>
+            <h2 id="statusHeading">运行状态</h2>
+            <p id="generatedAt" class="muted">正在读取检查结果...</p>
+          </div>
+          <div class="summary-metrics" aria-label="运行状态概览">
+            <article><span>整体状态</span><strong id="overallMetric">读取中</strong></article>
+            <article><span>运行环境</span><strong id="environmentMetric">-</strong></article>
+            <article><span>需处理</span><strong id="issueMetric">0</strong></article>
+          </div>
+        </section>
+
+        <p id="statusMessage" class="status-message" role="status"></p>
+        <section id="checkList" class="check-list" aria-label="系统检查项目"></section>
+
+        <section class="records-section">
+          <header class="records-header">
+            <div><p class="eyebrow">Traceable Records</p><h2>问题定位与操作追踪</h2></div>
+            <div class="record-tabs" role="tablist" aria-label="记录类型">
+              <button id="errorsTab" class="active" type="button" role="tab" aria-selected="true" aria-controls="errorsPanel">系统错误 <span id="errorCount">0</span></button>
+              <button id="auditsTab" type="button" role="tab" aria-selected="false" aria-controls="auditsPanel">操作记录 <span id="auditCount">0</span></button>
+            </div>
+          </header>
+
+          <div id="errorsPanel" role="tabpanel" aria-labelledby="errorsTab">
+            <div class="record-toolbar"><label>筛选错误<input id="errorSearch" type="search" placeholder="请求编号、接口或操作人" /></label></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>发生时间</th><th>请求编号</th><th>接口</th><th>操作人</th><th>安全说明</th></tr></thead>
+                <tbody id="errorTableBody"><tr><td colspan="5" class="empty-state">正在读取系统错误...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="auditsPanel" class="hidden" role="tabpanel" aria-labelledby="auditsTab">
+            <div class="record-toolbar"><label>筛选操作<input id="auditSearch" type="search" placeholder="操作人、动作、对象或说明" /></label></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>操作时间</th><th>操作人</th><th>动作</th><th>业务对象</th><th>操作说明</th></tr></thead>
+                <tbody id="auditTableBody"><tr><td colspan="5" class="empty-state">正在读取操作记录...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script src="/static/app_shared.js?v=shared-20260715"></script>
+    <script src="/static/system_admin.js?v=system-admin-20260715"></script>
+  </body>
+</html>
