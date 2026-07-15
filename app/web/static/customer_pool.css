@@ -171,6 +171,211 @@
   white-space: nowrap;
 }
 
+.customer-import-dialog {
+  width: min(1080px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  border: 0;
+  border-radius: 8px;
+  padding: 0;
+  color: var(--ink);
+}
+
+.customer-import-dialog::backdrop {
+  background: rgba(20, 35, 29, 0.48);
+}
+
+.customer-import-shell {
+  display: grid;
+  gap: 18px;
+  padding: 22px;
+}
+
+.import-dialog-header,
+.import-section > header,
+.import-dialog-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: center;
+}
+
+.import-dialog-header h2,
+.import-section h3,
+.import-source-grid h3 {
+  margin: 3px 0;
+  letter-spacing: 0;
+}
+
+.icon-close {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  font-size: 24px;
+}
+
+.import-status {
+  border-left: 4px solid var(--blue);
+  padding: 10px 12px;
+  color: var(--muted);
+  background: #eef5fa;
+}
+
+.import-status.success {
+  border-color: var(--green);
+  color: #185f3d;
+  background: #eef9f1;
+}
+
+.import-status.error {
+  border-color: #bd4d3d;
+  color: #8c3024;
+  background: #fff0ed;
+}
+
+.import-source-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(180px, 1fr) auto auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.import-source-grid > div:first-child {
+  display: grid;
+  gap: 8px;
+}
+
+.template-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.template-actions span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.customer-template-btn {
+  padding: 9px 11px;
+}
+
+.import-section {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+
+.import-section header p,
+.import-section > p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.import-mapping-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mapping-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+
+.mapping-row span {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.mapping-row > span:nth-child(2) {
+  color: var(--muted);
+  text-align: center;
+}
+
+.mapping-row select {
+  min-width: 0;
+}
+
+.import-preview-table {
+  max-height: 300px;
+}
+
+.import-preview-table td {
+  vertical-align: top;
+  white-space: normal;
+}
+
+.import-row-status {
+  font-weight: 700;
+}
+
+.import-row-status.create {
+  color: var(--green);
+}
+
+.import-row-status.skip {
+  color: var(--amber);
+}
+
+.import-row-status.invalid {
+  color: #a43e31;
+}
+
+.import-row-note {
+  display: grid;
+  gap: 3px;
+  min-width: 180px;
+}
+
+.import-row-note small {
+  color: var(--amber);
+}
+
+.import-batch-list {
+  display: grid;
+  gap: 8px;
+}
+
+.import-batch-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(90px, 0.55fr)) auto;
+  gap: 10px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 9px 0;
+}
+
+.import-batch-item:last-child {
+  border-bottom: 0;
+}
+
+.import-batch-item small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+}
+
+.import-batch-item button {
+  padding: 8px 10px;
+}
+
+.import-dialog-actions {
+  position: sticky;
+  bottom: -22px;
+  border-top: 1px solid var(--line);
+  padding: 14px 0 0;
+  background: white;
+}
+
+#applyCustomerImportBtn:disabled {
+  cursor: not-allowed;
+}
+
 .customer-hover-card {
   position: fixed;
   z-index: 1000;
@@ -261,5 +466,47 @@
 
   .search-input {
     max-width: none;
+  }
+
+  .import-source-grid,
+  .import-mapping-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .import-batch-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .pool-page {
+    padding: 16px;
+  }
+
+  .top-actions,
+  .import-dialog-header,
+  .import-section > header,
+  .import-dialog-actions {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .customer-import-dialog {
+    width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+  }
+
+  .customer-import-shell {
+    padding: 16px;
+  }
+
+  .import-source-grid,
+  .import-mapping-grid,
+  .import-batch-item {
+    grid-template-columns: 1fr;
+  }
+
+  .mapping-row {
+    grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr);
   }
 }

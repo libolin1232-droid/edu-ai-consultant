@@ -1101,3 +1101,40 @@
 - `GET /api/v1/system/errors?limit=100`
 - 返回错误编号、请求编号、请求方法、接口路径、账号、错误类型和安全提示。
 - 所有 HTTP 响应均增加 `X-Request-ID`；未处理异常返回 500、`error_id` 和安全提示，不返回异常原文。
+
+## 2026-07-15 客户 Excel/CSV 智能导入接口
+
+### 下载客户导入模板
+
+- `GET /api/v1/customers/import/template?format=xlsx|csv`
+- 咨询师及管理角色均可下载，模板包含客户常用字段和两条示例。
+
+### 预览客户文件
+
+- `POST /api/v1/customers/import/preview`
+- 使用 `multipart/form-data` 上传 `file`，管理角色同时传 `owner_id`，可选传 `column_mapping` JSON。
+- 支持 `.xlsx`、`.csv`，最大 5 MB、最多 2000 个数据行。
+- 返回自动字段对应、未使用列、可导入/跳过/错误/需核对数量和前 300 行明细。
+- 返回 30 分钟有效的 `preview_token`，绑定文件校验值、负责人和最终字段对应。
+
+### 确认导入客户池
+
+- `POST /api/v1/customers/import/apply`
+- 必须重新上传相同文件，并提交预览后的 `column_mapping` 和 `preview_token`。
+- 文件、负责人或字段对应发生变化，凭证过期/伪造，或同一凭证重复确认时返回 422，要求重新预览。
+- 咨询师传入其他负责人会被忽略并强制归属本人；管理角色必须指定有效咨询师。
+- 合格行写入现有 `customers` 表，导入后立即参与客户池、详情、跟进、日历、任务和资料质量流程。
+
+### 查询导入批次和逐行结果
+
+- `GET /api/v1/customers/import/batches?limit=50`
+- `GET /api/v1/customers/import/batches/{batch_id}/records`
+- 咨询师只能查看本人发起的批次，管理角色可查看全部批次。
+- 逐行结果不重复返回 Excel 原始内容，只返回行号、状态、原因、提示和创建后的客户编号。
+
+### 安全撤回导入批次
+
+- `POST /api/v1/customers/import/batches/{batch_id}/revert`
+- 未产生后续业务记录且仍为新线索的客户执行软删除。
+- 已产生跟进、邀约、任务、知识使用、阶段变化或成交/流失/暂缓结果的客户保留，并返回保留数量和客户编号。
+- 导入与撤回均写入关键操作审计。

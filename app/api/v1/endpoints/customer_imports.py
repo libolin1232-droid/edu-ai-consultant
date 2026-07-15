@@ -1,0 +1,170 @@
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session, aliased
+
+from app.api.deps import get_current_user, get_db
+from app.models.customer_import import CustomerImportBatch, CustomerImportRecord
+from app.models.user import User, UserRole, UserStatus
+from app.schemas.customer_import import (
+    CustomerImportApplyResponse,
+    CustomerImportBatchResponse,
+    CustomerImportPreviewResponse,
+    CustomerImportRecordResponse,
+    CustomerImportRevertResponse,
+)
+from app.services.customer_import_service import (
+    apply_customer_import,
+    parse_column_mapping,
+    preview_customer_import,
+    revert_customer_import_batch,
+)
+from app.services.customer_import_template_service import build_customer_import_template
+
+router = APIRouter()
+
+
+def _resolve_import_owner(db: Session, current_user: User, owner_id: UUID | None) -> User:
+    if current_user.role == UserRole.CONSULTANT:
+        return current_user
+    if not owner_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="管理账号导入前请选择负责咨询师。",
+        )
+    owner = db.get(User, owner_id)
+    if not owner or owner.status != UserStatus.ACTIVE or owner.role != UserRole.CONSULTANT:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="负责人必须是有效的咨询师账号。",
+        )
+    return owner
+
+
+def _accessible_import_batch(batch_id: UUID, db: Session, current_user: User) -> CustomerImportBatch:
+    batch = db.get(CustomerImportBatch, batch_id)
+    if not batch:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="客户导入批次不存在。")
+    if current_user.role == UserRole.CONSULTANT and batch.imported_by != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权查看该导入批次。")
+    return batch
+
+
+@router.get("/import/template")
+def download_customer_import_template(
+    format: Literal["csv", "xlsx"] = Query(default="xlsx"),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    file_name, media_type, content = build_customer_import_template(format)
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
+    )
+
+
+@router.post("/import/preview", response_model=CustomerImportPreviewResponse)
+async def preview_customer_file(
+    file: UploadFile = File(...),
+    owner_id: UUID | None = Form(default=None),
+    column_mapping: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> CustomerImportPreviewResponse:
+    owner = _resolve_import_owner(db, current_user, owner_id)
+    try:
+        report = preview_customer_import(
+            db=db,
+            file_name=file.filename or "customers.xlsx",
+            content=await file.read(),
+            owner_id=owner.user_id,
+            mapping_override=parse_column_mapping(column_mapping),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return CustomerImportPreviewResponse(**report)
+
+
+@router.post("/import/apply", response_model=CustomerImportApplyResponse)
+async def apply_customer_file(
+    file: UploadFile = File(...),
+    owner_id: UUID | None = Form(default=None),
+    column_mapping: str | None = Form(default=None),
+    preview_token: str = Form(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> CustomerImportApplyResponse:
+    owner = _resolve_import_owner(db, current_user, owner_id)
+    try:
+        report = apply_customer_import(
+            db=db,
+            file_name=file.filename or "customers.xlsx",
+            content=await file.read(),
+            owner_id=owner.user_id,
+            imported_by=current_user.user_id,
+            preview_token=preview_token,
+            mapping_override=parse_column_mapping(column_mapping),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return CustomerImportApplyResponse(**report)
+
+
+@router.get("/import/batches", response_model=list[CustomerImportBatchResponse])
+def list_customer_import_batches(
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[CustomerImportBatchResponse]:
+    importer = aliased(User)
+    owner = aliased(User)
+    stmt = (
+        select(CustomerImportBatch, importer.name, owner.name)
+        .outerjoin(importer, importer.user_id == CustomerImportBatch.imported_by)
+        .outerjoin(owner, owner.user_id == CustomerImportBatch.owner_id)
+    )
+    if current_user.role == UserRole.CONSULTANT:
+        stmt = stmt.where(CustomerImportBatch.imported_by == current_user.user_id)
+    rows = db.execute(stmt.order_by(CustomerImportBatch.created_at.desc()).limit(limit)).all()
+    return [
+        CustomerImportBatchResponse(
+            **{
+                field: getattr(batch, field)
+                for field in CustomerImportBatchResponse.model_fields
+                if field not in {"importer_name", "owner_name"}
+            },
+            importer_name=importer_name,
+            owner_name=owner_name,
+        )
+        for batch, importer_name, owner_name in rows
+    ]
+
+
+@router.get("/import/batches/{batch_id}/records", response_model=list[CustomerImportRecordResponse])
+def list_customer_import_records(
+    batch_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[CustomerImportRecordResponse]:
+    _accessible_import_batch(batch_id, db, current_user)
+    records = db.scalars(
+        select(CustomerImportRecord)
+        .where(CustomerImportRecord.batch_id == batch_id)
+        .order_by(CustomerImportRecord.row_number.asc())
+    ).all()
+    return [CustomerImportRecordResponse.model_validate(record) for record in records]
+
+
+@router.post("/import/batches/{batch_id}/revert", response_model=CustomerImportRevertResponse)
+def revert_customer_import(
+    batch_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> CustomerImportRevertResponse:
+    batch = _accessible_import_batch(batch_id, db, current_user)
+    return CustomerImportRevertResponse(
+        **revert_customer_import_batch(db=db, batch=batch, reverted_by=current_user.user_id)
+    )

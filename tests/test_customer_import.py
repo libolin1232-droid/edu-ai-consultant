@@ -1,0 +1,314 @@
+import json
+import unittest
+from datetime import datetime, timezone
+from io import BytesIO
+from uuid import UUID
+
+from fastapi.testclient import TestClient
+from openpyxl import Workbook
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.db.base  # noqa: F401
+from app.api.deps import get_db
+from app.core.security import hash_password
+from app.db.base_class import Base
+from app.main import app
+from app.models.customer import Customer, CustomerStage, CustomerStageLog
+from app.models.customer_import import CustomerImportBatch, CustomerImportBatchStatus
+from app.models.system import OperationAuditLog
+from app.models.user import User, UserRole, UserStatus
+
+
+class CustomerImportTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        self.session_factory = sessionmaker(bind=self.engine, autoflush=False, autocommit=False, future=True)
+        Base.metadata.create_all(self.engine)
+        db = self.session_factory()
+        self.admin = User(
+            name="Import Admin",
+            mobile="13870000003",
+            role=UserRole.ADMIN,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("admin-test"),
+        )
+        self.manager = User(
+            name="Import Manager",
+            mobile="13870000001",
+            role=UserRole.CONSULTANT_MANAGER,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("manager-test"),
+        )
+        self.consultant = User(
+            name="Import Consultant",
+            mobile="13870000000",
+            role=UserRole.CONSULTANT,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("consultant-test"),
+        )
+        self.other_consultant = User(
+            name="Other Consultant",
+            mobile="13870000002",
+            role=UserRole.CONSULTANT,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("other-test"),
+        )
+        db.add_all([self.admin, self.manager, self.consultant, self.other_consultant])
+        db.commit()
+        self.consultant_id = self.consultant.user_id
+        self.other_consultant_id = self.other_consultant.user_id
+        self.manager_id = self.manager.user_id
+        db.close()
+
+        session_factory = self.session_factory
+
+        def override_get_db():
+            test_db = session_factory()
+            try:
+                yield test_db
+            finally:
+                test_db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        self.client = TestClient(app)
+
+    def tearDown(self) -> None:
+        self.client.close()
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(self.engine)
+        self.engine.dispose()
+
+    def headers(self, mobile: str, password: str) -> dict[str, str]:
+        response = self.client.post("/api/v1/auth/login", json={"mobile": mobile, "password": password})
+        self.assertEqual(response.status_code, 200, response.text)
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    @staticmethod
+    def xlsx_file(headers: list[str], rows: list[list[str]]) -> bytes:
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append(headers)
+        for row in rows:
+            sheet.append(row)
+        stream = BytesIO()
+        workbook.save(stream)
+        return stream.getvalue()
+
+    def test_template_preview_apply_duplicate_and_safe_revert_flow(self) -> None:
+        consultant_headers = self.headers("13870000000", "consultant-test")
+        template = self.client.get("/api/v1/customers/import/template?format=xlsx", headers=consultant_headers)
+        self.assertEqual(template.status_code, 200, template.text)
+
+        files = {
+            "file": (
+                "legacy-customers.xlsx",
+                template.content,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        }
+        preview = self.client.post("/api/v1/customers/import/preview", headers=consultant_headers, files=files)
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.json()["create_count"], 2)
+        self.assertEqual(preview.json()["detected_mapping"]["联系电话"], "phone")
+
+        changed_mapping = {**preview.json()["detected_mapping"], "当前学校": ""}
+        changed_after_preview = self.client.post(
+            "/api/v1/customers/import/apply",
+            headers=consultant_headers,
+            files=files,
+            data={
+                "column_mapping": json.dumps(changed_mapping),
+                "preview_token": preview.json()["preview_token"],
+            },
+        )
+        self.assertEqual(changed_after_preview.status_code, 422, changed_after_preview.text)
+        self.assertIn("字段对应已变化", changed_after_preview.text)
+
+        applied = self.client.post(
+            "/api/v1/customers/import/apply",
+            headers=consultant_headers,
+            files=files,
+            data={
+                "owner_id": str(self.other_consultant_id),
+                "column_mapping": json.dumps(preview.json()["detected_mapping"]),
+                "preview_token": preview.json()["preview_token"],
+            },
+        )
+        self.assertEqual(applied.status_code, 200, applied.text)
+        self.assertEqual(applied.json()["create_count"], 2)
+        batch_id = applied.json()["batch_id"]
+        repeated = self.client.post(
+            "/api/v1/customers/import/apply",
+            headers=consultant_headers,
+            files=files,
+            data={
+                "column_mapping": json.dumps(preview.json()["detected_mapping"]),
+                "preview_token": preview.json()["preview_token"],
+            },
+        )
+        self.assertEqual(repeated.status_code, 422, repeated.text)
+        self.assertIn("已经确认过", repeated.text)
+        customers = self.client.get("/api/v1/customers", headers=consultant_headers).json()
+        self.assertEqual(len(customers), 2)
+        other_headers = self.headers("13870000002", "other-test")
+        self.assertEqual(self.client.get("/api/v1/customers", headers=other_headers).json(), [])
+
+        page = self.client.get("/customer-pool")
+        script = self.client.get("/static/customer_pool.js")
+        self.assertIn(b'openImportBtn', page.content)
+        self.assertIn(b'importMappingGrid', page.content)
+        self.assertIn(b'applyCustomerImportBtn', page.content)
+        self.assertIn(b'/customers/import/preview', script.content)
+        self.assertIn(b'/customers/import/batches/', script.content)
+
+        duplicate_preview = self.client.post(
+            "/api/v1/customers/import/preview", headers=consultant_headers, files=files
+        )
+        self.assertEqual(duplicate_preview.json()["skip_count"], 2)
+        records = self.client.get(
+            f"/api/v1/customers/import/batches/{batch_id}/records", headers=consultant_headers
+        )
+        self.assertEqual(records.status_code, 200, records.text)
+        self.assertEqual(len(records.json()), 2)
+
+        reverted = self.client.post(
+            f"/api/v1/customers/import/batches/{batch_id}/revert", headers=consultant_headers
+        )
+        self.assertEqual(reverted.status_code, 200, reverted.text)
+        self.assertEqual(reverted.json()["reverted"], 2)
+        self.assertEqual(reverted.json()["status"], "reverted")
+        self.assertEqual(self.client.get("/api/v1/customers", headers=consultant_headers).json(), [])
+
+    def test_smart_mapping_validation_and_same_family_warning(self) -> None:
+        consultant_headers = self.headers("13870000000", "consultant-test")
+        content = (
+            "联系人,孩子,手机,就读年级,学科,旧系统备注\n"
+            "王女士,王小一,13970000001,初一,数学,首次咨询\n"
+            "王女士,王小一,13970000001,初一,数学,重复行\n"
+            ",,13970000002,初二,英语,缺少姓名\n"
+            "赵女士,赵同学,,初三,物理,缺少电话\n"
+            "王女士,王小二,13970000001,四年级,英语,同一家长不同孩子\n"
+        ).encode("utf-8")
+        preview = self.client.post(
+            "/api/v1/customers/import/preview",
+            headers=consultant_headers,
+            files={"file": ("old.csv", content, "text/csv")},
+        )
+        self.assertEqual(preview.status_code, 200, preview.text)
+        report = preview.json()
+        self.assertEqual(report["create_count"], 2)
+        self.assertEqual(report["skip_count"], 1)
+        self.assertEqual(report["invalid_count"], 2)
+        self.assertIn("旧系统备注", report["unmapped_headers"])
+        self.assertTrue(any("相同联系电话" in warning for item in report["items"] for warning in item["warnings"]))
+
+        manual_content = "客户称呼,号码\n周女士,13970000003\n".encode("utf-8")
+        without_mapping = self.client.post(
+            "/api/v1/customers/import/preview",
+            headers=consultant_headers,
+            files={"file": ("manual.csv", manual_content, "text/csv")},
+        )
+        self.assertEqual(without_mapping.json()["invalid_count"], 1)
+        with_mapping = self.client.post(
+            "/api/v1/customers/import/preview",
+            headers=consultant_headers,
+            files={"file": ("manual.csv", manual_content, "text/csv")},
+            data={"column_mapping": '{"客户称呼":"parent_name","号码":"phone"}'},
+        )
+        self.assertEqual(with_mapping.status_code, 200, with_mapping.text)
+        self.assertEqual(with_mapping.json()["create_count"], 1)
+
+    def test_manager_assignment_permissions_and_active_customer_retention(self) -> None:
+        manager_headers = self.headers("13870000001", "manager-test")
+        consultant_headers = self.headers("13870000000", "consultant-test")
+        content = self.xlsx_file(
+            ["家长", "学生", "电话", "年级", "科目"],
+            [["陈女士", "陈同学", "13970000005", "初二", "数学"]],
+        )
+        files = {
+            "file": (
+                "manager.xlsx",
+                content,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        }
+        missing_owner = self.client.post("/api/v1/customers/import/preview", headers=manager_headers, files=files)
+        self.assertEqual(missing_owner.status_code, 422, missing_owner.text)
+
+        direct_apply = self.client.post(
+            "/api/v1/customers/import/apply",
+            headers=manager_headers,
+            files=files,
+            data={"owner_id": str(self.consultant_id)},
+        )
+        self.assertEqual(direct_apply.status_code, 422, direct_apply.text)
+
+        valid_preview = self.client.post(
+            "/api/v1/customers/import/preview",
+            headers=manager_headers,
+            files=files,
+            data={"owner_id": str(self.consultant_id)},
+        )
+        self.assertEqual(valid_preview.status_code, 200, valid_preview.text)
+
+        applied = self.client.post(
+            "/api/v1/customers/import/apply",
+            headers=manager_headers,
+            files=files,
+            data={
+                "owner_id": str(self.consultant_id),
+                "column_mapping": json.dumps(valid_preview.json()["detected_mapping"]),
+                "preview_token": valid_preview.json()["preview_token"],
+            },
+        )
+        self.assertEqual(applied.status_code, 200, applied.text)
+        batch_id = applied.json()["batch_id"]
+        customer_id = self.client.get("/api/v1/customers", headers=consultant_headers).json()[0]["customer_id"]
+
+        db = self.session_factory()
+        db.add(
+            CustomerStageLog(
+                customer_id=UUID(customer_id),
+                from_stage=CustomerStage.NEW_LEAD,
+                to_stage=CustomerStage.FIRST_CONTACT,
+                changed_by=self.consultant_id,
+                reason="测试业务活动",
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        db.commit()
+        db.close()
+
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/customers/import/batches/{batch_id}/records", headers=consultant_headers
+            ).status_code,
+            403,
+        )
+        reverted = self.client.post(
+            f"/api/v1/customers/import/batches/{batch_id}/revert", headers=manager_headers
+        )
+        self.assertEqual(reverted.status_code, 200, reverted.text)
+        self.assertEqual(reverted.json()["reverted"], 0)
+        self.assertEqual(reverted.json()["retained"], 1)
+        self.assertEqual(reverted.json()["status"], "partially_reverted")
+        self.assertEqual(len(self.client.get("/api/v1/customers", headers=consultant_headers).json()), 1)
+
+        db = self.session_factory()
+        batch = db.get(CustomerImportBatch, UUID(batch_id))
+        audits = db.scalars(
+            select(OperationAuditLog).where(OperationAuditLog.entity_id == str(batch.batch_id))
+        ).all()
+        self.assertEqual(batch.status, CustomerImportBatchStatus.PARTIALLY_REVERTED)
+        self.assertEqual({audit.action for audit in audits}, {"customer.import", "customer.revert_import_batch"})
+        db.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -3,6 +3,13 @@ const state = {
   customers: [],
   priorities: [],
   hoverCard: null,
+  currentUser: null,
+  importMapping: {},
+  importHeaders: [],
+  importPreviewToken: "",
+  importPreviewValid: false,
+  importSubmitting: false,
+  importBatches: [],
   keyword: "",
   filters: {
     school: "",
@@ -39,10 +46,8 @@ function toast(message) {
 }
 
 async function api(path, options = {}) {
-  const headers = {
-    "Content-Type": "application/json",
-    ...(options.headers || {}),
-  };
+  const headers = { ...(options.headers || {}) };
+  if (!(options.body instanceof FormData)) headers["Content-Type"] = "application/json";
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   const response = await fetch(path, { ...options, headers });
   const text = await response.text();
@@ -324,6 +329,290 @@ function renderTable() {
   });
 }
 
+const importFieldOptions = [
+  ["parent_name", "家长姓名"],
+  ["student_name", "学生姓名"],
+  ["phone", "联系电话"],
+  ["student_grade", "年级"],
+  ["intent_subject", "意向科目"],
+  ["lead_source", "客户来源"],
+  ["wechat_id", "微信号"],
+  ["campus_name", "目标校区"],
+  ["distance_km", "到校距离"],
+  ["current_school", "当前学校"],
+  ["current_score_level", "成绩层级"],
+  ["current_learning_status", "学习现状"],
+  ["has_previous_tutoring", "是否补过课"],
+  ["is_learning_elsewhere", "是否在其他机构"],
+];
+
+function setImportStatus(message, type = "") {
+  const node = $("importStatus");
+  node.textContent = message;
+  node.className = `import-status ${type}`.trim();
+}
+
+function setImportBusy(isBusy) {
+  $("previewCustomerImportBtn").disabled = isBusy;
+  $("refreshImportPreviewBtn").disabled = isBusy;
+  $("applyCustomerImportBtn").disabled = isBusy || !state.importPreviewValid;
+  $("closeImportBtn").disabled = isBusy;
+  $("cancelImportBtn").disabled = isBusy;
+}
+
+function selectedImportOwnerId() {
+  if (state.currentUser?.role === "consultant") return state.currentUser.user_id;
+  return $("importOwnerSelect").value;
+}
+
+async function loadImportIdentity() {
+  state.currentUser = await api("/api/v1/users/me");
+  const ownerField = $("importOwnerField");
+  if (state.currentUser.role === "consultant") {
+    ownerField.classList.add("hidden");
+    return;
+  }
+  ownerField.classList.remove("hidden");
+  const users = await api("/api/v1/users");
+  const consultants = users.filter((user) => user.role === "consultant" && user.status === "active");
+  $("importOwnerSelect").innerHTML = [
+    `<option value="">请选择负责咨询师</option>`,
+    ...consultants.map(
+      (user) => `<option value="${escapeHtml(user.user_id)}">${escapeHtml(user.name)} · ${escapeHtml(user.mobile || "无手机号")}</option>`,
+    ),
+  ].join("");
+  if (!consultants.length) setImportStatus("当前没有可分配的有效咨询师账号。", "error");
+}
+
+function mappingPayload() {
+  return Object.fromEntries(state.importHeaders.map((header) => [header, state.importMapping[header] || ""]));
+}
+
+function importForm(includeMapping = false) {
+  const file = $("customerImportFile").files[0];
+  if (!file) throw new Error("请选择 Excel 或 CSV 客户文件。");
+  const ownerId = selectedImportOwnerId();
+  if (state.currentUser?.role !== "consultant" && !ownerId) throw new Error("请选择负责咨询师。");
+  const form = new FormData();
+  form.append("file", file);
+  if (ownerId) form.append("owner_id", ownerId);
+  if (includeMapping) form.append("column_mapping", JSON.stringify(mappingPayload()));
+  if (includeMapping && state.importPreviewToken) form.append("preview_token", state.importPreviewToken);
+  return form;
+}
+
+function renderImportMapping(report) {
+  state.importHeaders = report.headers;
+  state.importMapping = { ...report.detected_mapping };
+  $("importMappingSection").classList.remove("hidden");
+  $("mappingSummary").textContent = report.unmapped_headers.length
+    ? `${report.unmapped_headers.length} 列未使用，请核对后重新预览。`
+    : "已识别全部列，请核对字段对应。";
+  const options = [
+    `<option value="">不导入此列</option>`,
+    ...importFieldOptions.map(([value, label]) => `<option value="${value}">${label}</option>`),
+  ].join("");
+  $("importMappingGrid").innerHTML = report.headers
+    .map(
+      (header) => `
+        <label class="mapping-row">
+          <span>${escapeHtml(header)}</span>
+          <span>→</span>
+          <select data-import-header="${escapeHtml(header)}">${options}</select>
+        </label>
+      `,
+    )
+    .join("");
+  document.querySelectorAll("[data-import-header]").forEach((select) => {
+    select.value = state.importMapping[select.dataset.importHeader] || "";
+    select.addEventListener("change", () => {
+      state.importMapping[select.dataset.importHeader] = select.value;
+      state.importPreviewValid = false;
+      state.importPreviewToken = "";
+      $("applyCustomerImportBtn").disabled = true;
+      setImportStatus("字段对应已修改，请重新预览后再确认导入。", "");
+    });
+  });
+}
+
+function importStatusLabel(status) {
+  return { create: "可导入", skip: "跳过", invalid: "错误" }[status] || status;
+}
+
+function renderImportPreview(report) {
+  $("importPreviewSection").classList.remove("hidden");
+  const hiddenCount = report.total - report.displayed_count;
+  $("importPreviewSummary").textContent =
+    `共 ${report.total} 行，可导入 ${report.create_count}，跳过 ${report.skip_count}，错误 ${report.invalid_count}，需核对 ${report.warning_count}` +
+    (hiddenCount > 0 ? `；当前展示前 ${report.displayed_count} 行` : "");
+  $("importPreviewRows").innerHTML = report.items
+    .map(
+      (item) => `
+        <tr>
+          <td>${item.row_number}</td>
+          <td><span class="import-row-status ${escapeHtml(item.status)}">${escapeHtml(importStatusLabel(item.status))}</span></td>
+          <td>${escapeHtml(item.parent_name || "未识别")}<br /><small>${escapeHtml(item.student_name || "未填写学生")}</small></td>
+          <td>${escapeHtml(item.phone || "未识别")}</td>
+          <td>${escapeHtml(item.student_grade || "未识别")} / ${escapeHtml(item.intent_subject || "未识别")}</td>
+          <td>${escapeHtml(item.current_school || "未填写")}</td>
+          <td><div class="import-row-note"><span>${escapeHtml(item.reason)}</span>${item.warnings
+            .map((warning) => `<small>${escapeHtml(warning)}</small>`)
+            .join("")}</div></td>
+        </tr>
+      `,
+    )
+    .join("");
+}
+
+async function previewCustomerImport(useCurrentMapping = false) {
+  setImportBusy(true);
+  setImportStatus("正在读取并校验客户文件……");
+  try {
+    const report = await api("/api/v1/customers/import/preview", {
+      method: "POST",
+      body: importForm(useCurrentMapping),
+    });
+    renderImportMapping(report);
+    renderImportPreview(report);
+    state.importPreviewValid = report.create_count > 0;
+    state.importPreviewToken = report.preview_token;
+    $("applyCustomerImportBtn").disabled = !state.importPreviewValid;
+    setImportStatus(
+      report.create_count
+        ? `预览完成：确认后将新增 ${report.create_count} 位客户。`
+        : "没有可导入客户，请修正字段对应或文件内容。",
+      report.create_count ? "success" : "error",
+    );
+  } catch (error) {
+    state.importPreviewValid = false;
+    state.importPreviewToken = "";
+    $("applyCustomerImportBtn").disabled = true;
+    setImportStatus(error.message, "error");
+  } finally {
+    setImportBusy(false);
+  }
+}
+
+async function applyCustomerImport() {
+  if (!state.importPreviewValid) return;
+  state.importSubmitting = true;
+  setImportBusy(true);
+  setImportStatus("正在写入客户池，请勿重复提交……");
+  try {
+    const result = await api("/api/v1/customers/import/apply", {
+      method: "POST",
+      body: importForm(true),
+    });
+    state.importPreviewValid = false;
+    state.importPreviewToken = "";
+    renderImportPreview(result);
+    setImportStatus(
+      `导入完成：新增 ${result.create_count} 位，跳过 ${result.skip_count} 位，错误 ${result.invalid_count} 位。客户池已刷新。`,
+      "success",
+    );
+    await Promise.all([loadData(), loadImportBatches()]);
+  } catch (error) {
+    setImportStatus(error.message, "error");
+  } finally {
+    state.importSubmitting = false;
+    setImportBusy(false);
+  }
+}
+
+function batchStatusLabel(status) {
+  return {
+    completed: "已导入",
+    partially_reverted: "部分保留",
+    reverted: "已撤回",
+  }[status] || status;
+}
+
+function renderImportBatches() {
+  const box = $("importBatchList");
+  if (!state.importBatches.length) {
+    box.innerHTML = `<div class="profile-empty">暂无客户导入记录。</div>`;
+    return;
+  }
+  box.innerHTML = state.importBatches
+    .slice(0, 10)
+    .map(
+      (batch) => `
+        <article class="import-batch-item">
+          <div><strong>${escapeHtml(batch.source_name)}</strong><small>${escapeHtml(batch.importer_name || "未知操作人")} → ${escapeHtml(batch.owner_name || "未知负责人")} · ${new Date(batch.created_at).toLocaleString("zh-CN")}</small></div>
+          <span>${escapeHtml(batchStatusLabel(batch.status))}</span>
+          <span>新增 ${batch.created_count}</span>
+          <span>撤回 ${batch.reverted_count} / 保留 ${batch.retained_count}</span>
+          ${
+            batch.status === "reverted"
+              ? `<span>无需操作</span>`
+              : `<button type="button" class="ghost" data-revert-import="${escapeHtml(batch.batch_id)}">${batch.status === "partially_reverted" ? "再次检查撤回" : "撤回批次"}</button>`
+          }
+        </article>
+      `,
+    )
+    .join("");
+  box.querySelectorAll("[data-revert-import]").forEach((button) => {
+    button.addEventListener("click", () => revertImportBatch(button.dataset.revertImport));
+  });
+}
+
+async function loadImportBatches() {
+  state.importBatches = await api("/api/v1/customers/import/batches?limit=20");
+  renderImportBatches();
+}
+
+async function revertImportBatch(batchId) {
+  if (!window.confirm("确认撤回这个导入批次？已产生跟进、邀约、任务或结果的客户会保留。")) return;
+  setImportStatus("正在检查批次中的客户业务记录……");
+  try {
+    const result = await api(`/api/v1/customers/import/batches/${batchId}/revert`, { method: "POST" });
+    setImportStatus(
+      `撤回完成：安全撤回 ${result.reverted} 位，因已有业务记录保留 ${result.retained} 位。`,
+      result.retained ? "" : "success",
+    );
+    await Promise.all([loadData(), loadImportBatches()]);
+  } catch (error) {
+    setImportStatus(error.message, "error");
+  }
+}
+
+async function downloadCustomerTemplate(format) {
+  try {
+    const response = await fetch(`/api/v1/customers/import/template?format=${format}`, {
+      headers: { Authorization: `Bearer ${state.token}` },
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.detail || "模板下载失败。");
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `customer_import_template.${format}`;
+    link.click();
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    setImportStatus(error.message, "error");
+  }
+}
+
+async function openImportDialog() {
+  $("customerImportDialog").showModal();
+  setImportStatus("正在读取账号和导入记录……");
+  try {
+    await loadImportIdentity();
+    await loadImportBatches();
+    if (!$("importStatus").classList.contains("error")) setImportStatus("请选择客户文件。");
+  } catch (error) {
+    setImportStatus(error.message, "error");
+  }
+}
+
+function closeImportDialog() {
+  $("customerImportDialog").close();
+}
+
 async function loadData() {
   if (!state.token) {
     toast("请先从工作台登录。");
@@ -343,6 +632,37 @@ async function loadData() {
 }
 
 $("refreshBtn").addEventListener("click", () => loadData().catch((error) => toast(error.message)));
+$("openImportBtn").addEventListener("click", openImportDialog);
+$("closeImportBtn").addEventListener("click", closeImportDialog);
+$("cancelImportBtn").addEventListener("click", closeImportDialog);
+$("previewCustomerImportBtn").addEventListener("click", () => previewCustomerImport(false));
+$("refreshImportPreviewBtn").addEventListener("click", () => previewCustomerImport(true));
+$("applyCustomerImportBtn").addEventListener("click", applyCustomerImport);
+$("refreshImportBatchesBtn").addEventListener("click", () =>
+  loadImportBatches().catch((error) => setImportStatus(error.message, "error")),
+);
+$("customerImportFile").addEventListener("change", () => {
+  state.importMapping = {};
+  state.importHeaders = [];
+  state.importPreviewValid = false;
+  state.importPreviewToken = "";
+  $("applyCustomerImportBtn").disabled = true;
+  $("importMappingSection").classList.add("hidden");
+  $("importPreviewSection").classList.add("hidden");
+  setImportStatus($("customerImportFile").files[0] ? "文件已选择，请预览导入。" : "请选择客户文件。");
+});
+document.querySelectorAll(".customer-template-btn").forEach((button) => {
+  button.addEventListener("click", () => downloadCustomerTemplate(button.dataset.format));
+});
+$("importOwnerSelect").addEventListener("change", () => {
+  state.importPreviewValid = false;
+  state.importPreviewToken = "";
+  $("applyCustomerImportBtn").disabled = true;
+  setImportStatus("负责咨询师已修改，请重新预览后再确认导入。");
+});
+$("customerImportDialog").addEventListener("cancel", (event) => {
+  if (state.importSubmitting) event.preventDefault();
+});
 $("keyword").addEventListener("input", (event) => {
   state.keyword = event.target.value;
   renderTable();

@@ -538,6 +538,48 @@ MVP 建议至少包含以下 8 张核心表：
 - 用户页面只接收安全提示和 `error_id`，不返回异常原文。
 - 表中不保存请求体、密码、Token、密钥或原始堆栈。
 
+### 4.13 `customer_import_batches` 客户导入批次表
+
+用途：记录一次 Excel/CSV 客户迁移的来源、负责人、汇总结果和撤回状态。
+
+当前字段：
+
+- `batch_id` UUID PK
+- `source_type`、`source_name` VARCHAR NOT NULL
+- `preview_token_digest` VARCHAR NOT NULL UNIQUE：只保存预览凭证摘要，用于防重复确认
+- `status` ENUM NOT NULL：`completed`、`partially_reverted`、`reverted`
+- `total_count`、`created_count`、`skipped_count`、`invalid_count` INTEGER NOT NULL
+- `warning_count`、`reverted_count`、`retained_count` INTEGER NOT NULL
+- `imported_by` UUID NOT NULL FK -> users.user_id
+- `owner_id` UUID NOT NULL FK -> users.user_id
+- `reverted_by` UUID NULL FK -> users.user_id
+- `created_at`、`updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+
+- 只保存安全文件名和统计，不保存上传文件内容。
+- 咨询师导入时 `owner_id` 固定为本人；管理角色必须指定有效咨询师。
+
+### 4.14 `customer_import_records` 客户导入逐行结果表
+
+用途：记录每个 Excel/CSV 数据行的处理结果，并连接实际创建的客户。
+
+当前字段：
+
+- `record_id` UUID PK
+- `batch_id` UUID NOT NULL FK -> customer_import_batches.batch_id
+- `row_number` INTEGER NOT NULL
+- `status` ENUM NOT NULL：`created`、`skipped`、`invalid`、`reverted`、`retained`
+- `customer_id` UUID NULL FK -> customers.customer_id
+- `reason` VARCHAR NOT NULL
+- `warnings` JSON NOT NULL
+- `created_at`、`updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+
+- 不重复保存客户姓名、电话或 Excel 原始行，创建成功后只通过 `customer_id` 关联客户。
+- 撤回采用客户软删除；存在跟进、邀约、任务、知识使用、阶段日志或结果时标记 `retained`。
+
 ## 5. 表关系说明
 
 ### 5.1 一对多关系
@@ -548,6 +590,8 @@ MVP 建议至少包含以下 8 张核心表：
 - 一个 `knowledge_item` 可以拥有多个 `knowledge_usage_events`
 - 一个 `user` 可以拥有多个 `notification_deliveries`
 - 一个 `user` 可以产生多个 `operation_audit_logs` 和 `system_error_logs`
+- 一个 `customer_import_batch` 包含多个 `customer_import_records`
+- 一个成功导入的 `customer_import_record` 最多关联一个 `customer`
 
 ### 5.2 多对多关系
 - 一个 `customer_followup` 可以关联多个 `subject_knowledge_assets`

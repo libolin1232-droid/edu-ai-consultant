@@ -19,6 +19,7 @@
           <a class="back-link" href="/demo">返回工作台</a>
           <a class="back-link" href="/task-center">任务中心</a>
           <a class="back-link manager-only hidden" href="/knowledge-admin">知识库维护</a>
+          <button id="openImportBtn" class="ghost">导入客户</button>
           <button id="refreshBtn" class="ghost">刷新</button>
         </div>
       </section>
@@ -128,8 +129,83 @@
       </section>
 
       <p class="toast" id="toast"></p>
+
+      <dialog id="customerImportDialog" class="customer-import-dialog">
+        <section class="customer-import-shell">
+          <header class="import-dialog-header">
+            <div>
+              <p class="eyebrow">Customer Import</p>
+              <h2>导入客户</h2>
+            </div>
+            <button id="closeImportBtn" class="ghost icon-close" type="button" aria-label="关闭导入窗口">×</button>
+          </header>
+
+          <div id="importStatus" class="import-status" role="status">请选择客户文件。</div>
+
+          <section class="import-source-grid" aria-labelledby="importSourceTitle">
+            <div>
+              <h3 id="importSourceTitle">导入来源</h3>
+              <label>客户文件
+                <input id="customerImportFile" type="file" accept=".xlsx,.csv" />
+              </label>
+            </div>
+            <label id="importOwnerField" class="hidden">负责咨询师
+              <select id="importOwnerSelect"></select>
+            </label>
+            <div class="template-actions">
+              <span>标准模板</span>
+              <button type="button" class="ghost customer-template-btn" data-format="xlsx">Excel</button>
+              <button type="button" class="ghost customer-template-btn" data-format="csv">CSV</button>
+            </div>
+            <button id="previewCustomerImportBtn" type="button">预览导入</button>
+          </section>
+
+          <section id="importMappingSection" class="import-section hidden" aria-labelledby="importMappingTitle">
+            <header>
+              <div>
+                <h3 id="importMappingTitle">字段对应</h3>
+                <p id="mappingSummary"></p>
+              </div>
+              <button id="refreshImportPreviewBtn" class="ghost" type="button">按当前对应重新预览</button>
+            </header>
+            <div id="importMappingGrid" class="import-mapping-grid"></div>
+          </section>
+
+          <section id="importPreviewSection" class="import-section hidden" aria-labelledby="importPreviewTitle">
+            <header>
+              <div>
+                <h3 id="importPreviewTitle">导入预览</h3>
+                <p id="importPreviewSummary"></p>
+              </div>
+            </header>
+            <div class="table-wrap import-preview-table">
+              <table>
+                <thead><tr><th>行</th><th>状态</th><th>家长/学生</th><th>电话</th><th>年级/科目</th><th>学校</th><th>说明</th></tr></thead>
+                <tbody id="importPreviewRows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="import-section" aria-labelledby="importBatchTitle">
+            <header>
+              <div>
+                <h3 id="importBatchTitle">最近导入</h3>
+                <p>导入批次与撤回结果</p>
+              </div>
+              <button id="refreshImportBatchesBtn" class="ghost" type="button">刷新记录</button>
+            </header>
+            <div id="importBatchList" class="import-batch-list"></div>
+          </section>
+
+          <footer class="import-dialog-actions">
+            <button id="cancelImportBtn" class="ghost" type="button">关闭</button>
+            <button id="applyCustomerImportBtn" type="button" disabled>确认导入到客户池</button>
+          </footer>
+        </section>
+      </dialog>
     </main>
     <script src="/static/role_navigation.js?v=role-access-20260713"></script>
-    <script src="/static/customer_pool.js?v=funnel-filter-20260714"></script>
+    <script src="/static/app_shared.js?v=shared-safety-20260715"></script>
+    <script src="/static/customer_pool.js?v=customer-import-20260715"></script>
   </body>
 </html>
