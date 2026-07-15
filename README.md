@@ -32,7 +32,8 @@
 9. 打开跟进日历：`http://127.0.0.1:8000/followup-calendar`
 10. 从客户池或今日回访提示板进入独立跟进页，也可以直接访问：`http://127.0.0.1:8000/followup-workbench`
 11. 打开知识库维护页：`http://127.0.0.1:8000/knowledge-admin`
-12. 从结构化 Markdown 导入知识库种子数据：`.\.venv\Scripts\python.exe -m app.scripts.seed_knowledge_data`
+12. 打开员工账号管理页：`http://127.0.0.1:8000/user-admin`
+13. 从结构化 Markdown 导入知识库种子数据：`.\.venv\Scripts\python.exe -m app.scripts.seed_knowledge_data`
 
 ## 演示账号
 - 手机号：`13800000000`
@@ -68,7 +69,7 @@
 .\run_tests.cmd
 ```
 
-测试使用独立内存数据库，不会修改 `local.db`。当前覆盖主管任务反馈、管理权限、能力问题信号、知识采纳率、价值标签、人工停用、历史数据保留和页面资源契约。
+测试使用独立内存数据库，不会修改 `local.db`。当前 13 项测试覆盖主管任务反馈、管理权限、员工账号生命周期、能力问题信号、飞书通知、知识采纳率、价值标签、人工停用、历史数据保留和页面资源契约。
 
 ## 多设备同步
 项目已初始化 Git，建议创建 GitHub 或 Gitee 私有仓库作为远程仓库。

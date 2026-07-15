@@ -60,6 +60,10 @@ def create_application() -> FastAPI:
     def notification_center_page() -> FileResponse:
         return FileResponse(WEB_DIR / "notification_center.html")
 
+    @app.get("/user-admin", include_in_schema=False)
+    def user_admin_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "user_admin.html")
+
     return app
 
 

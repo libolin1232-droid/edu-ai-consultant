@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>员工账号管理</title>
+    <link rel="stylesheet" href="/static/dashboard.css?v=user-admin-20260715" />
+    <link rel="stylesheet" href="/static/user_admin.css?v=user-admin-20260715" />
+  </head>
+  <body>
+    <main class="user-admin-page access-checking">
+      <header class="page-header">
+        <div><p class="eyebrow">Team Access</p><h1>员工账号管理</h1></div>
+        <nav class="top-actions" aria-label="账号管理导航">
+          <a href="/manager-dashboard">主管看板</a>
+          <a href="/notification-center">飞书通知</a>
+          <button id="refreshBtn" type="button">刷新</button>
+        </nav>
+      </header>
+
+      <section id="accessDenied" class="access-denied hidden">
+        <h2>当前账号没有管理权限</h2>
+        <a href="/demo">返回工作台</a>
+      </section>
+
+      <div id="adminContent">
+        <section class="summary-grid" aria-label="员工账号概览">
+          <article><span>员工账号</span><strong id="totalMetric">0</strong></article>
+          <article><span>在职启用</span><strong id="activeMetric">0</strong></article>
+          <article><span>真实飞书绑定</span><strong id="boundMetric">0</strong></article>
+          <article><span>待绑定</span><strong id="unboundMetric">0</strong></article>
+        </section>
+
+        <section class="account-toolbar">
+          <div class="filters">
+            <label>搜索<input id="searchInput" type="search" placeholder="姓名或手机号" /></label>
+            <label>角色<select id="roleFilter"><option value="">全部角色</option><option value="consultant">咨询师</option><option value="consultant_manager">主管</option><option value="principal">校长</option><option value="admin">管理员</option></select></label>
+            <label>状态<select id="statusFilter"><option value="">全部状态</option><option value="active">启用</option><option value="inactive">停用</option></select></label>
+            <label>飞书<select id="bindingFilter"><option value="">全部绑定</option><option value="real">真实绑定</option><option value="missing">待绑定</option><option value="demo">演示绑定</option></select></label>
+          </div>
+          <button id="createBtn" class="primary" type="button">新增员工</button>
+        </section>
+
+        <p id="statusMessage" class="status-message" role="status"></p>
+
+        <section class="table-section">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>员工</th><th>角色</th><th>账号状态</th><th>飞书绑定</th><th>更新时间</th><th class="action-column">操作</th></tr></thead>
+              <tbody id="userTableBody"><tr><td colspan="6" class="empty-state">正在读取员工账号…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <dialog id="userDialog">
+      <form id="userForm" method="dialog">
+        <header><div><p class="eyebrow">Employee Account</p><h2 id="userDialogTitle">新增员工</h2></div><button class="icon-close" type="button" data-close-user aria-label="关闭">×</button></header>
+        <input id="editingUserId" type="hidden" />
+        <div class="form-grid">
+          <label>姓名<input id="userName" required maxlength="50" /></label>
+          <label>登录手机号<input id="userMobile" required minlength="6" maxlength="30" /></label>
+          <label>角色<select id="userRole" required></select></label>
+          <label id="statusField" class="hidden">账号状态<select id="userStatus"><option value="active">启用</option><option value="inactive">停用</option></select></label>
+          <label>邮箱（选填）<input id="userEmail" type="email" maxlength="100" /></label>
+          <label>飞书 open_id（选填）<input id="userOpenId" maxlength="100" placeholder="ou_..." /></label>
+          <label>飞书 union_id（选填）<input id="userUnionId" maxlength="100" placeholder="on_..." /></label>
+          <label id="passwordField">初始密码<input id="userPassword" type="password" minlength="8" maxlength="72" autocomplete="new-password" /></label>
+        </div>
+        <label id="showPasswordField" class="check-row"><input id="showPassword" type="checkbox" />显示密码</label>
+        <p id="formError" class="form-error" role="alert"></p>
+        <footer><button type="button" data-close-user>取消</button><button id="saveUserBtn" class="primary" type="submit">创建账号</button></footer>
+      </form>
+    </dialog>
+
+    <dialog id="passwordDialog">
+      <form id="passwordForm" method="dialog">
+        <header><div><p class="eyebrow">Password Reset</p><h2>重置登录密码</h2></div><button class="icon-close" type="button" data-close-password aria-label="关闭">×</button></header>
+        <p id="passwordUserLabel" class="dialog-context"></p>
+        <label>新密码<input id="newPassword" type="password" required minlength="8" maxlength="72" autocomplete="new-password" /></label>
+        <label class="check-row"><input id="showNewPassword" type="checkbox" />显示密码</label>
+        <p id="passwordError" class="form-error" role="alert"></p>
+        <footer><button type="button" data-close-password>取消</button><button id="resetPasswordBtn" class="primary" type="submit">确认重置</button></footer>
+      </form>
+    </dialog>
+
+    <script src="/static/user_admin.js?v=user-admin-20260715"></script>
+  </body>
+</html>
