@@ -1078,3 +1078,26 @@
 - `GET /api/v1/knowledge/import/batches`
 - `POST /api/v1/knowledge/import/batches/{batch_id}/revert`
 - 整批撤回会把本批条目标记为 `archived` 并停止推荐，不删除历史复制、采纳和客户结果数据。
+
+## 2026-07-15 系统状态、错误与操作审计接口
+
+以下接口只允许管理员访问，主管、校长和咨询师均返回 403。接口不会返回环境变量原文、密码、Token 或飞书密钥。
+
+### 查询系统状态
+
+- `GET /api/v1/system/status`
+- 检查数据库连接、登录密钥、调试模式、数据库类型、飞书通知和 AI 模型配置。
+- 返回 `ok`、`warning` 或 `error` 及可执行的中文说明。
+- 当 `APP_ENV=production` 时，默认/过短密钥、调试模式、SQLite 或已开启但不完整的外部配置会阻止服务启动。
+
+### 查询关键操作记录
+
+- `GET /api/v1/system/audit-logs?limit=100&action=...&entity_type=...`
+- 返回操作类型、业务对象、操作账号、摘要、必要状态变化和时间。
+- 当前覆盖员工账号变更、知识审核/发布/批次撤回和客户结果登记。
+
+### 查询未处理错误
+
+- `GET /api/v1/system/errors?limit=100`
+- 返回错误编号、请求编号、请求方法、接口路径、账号、错误类型和安全提示。
+- 所有 HTTP 响应均增加 `X-Request-ID`；未处理异常返回 500、`error_id` 和安全提示，不返回异常原文。

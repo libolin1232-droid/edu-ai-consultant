@@ -497,6 +497,47 @@ MVP 建议至少包含以下 8 张核心表：
 - 真实发送前按 `dedupe_key` 查询已发送记录，避免同一业务提醒重复推送。
 - 演示 `open_id`、未绑定账号和开放平台错误都必须保留可检查原因。
 
+### 4.11 `operation_audit_logs` 关键操作审计表
+
+用途：记录会影响账号、知识发布状态和客户最终结果的关键操作，便于管理员追溯。
+
+当前字段：
+
+- `audit_id` UUID PK
+- `action` VARCHAR NOT NULL INDEX
+- `entity_type` VARCHAR NOT NULL INDEX
+- `entity_id` VARCHAR NULL INDEX
+- `actor_id` UUID NULL FK -> users.user_id
+- `summary` VARCHAR NOT NULL
+- `details` JSON NOT NULL
+- `created_at` TIMESTAMP NOT NULL INDEX
+
+关键说明：
+
+- 当前记录账号创建/修改/停用/密码重置/飞书绑定、知识审核/发布/批次撤回和客户结果登记。
+- `details` 只保存变更字段、状态和数量等必要摘要，不保存密码、Token、飞书密钥或上传文件内容。
+
+### 4.12 `system_error_logs` 系统错误记录表
+
+用途：为未处理异常生成可查询错误编号，将用户反馈与具体请求对应起来。
+
+当前字段：
+
+- `error_id` UUID PK
+- `request_id` VARCHAR NOT NULL INDEX
+- `method` VARCHAR NOT NULL
+- `path` VARCHAR NOT NULL
+- `status_code` INTEGER NOT NULL
+- `actor_id` UUID NULL FK -> users.user_id
+- `error_type` VARCHAR NOT NULL
+- `safe_message` VARCHAR NOT NULL
+- `created_at` TIMESTAMP NOT NULL INDEX
+
+关键说明：
+
+- 用户页面只接收安全提示和 `error_id`，不返回异常原文。
+- 表中不保存请求体、密码、Token、密钥或原始堆栈。
+
 ## 5. 表关系说明
 
 ### 5.1 一对多关系
@@ -506,6 +547,7 @@ MVP 建议至少包含以下 8 张核心表：
 - 一个 `customer_followup` 可以拥有多个 `ai_suggestions`
 - 一个 `knowledge_item` 可以拥有多个 `knowledge_usage_events`
 - 一个 `user` 可以拥有多个 `notification_deliveries`
+- 一个 `user` 可以产生多个 `operation_audit_logs` 和 `system_error_logs`
 
 ### 5.2 多对多关系
 - 一个 `customer_followup` 可以关联多个 `subject_knowledge_assets`
@@ -537,7 +579,7 @@ MVP 建议至少包含以下 8 张核心表：
 - `schools` 学校字典表
 - `campuses` 校区表
 - `prompt_versions` 提示词版本表
-- `audit_logs` 全量审计日志表
+- 非关键读取行为的全量访问日志
 
 ## 8. 推荐开发顺序
 

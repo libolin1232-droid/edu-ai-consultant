@@ -8,6 +8,7 @@ from app.models.knowledge import KnowledgeImportBatch, KnowledgeItem
 from app.models.knowledge_usage import KnowledgeUsageEvent
 from app.models.manual_task import ManualTask
 from app.models.notification import NotificationDelivery
+from app.models.system import OperationAuditLog, SystemErrorLog
 from app.models.task_resolution import CustomerTaskResolution
 from app.models.user import User
 
@@ -24,6 +25,8 @@ __all__ = [
     "KnowledgeUsageEvent",
     "ManualTask",
     "NotificationDelivery",
+    "OperationAuditLog",
+    "SystemErrorLog",
     "CustomerTaskResolution",
     "User",
 ]

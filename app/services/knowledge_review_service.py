@@ -10,6 +10,7 @@ from app.models.knowledge import (
     KnowledgeItem,
     KnowledgeReviewStatus,
 )
+from app.services.system_service import add_audit_log
 
 
 REVIEWABLE_STATUSES = {
@@ -86,6 +87,15 @@ def review_item(
     item.reviewed_at = datetime.now(timezone.utc)
     item.is_active = False
     db.add(item)
+    add_audit_log(
+        db,
+        action="knowledge.review",
+        entity_type="knowledge_item",
+        entity_id=item.knowledge_id,
+        actor_id=reviewed_by,
+        summary="审核知识条目",
+        details={"decision": decision, "target_status": target.value},
+    )
     db.commit()
     db.refresh(item)
     return item
@@ -144,6 +154,19 @@ def publish_items(
     db.flush()
     for affected_batch_id in affected_batches:
         _refresh_batch_status(db, affected_batch_id, published_by)
+    add_audit_log(
+        db,
+        action="knowledge.publish",
+        entity_type="knowledge_batch" if batch_id else "knowledge_item_set",
+        entity_id=batch_id,
+        actor_id=published_by,
+        summary="发布审核通过的知识",
+        details={
+            "published_count": published,
+            "skipped_count": len(items) - published,
+            "selected_count": len(knowledge_ids),
+        },
+    )
     db.commit()
     return {"published": published, "skipped": len(items) - published}
 
@@ -175,5 +198,14 @@ def revert_import_batch(db: Session, batch: KnowledgeImportBatch, reverted_by: U
     batch.reverted_by = reverted_by
     batch.reverted_at = datetime.now(timezone.utc)
     db.add(batch)
+    add_audit_log(
+        db,
+        action="knowledge.revert_batch",
+        entity_type="knowledge_batch",
+        entity_id=batch.batch_id,
+        actor_id=reverted_by,
+        summary="撤回知识导入批次",
+        details={"archived_count": len(items)},
+    )
     db.commit()
     return {"batch_id": batch.batch_id, "archived": len(items), "status": batch.status}

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
 from app.models.customer import Customer, CustomerStage, CustomerStageLog
 from app.schemas.conversion import CustomerConversionOutcomeUpsert
+from app.services.system_service import add_audit_log
 
 
 STATUS_TO_STAGE = {
@@ -57,6 +58,15 @@ def upsert_conversion_outcome(
 
     db.add(customer)
     db.add(outcome)
+    add_audit_log(
+        db,
+        action="customer.save_outcome",
+        entity_type="customer",
+        entity_id=customer.customer_id,
+        actor_id=recorded_by,
+        summary="登记或修改客户结果",
+        details={"outcome_status": payload.status.value, "customer_stage": target_stage.value},
+    )
     db.commit()
     db.refresh(outcome)
     return outcome

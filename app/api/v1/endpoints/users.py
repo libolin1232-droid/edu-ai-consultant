@@ -15,6 +15,7 @@ from app.schemas.user import (
     UserListItem,
     UserUpdate,
 )
+from app.services.system_service import add_audit_log
 
 router = APIRouter()
 
@@ -101,6 +102,16 @@ def create_user(
         feishu_union_id=payload.feishu_union_id,
     )
     db.add(user)
+    db.flush()
+    add_audit_log(
+        db,
+        action="user.create",
+        entity_type="user",
+        entity_id=user.user_id,
+        actor_id=current_user.user_id,
+        summary="创建员工账号",
+        details={"role": user.role.value, "status": user.status.value},
+    )
     db.commit()
     db.refresh(user)
     return UserListItem.model_validate(user)
@@ -117,6 +128,8 @@ def update_user(
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
     _require_manage_user(current_user, user)
+    previous_role = user.role
+    previous_status = user.status
     values = payload.model_dump(exclude_unset=True)
     if current_user.user_id == user.user_id:
         if values.get("role") and values["role"] != user.role:
@@ -141,6 +154,22 @@ def update_user(
     for field, value in values.items():
         setattr(user, field, value)
     db.add(user)
+    db.flush()
+    add_audit_log(
+        db,
+        action="user.update",
+        entity_type="user",
+        entity_id=user.user_id,
+        actor_id=current_user.user_id,
+        summary="修改员工账号",
+        details={
+            "changed_fields": sorted(values),
+            "role_before": previous_role.value,
+            "role_after": user.role.value,
+            "status_before": previous_status.value,
+            "status_after": user.status.value,
+        },
+    )
     db.commit()
     db.refresh(user)
     return UserListItem.model_validate(user)
@@ -159,6 +188,14 @@ def reset_user_password(
     _require_manage_user(current_user, user)
     user.password_hash = hash_password(payload.new_password)
     db.add(user)
+    add_audit_log(
+        db,
+        action="user.reset_password",
+        entity_type="user",
+        entity_id=user.user_id,
+        actor_id=current_user.user_id,
+        summary="重置员工密码",
+    )
     db.commit()
     db.refresh(user)
     return UserListItem.model_validate(user)
@@ -184,6 +221,18 @@ def update_feishu_binding(
     user.feishu_open_id = payload.feishu_open_id
     user.feishu_union_id = payload.feishu_union_id
     db.add(user)
+    add_audit_log(
+        db,
+        action="user.update_feishu_binding",
+        entity_type="user",
+        entity_id=user.user_id,
+        actor_id=current_user.user_id,
+        summary="修改员工飞书绑定",
+        details={
+            "open_id_bound": bool(payload.feishu_open_id),
+            "union_id_bound": bool(payload.feishu_union_id),
+        },
+    )
     db.commit()
     db.refresh(user)
     return UserListItem.model_validate(user)

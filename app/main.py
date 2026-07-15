@@ -6,17 +6,21 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.router import api_router
 from app.core.config import settings
+from app.core.request_context import install_request_context_middleware
+from app.services.system_service import validate_runtime_config
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
 
 
 def create_application() -> FastAPI:
+    validate_runtime_config(settings)
     app = FastAPI(
         title=settings.app_name,
         debug=settings.app_debug,
         version="0.1.0",
     )
+    install_request_context_middleware(app)
     app.include_router(api_router, prefix=settings.api_v1_prefix)
     app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")
 

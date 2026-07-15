@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     followups,
     knowledge,
     notifications,
+    system,
     tasks,
     users,
 )
@@ -24,3 +25,4 @@ api_router.include_router(knowledge.router, prefix="/knowledge", tags=["knowledg
 api_router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboard"])
 api_router.include_router(tasks.router, prefix="/tasks", tags=["tasks"])
 api_router.include_router(notifications.router, prefix="/notifications", tags=["notifications"])
+api_router.include_router(system.router, prefix="/system", tags=["system"])
