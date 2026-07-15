@@ -7,6 +7,7 @@ import json
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -26,6 +27,7 @@ from app.models.customer_import import (
     CustomerImportBatchStatus,
     CustomerImportRecord,
     CustomerImportRecordStatus,
+    CustomerImportedFollowup,
 )
 from app.models.followup import CustomerFollowup
 from app.models.knowledge_usage import KnowledgeUsageEvent
@@ -37,6 +39,7 @@ MAX_IMPORT_BYTES = 5 * 1024 * 1024
 MAX_IMPORT_ROWS = 2000
 MAX_PREVIEW_ITEMS = 300
 PREVIEW_TOKEN_TTL_SECONDS = 30 * 60
+DEFAULT_HISTORY_START_YEAR = 2025
 SUPPORTED_SUFFIXES = {".csv", ".xlsx"}
 
 IMPORT_FIELDS = {
@@ -373,6 +376,11 @@ def classify_customer_rows(
             for customer in existing_matches
         )
         if exact_existing:
+            existing_customer = next(
+                customer
+                for customer in existing_matches
+                if _normalize_header(customer.student_name or customer.parent_name) == name
+            )
             classified.append(
                 {
                     "row_number": row_number,
@@ -380,6 +388,7 @@ def classify_customer_rows(
                     "reason": "同一负责人客户池中已有相同联系电话和学生/家长",
                     "warnings": warnings,
                     "data": data,
+                    "existing_customer_id": existing_customer.customer_id,
                 }
             )
             continue
@@ -421,7 +430,96 @@ def _preview_item(item: dict[str, Any]) -> dict[str, Any]:
         "intent_subject": data.get("intent_subject"),
         "current_school": data.get("current_school"),
         "lead_source": lead_source.value if isinstance(lead_source, LeadSource) else lead_source,
+        "historical_followup_count": len(item.get("history_entries") or []),
     }
+
+
+HISTORY_HEADER_PATTERN = re.compile(r"^跟进情况\d*$")
+HISTORY_DATE_PATTERN = re.compile(r"(?<!\d)(\d{1,2})\s*(?:[.月/-])\s*(\d{1,2})(?:日)?(?!\d)")
+
+
+def _history_column_indexes(table: ParsedCustomerTable, mapping: dict[str, str]) -> list[int]:
+    start_index = next(
+        (index for index, header in enumerate(table.headers) if HISTORY_HEADER_PATTERN.fullmatch(header.strip())),
+        None,
+    )
+    if start_index is None:
+        return []
+    return [index for index in range(start_index, len(table.headers)) if table.headers[index] not in mapping]
+
+
+def _extract_history_entries(
+    table: ParsedCustomerTable,
+    mapping: dict[str, str],
+    start_year: int,
+) -> dict[int, list[dict[str, Any]]]:
+    column_indexes = _history_column_indexes(table, mapping)
+    result: dict[int, list[dict[str, Any]]] = {}
+    for row_number, row in table.rows:
+        current_year = start_year
+        previous_month: int | None = None
+        entries: list[dict[str, Any]] = []
+        for column_index in column_indexes:
+            content = _clean_cell(row.get(table.headers[column_index]))
+            if not content:
+                continue
+            matches = list(HISTORY_DATE_PATTERN.finditer(content))
+            occurred_at = None
+            date_accuracy = "unknown"
+            if matches:
+                month, day = (int(value) for value in matches[-1].groups())
+                if previous_month is not None and previous_month >= 10 and month <= 3:
+                    current_year += 1
+                try:
+                    occurred_at = datetime(current_year, month, day, 12, 0)
+                    date_accuracy = "inferred_day"
+                    previous_month = month
+                except ValueError:
+                    occurred_at = None
+            entries.append(
+                {
+                    "source_row": row_number,
+                    "source_column": column_index + 1,
+                    "sequence": len(entries) + 1,
+                    "occurred_at": occurred_at,
+                    "date_accuracy": date_accuracy,
+                    "content": content,
+                }
+            )
+        result[row_number] = entries
+    return result
+
+
+def _attach_history_entries(
+    db: Session,
+    classified: list[dict[str, Any]],
+    table: ParsedCustomerTable,
+    mapping: dict[str, str],
+    import_history: bool,
+    history_start_year: int,
+) -> None:
+    by_row = _extract_history_entries(table, mapping, history_start_year) if import_history else {}
+    for item in classified:
+        can_receive_history = item["status"] == "create" or bool(item.get("existing_customer_id"))
+        entries = by_row.get(item["row_number"], []) if can_receive_history else []
+        existing_customer_id = item.get("existing_customer_id")
+        if existing_customer_id and entries:
+            existing = db.scalars(
+                select(CustomerImportedFollowup).where(
+                    CustomerImportedFollowup.customer_id == existing_customer_id
+                )
+            ).all()
+            existing_keys = {
+                (history.content.strip(), history.occurred_at.date() if history.occurred_at else None)
+                for history in existing
+            }
+            entries = [
+                entry
+                for entry in entries
+                if (entry["content"].strip(), entry["occurred_at"].date() if entry["occurred_at"] else None)
+                not in existing_keys
+            ]
+        item["history_entries"] = entries
 
 
 def build_customer_import_report(
@@ -430,12 +528,15 @@ def build_customer_import_report(
     classified: list[dict[str, Any]],
 ) -> dict[str, Any]:
     items = [_preview_item(item) for item in classified[:MAX_PREVIEW_ITEMS]]
+    history_entries = [entry for item in classified for entry in item.get("history_entries") or []]
     return {
         "total": len(classified),
         "create_count": sum(item["status"] == "create" for item in classified),
         "skip_count": sum(item["status"] == "skip" for item in classified),
         "invalid_count": sum(item["status"] == "invalid" for item in classified),
         "warning_count": sum(bool(item["warnings"]) for item in classified),
+        "historical_followup_count": len(history_entries),
+        "undated_historical_followup_count": sum(entry["occurred_at"] is None for entry in history_entries),
         "displayed_count": len(items),
         "headers": table.headers,
         "detected_mapping": mapping,
@@ -449,11 +550,19 @@ def _mapping_digest(mapping: dict[str, str]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _create_preview_token(content: bytes, owner_id: UUID, mapping: dict[str, str]) -> str:
+def _create_preview_token(
+    content: bytes,
+    owner_id: UUID,
+    mapping: dict[str, str],
+    import_history: bool,
+    history_start_year: int,
+) -> str:
     payload = {
         "file_digest": hashlib.sha256(content).hexdigest(),
         "owner_id": str(owner_id),
         "mapping_digest": _mapping_digest(mapping),
+        "import_history": import_history,
+        "history_start_year": history_start_year,
         "expires_at": int(time.time()) + PREVIEW_TOKEN_TTL_SECONDS,
     }
     encoded = base64.urlsafe_b64encode(
@@ -468,6 +577,8 @@ def _verify_preview_token(
     content: bytes,
     owner_id: UUID,
     mapping: dict[str, str],
+    import_history: bool,
+    history_start_year: int,
 ) -> None:
     try:
         encoded, supplied_signature = preview_token.split(".", 1)
@@ -488,6 +599,8 @@ def _verify_preview_token(
         raise ValueError("负责咨询师已变化，请重新预览。")
     if payload.get("mapping_digest") != _mapping_digest(mapping):
         raise ValueError("字段对应已变化，请重新预览。")
+    if payload.get("import_history") is not import_history or payload.get("history_start_year") != history_start_year:
+        raise ValueError("历史跟进导入设置已变化，请重新预览。")
 
 
 def preview_customer_import(
@@ -496,13 +609,16 @@ def preview_customer_import(
     content: bytes,
     owner_id: UUID,
     mapping_override: dict[str, str] | None = None,
+    import_history: bool = False,
+    history_start_year: int = DEFAULT_HISTORY_START_YEAR,
 ) -> dict[str, Any]:
     table = parse_customer_import_file(file_name, content)
     mapping = detect_column_mapping(table.headers, mapping_override)
     classified = classify_customer_rows(db, table, mapping, owner_id)
+    _attach_history_entries(db, classified, table, mapping, import_history, history_start_year)
     return {
         **build_customer_import_report(table, mapping, classified),
-        "preview_token": _create_preview_token(content, owner_id, mapping),
+        "preview_token": _create_preview_token(content, owner_id, mapping, import_history, history_start_year),
     }
 
 
@@ -514,11 +630,14 @@ def apply_customer_import(
     imported_by: UUID,
     preview_token: str,
     mapping_override: dict[str, str] | None = None,
+    import_history: bool = False,
+    history_start_year: int = DEFAULT_HISTORY_START_YEAR,
 ) -> dict[str, Any]:
     table = parse_customer_import_file(file_name, content)
     mapping = detect_column_mapping(table.headers, mapping_override)
-    _verify_preview_token(preview_token, content, owner_id, mapping)
+    _verify_preview_token(preview_token, content, owner_id, mapping, import_history, history_start_year)
     classified = classify_customer_rows(db, table, mapping, owner_id)
+    _attach_history_entries(db, classified, table, mapping, import_history, history_start_year)
     report = {
         **build_customer_import_report(table, mapping, classified),
         "preview_token": preview_token,
@@ -553,8 +672,28 @@ def apply_customer_import(
                 db.flush()
                 customer_id = customer.customer_id
                 record_status = CustomerImportRecordStatus.CREATED
+                for history_entry in item.get("history_entries") or []:
+                    db.add(
+                        CustomerImportedFollowup(
+                            batch_id=batch.batch_id,
+                            customer_id=customer_id,
+                            consultant_id=owner_id,
+                            **history_entry,
+                        )
+                    )
             elif item["status"] == "skip":
                 record_status = CustomerImportRecordStatus.SKIPPED
+                customer_id = item.get("existing_customer_id")
+                if customer_id:
+                    for history_entry in item.get("history_entries") or []:
+                        db.add(
+                            CustomerImportedFollowup(
+                                batch_id=batch.batch_id,
+                                customer_id=customer_id,
+                                consultant_id=owner_id,
+                                **history_entry,
+                            )
+                        )
             else:
                 record_status = CustomerImportRecordStatus.INVALID
             db.add(
@@ -580,6 +719,7 @@ def apply_customer_import(
                 "skipped_count": batch.skipped_count,
                 "invalid_count": batch.invalid_count,
                 "owner_id": str(owner_id),
+                "historical_followup_count": report["historical_followup_count"],
             },
         )
         db.commit()

@@ -1,7 +1,9 @@
 from enum import Enum
 from uuid import UUID, uuid4
 
-from sqlalchemy import Enum as SAEnum, ForeignKey, Integer, JSON, String
+from datetime import datetime
+
+from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -68,3 +70,24 @@ class CustomerImportRecord(Base, TimestampMixin):
     )
     reason: Mapped[str] = mapped_column(String(300), nullable=False)
     warnings: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+
+
+class CustomerImportedFollowup(Base, TimestampMixin):
+    __tablename__ = "customer_imported_followups"
+
+    imported_followup_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    batch_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("customer_import_batches.batch_id"), nullable=False, index=True
+    )
+    customer_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("customers.customer_id"), nullable=False, index=True
+    )
+    consultant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.user_id"), nullable=False, index=True
+    )
+    source_row: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_column: Mapped[int] = mapped_column(Integer, nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    date_accuracy: Mapped[str] = mapped_column(String(20), nullable=False, default="unknown")
+    content: Mapped[str] = mapped_column(Text, nullable=False)

@@ -443,6 +443,8 @@ function importForm(includeMapping = false) {
   const form = new FormData();
   form.append("file", file);
   if (ownerId) form.append("owner_id", ownerId);
+  form.append("import_history", $("importHistoryEnabled").checked ? "true" : "false");
+  form.append("history_start_year", $("historyStartYear").value || "2025");
   if (includeMapping) form.append("column_mapping", JSON.stringify(mappingPayload()));
   if (includeMapping && state.importPreviewToken) form.append("preview_token", state.importPreviewToken);
   return form;
@@ -457,7 +459,7 @@ function renderImportMapping(report) {
     ? `${report.unmapped_headers.length} 列未使用，请核对后重新预览。`
     : "已识别全部列，请核对字段对应。";
   $("mappingSummary").textContent = hasFollowupHistory
-    ? `${mappingMessage} 检测到横向跟进记录，本次只导入客户资料，不会写入跟进历史。`
+    ? `${mappingMessage} 检测到横向跟进记录；是否迁移由上方“同时导入横向跟进历史”控制。`
     : mappingMessage;
   const options = [
     `<option value="">不导入此列</option>`,
@@ -495,6 +497,9 @@ function renderImportPreview(report) {
   const hiddenCount = report.total - report.displayed_count;
   $("importPreviewSummary").textContent =
     `共 ${report.total} 行，可导入 ${report.create_count}，跳过 ${report.skip_count}，错误 ${report.invalid_count}，需核对 ${report.warning_count}` +
+    (report.historical_followup_count
+      ? `；将迁移 ${report.historical_followup_count} 条历史，其中 ${report.undated_historical_followup_count} 条日期未标记`
+      : "") +
     (hiddenCount > 0 ? `；当前展示前 ${report.displayed_count} 行` : "");
   $("importPreviewRows").innerHTML = report.items
     .map(
@@ -525,14 +530,14 @@ async function previewCustomerImport(useCurrentMapping = false) {
     });
     renderImportMapping(report);
     renderImportPreview(report);
-    state.importPreviewValid = report.create_count > 0;
+    state.importPreviewValid = report.create_count > 0 || report.historical_followup_count > 0;
     state.importPreviewToken = report.preview_token;
     $("applyCustomerImportBtn").disabled = !state.importPreviewValid;
     setImportStatus(
-      report.create_count
-        ? `预览完成：确认后将新增 ${report.create_count} 位客户。`
+      state.importPreviewValid
+        ? `预览完成：确认后将新增 ${report.create_count} 位客户${report.historical_followup_count ? `，迁移或补录 ${report.historical_followup_count} 条历史` : ""}。`
         : "没有可导入客户，请修正字段对应或文件内容。",
-      report.create_count ? "success" : "error",
+      state.importPreviewValid ? "success" : "error",
     );
   } catch (error) {
     state.importPreviewValid = false;
@@ -558,7 +563,7 @@ async function applyCustomerImport() {
     state.importPreviewToken = "";
     renderImportPreview(result);
     setImportStatus(
-      `导入完成：新增 ${result.create_count} 位，跳过 ${result.skip_count} 位，错误 ${result.invalid_count} 位。客户池已刷新。`,
+      `导入完成：新增 ${result.create_count} 位，迁移 ${result.historical_followup_count} 条历史，跳过 ${result.skip_count} 位，错误 ${result.invalid_count} 位。客户池已刷新。`,
       "success",
     );
     await Promise.all([loadData(), loadImportBatches()]);
@@ -713,6 +718,19 @@ $("importOwnerSelect").addEventListener("change", () => {
   $("applyCustomerImportBtn").disabled = true;
   setImportStatus("负责咨询师已修改，请重新预览后再确认导入。");
 });
+function invalidateImportPreview(message) {
+  state.importPreviewValid = false;
+  state.importPreviewToken = "";
+  $("applyCustomerImportBtn").disabled = true;
+  setImportStatus(message);
+}
+$("importHistoryEnabled").addEventListener("change", () => {
+  $("historyStartYearField").classList.toggle("hidden", !$("importHistoryEnabled").checked);
+  invalidateImportPreview("历史跟进导入设置已修改，请重新预览后再确认导入。");
+});
+$("historyStartYear").addEventListener("change", () =>
+  invalidateImportPreview("历史记录起始年份已修改，请重新预览后再确认导入。"),
+);
 $("customerImportDialog").addEventListener("cancel", (event) => {
   if (state.importSubmitting) event.preventDefault();
 });

@@ -152,6 +152,13 @@
             <label id="importOwnerField" class="hidden">负责咨询师
               <select id="importOwnerSelect"></select>
             </label>
+            <label class="import-history-option">
+              <span><input id="importHistoryEnabled" type="checkbox" /> 同时导入横向跟进历史</span>
+              <small>历史只作时间线参考，不会自动改变客户阶段、任务或 AI 判断。</small>
+            </label>
+            <label id="historyStartYearField" class="hidden">无年份记录起始年份
+              <input id="historyStartYear" type="number" min="2000" max="2100" value="2025" />
+            </label>
             <div class="template-actions">
               <span>标准模板</span>
               <button type="button" class="ghost customer-template-btn" data-format="xlsx">Excel</button>
@@ -222,6 +229,6 @@
     </main>
     <script src="/static/role_navigation.js?v=role-access-20260713"></script>
     <script src="/static/app_shared.js?v=shared-safety-20260715"></script>
-    <script src="/static/customer_pool.js?v=customer-privacy-20260715"></script>
+    <script src="/static/customer_pool.js?v=customer-history-20260715"></script>
   </body>
 </html>

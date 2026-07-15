@@ -720,7 +720,7 @@ function renderCustomerProfile(customer) {
     <div class="strategy-box">
       <span>当前 AI 攻单建议</span>
       <strong>${suggestion?.strategy_direction || "先补充有效跟进，再生成攻单建议"}</strong>
-      <p>${suggestion?.recommended_script || "建议先围绕家长最关心的学习阶段变化、机构专业度和到访测评价值展开。"}</p>
+      <p>${suggestion?.recommended_script || "保存一次有效沟通和家长真实反馈后，这里才会显示针对该客户的建议。"}</p>
     </div>
     <a class="workbench-link" href="/followup-workbench?customerId=${customer.customer_id}" target="_blank">打开独立跟进页</a>
   `;

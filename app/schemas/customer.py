@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.customer import CustomerStage, LeadSource
 
@@ -99,3 +99,18 @@ class CustomerProfileCompletenessResponse(BaseModel):
     completion_rate: float
     profile_status: str
     missing_fields: list[CustomerProfileMissingField]
+
+
+class CustomerFeatureReadinessMissingField(BaseModel):
+    field: str
+    label: str
+
+
+class CustomerFeatureReadinessResponse(BaseModel):
+    customer_id: UUID
+    knowledge_ready: bool
+    personalized_advice_ready: bool
+    has_valid_followup: bool
+    missing_profile_fields: list[CustomerFeatureReadinessMissingField] = Field(default_factory=list)
+    message: str
+    next_action: str

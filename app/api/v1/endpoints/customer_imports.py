@@ -7,11 +7,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
 from app.api.deps import get_current_user, get_db
-from app.models.customer_import import CustomerImportBatch, CustomerImportRecord
+from app.models.customer import Customer
+from app.models.customer_import import CustomerImportBatch, CustomerImportRecord, CustomerImportedFollowup
 from app.models.user import User, UserRole, UserStatus
 from app.schemas.customer_import import (
     CustomerImportApplyResponse,
     CustomerImportBatchResponse,
+    CustomerImportedFollowupResponse,
     CustomerImportPrivacyPreviewResponse,
     CustomerImportPreviewResponse,
     CustomerImportRecordResponse,
@@ -87,6 +89,8 @@ async def preview_customer_file(
     file: UploadFile = File(...),
     owner_id: UUID | None = Form(default=None),
     column_mapping: str | None = Form(default=None),
+    import_history: bool = Form(default=False),
+    history_start_year: int = Form(default=2025, ge=2000, le=2100),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> CustomerImportPreviewResponse:
@@ -98,6 +102,8 @@ async def preview_customer_file(
             content=await file.read(),
             owner_id=owner.user_id,
             mapping_override=parse_column_mapping(column_mapping),
+            import_history=import_history,
+            history_start_year=history_start_year,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
@@ -110,6 +116,8 @@ async def apply_customer_file(
     owner_id: UUID | None = Form(default=None),
     column_mapping: str | None = Form(default=None),
     preview_token: str = Form(...),
+    import_history: bool = Form(default=False),
+    history_start_year: int = Form(default=2025, ge=2000, le=2100),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> CustomerImportApplyResponse:
@@ -123,10 +131,45 @@ async def apply_customer_file(
             imported_by=current_user.user_id,
             preview_token=preview_token,
             mapping_override=parse_column_mapping(column_mapping),
+            import_history=import_history,
+            history_start_year=history_start_year,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     return CustomerImportApplyResponse(**report)
+
+
+@router.get("/{customer_id}/imported-followups", response_model=list[CustomerImportedFollowupResponse])
+def list_customer_imported_followups(
+    customer_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[CustomerImportedFollowupResponse]:
+    customer = db.get(Customer, customer_id)
+    if not customer or customer.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found.")
+    if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Customer access denied.")
+    rows = db.execute(
+        select(CustomerImportedFollowup, User.name)
+        .outerjoin(User, User.user_id == CustomerImportedFollowup.consultant_id)
+        .where(CustomerImportedFollowup.customer_id == customer_id)
+        .order_by(
+            CustomerImportedFollowup.occurred_at.desc(),
+            CustomerImportedFollowup.sequence.desc(),
+        )
+    ).all()
+    return [
+        CustomerImportedFollowupResponse(
+            **{
+                field: getattr(item, field)
+                for field in CustomerImportedFollowupResponse.model_fields
+                if field != "consultant_name"
+            },
+            consultant_name=consultant_name,
+        )
+        for item, consultant_name in rows
+    ]
 
 
 @router.get("/import/batches", response_model=list[CustomerImportBatchResponse])

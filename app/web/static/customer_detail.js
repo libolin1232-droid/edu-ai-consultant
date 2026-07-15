@@ -2,6 +2,7 @@ const state = {
   token: localStorage.getItem("eduAiToken") || "",
   customer: null,
   followups: [],
+  importedFollowups: [],
   appointments: [],
   outcome: null,
   profileCompleteness: null,
@@ -306,20 +307,33 @@ function renderAppointments() {
 
 function renderFollowups() {
   const box = $("followupList");
-  if (!state.followups.length) {
+  if (!state.followups.length && !state.importedFollowups.length) {
     box.innerHTML = `<div class="empty-state">暂未记录跟进。</div>`;
     return;
   }
-  box.innerHTML = state.followups
-    .map(
-      (item) => `
+  const standardItems = state.followups.map((item) => ({
+    sortTime: new Date(item.followup_time).getTime(),
+    html: `
         <article class="timeline-item">
           <span>${formatDateTime(item.followup_time)} · ${objectionLabel(item.primary_objection)}</span>
           <strong>${escapeHtml(item.next_action)}</strong>
           <p>${escapeHtml(item.communication_summary || item.surface_feedback || "暂无摘要")}</p>
         </article>
       `,
-    )
+  }));
+  const importedItems = state.importedFollowups.map((item) => ({
+    sortTime: item.occurred_at ? new Date(item.occurred_at).getTime() : 0,
+    html: `
+      <article class="timeline-item imported-history">
+        <span>${item.occurred_at ? new Date(item.occurred_at).toLocaleDateString("zh-CN") : "日期未标记"} · 导入历史</span>
+        <strong>${escapeHtml(item.consultant_name || "原负责咨询师")}</strong>
+        <p>${escapeHtml(item.content)}</p>
+      </article>
+    `,
+  }));
+  box.innerHTML = [...standardItems, ...importedItems]
+    .sort((left, right) => right.sortTime - left.sortTime)
+    .map((item) => item.html)
     .join("");
 }
 
@@ -335,6 +349,7 @@ async function loadPage() {
   state.customer = await api(`/api/v1/customers/${customerId}`);
   state.profileCompleteness = await api(`/api/v1/customers/${customerId}/profile-completeness`);
   state.followups = await api(`/api/v1/followups?customer_id=${customerId}`);
+  state.importedFollowups = await api(`/api/v1/customers/${customerId}/imported-followups`);
   state.appointments = await api(`/api/v1/appointments?customer_id=${customerId}`);
   state.outcome = await api(`/api/v1/customers/${customerId}/outcome`);
   renderProfile();

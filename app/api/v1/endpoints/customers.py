@@ -10,6 +10,7 @@ from app.models.followup import CustomerFollowup
 from app.models.user import User, UserRole
 from app.schemas.customer import (
     CustomerCreate,
+    CustomerFeatureReadinessResponse,
     CustomerListItem,
     CustomerProfileCompletenessResponse,
     CustomerResponse,
@@ -20,6 +21,7 @@ from app.schemas.conversion import CustomerConversionOutcomeResponse, CustomerCo
 from app.services.conversion_service import get_conversion_outcome, upsert_conversion_outcome
 from app.services.customer_service import create_customer, transition_customer_stage, update_customer
 from app.services.customer_profile_service import analyze_customer_profile
+from app.services.customer_feature_readiness_service import analyze_customer_feature_readiness
 
 router = APIRouter()
 
@@ -95,6 +97,16 @@ def get_customer_profile_completeness(
 ) -> CustomerProfileCompletenessResponse:
     customer = _accessible_customer(customer_id, db, current_user)
     return CustomerProfileCompletenessResponse(**analyze_customer_profile(customer))
+
+
+@router.get("/{customer_id}/feature-readiness", response_model=CustomerFeatureReadinessResponse)
+def get_customer_feature_readiness(
+    customer_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> CustomerFeatureReadinessResponse:
+    customer = _accessible_customer(customer_id, db, current_user)
+    return CustomerFeatureReadinessResponse(**analyze_customer_feature_readiness(db, customer))
 
 
 @router.get("/{customer_id}/outcome", response_model=CustomerConversionOutcomeResponse | None)

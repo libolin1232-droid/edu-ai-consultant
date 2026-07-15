@@ -578,6 +578,15 @@ MVP 建议至少包含以下 8 张核心表：
 关键说明：
 
 - 不重复保存客户姓名、电话或 Excel 原始行，创建成功后只通过 `customer_id` 关联客户。
+
+### 4.15 `customer_imported_followups` 客户导入历史跟进表
+
+用途：保存用户明确勾选迁移的旧 Excel 横向跟进记录，与系统内正式跟进隔离。
+
+- 关联导入批次、客户和所选负责咨询师。
+- 保存源行、源列、原顺序、历史原文和可选发生日期。
+- `inferred_day` 表示根据用户指定起始年份和月日推断；`unknown` 表示原记录未标日期或日期无效。
+- 不参与客户阶段、今日任务、预约日历、超期提醒、数据质量有效跟进和 AI 攻单触发。
 - 撤回采用客户软删除；存在跟进、邀约、任务、知识使用、阶段日志或结果时标记 `retained`。
 
 ## 5. 表关系说明
@@ -592,6 +601,8 @@ MVP 建议至少包含以下 8 张核心表：
 - 一个 `user` 可以产生多个 `operation_audit_logs` 和 `system_error_logs`
 - 一个 `customer_import_batch` 包含多个 `customer_import_records`
 - 一个成功导入的 `customer_import_record` 最多关联一个 `customer`
+- 一个 `customer_import_batch` 可以包含多个 `customer_imported_followups`
+- 一个 `customer` 可以包含多个只读的 `customer_imported_followups`
 
 ### 5.2 多对多关系
 - 一个 `customer_followup` 可以关联多个 `subject_knowledge_assets`

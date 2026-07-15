@@ -59,6 +59,8 @@ from app.services.knowledge_service import (
     analyze_consultant_knowledge_performance,
     update_knowledge_item,
 )
+from app.models.customer import Customer
+from app.services.customer_feature_readiness_service import analyze_customer_feature_readiness
 
 router = APIRouter()
 
@@ -138,6 +140,17 @@ def recommend_knowledge(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> KnowledgeRecommendationResponse:
+    if payload.customer_id:
+        customer = db.get(Customer, payload.customer_id)
+        if customer:
+            readiness = analyze_customer_feature_readiness(db, customer)
+            if not readiness["knowledge_ready"]:
+                return KnowledgeRecommendationResponse(
+                    items=[],
+                    ready=False,
+                    message=str(readiness["message"]),
+                    missing_requirements=[item["label"] for item in readiness["missing_profile_fields"]],
+                )
     items = recommend_for_customer(
         db=db,
         customer_id=payload.customer_id,

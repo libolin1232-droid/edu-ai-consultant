@@ -18,6 +18,7 @@ class CustomerImportPreviewItem(BaseModel):
     intent_subject: str | None = None
     current_school: str | None = None
     lead_source: str | None = None
+    historical_followup_count: int = 0
 
 
 class CustomerImportPreviewResponse(BaseModel):
@@ -26,6 +27,8 @@ class CustomerImportPreviewResponse(BaseModel):
     skip_count: int
     invalid_count: int
     warning_count: int
+    historical_followup_count: int = 0
+    undated_historical_followup_count: int = 0
     displayed_count: int
     headers: list[str]
     detected_mapping: dict[str, str]
@@ -99,3 +102,20 @@ class CustomerImportRevertResponse(BaseModel):
     reverted: int
     retained: int
     retained_customer_ids: list[UUID] = Field(default_factory=list)
+
+
+class CustomerImportedFollowupResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    imported_followup_id: UUID
+    batch_id: UUID
+    customer_id: UUID
+    consultant_id: UUID
+    consultant_name: str | None = None
+    source_row: int
+    source_column: int
+    sequence: int
+    occurred_at: datetime | None
+    date_accuracy: str
+    content: str
+    created_at: datetime

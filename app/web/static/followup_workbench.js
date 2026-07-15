@@ -2,6 +2,8 @@ const state = {
   token: localStorage.getItem("eduAiToken") || "",
   customer: null,
   followups: [],
+  importedFollowups: [],
+  featureReadiness: null,
   allFollowups: [],
   appointments: [],
   knowledgeItems: [],
@@ -244,20 +246,33 @@ function renderProfile() {
 
 function renderHistory() {
   const list = $("historyList");
-  if (!state.followups.length) {
+  if (!state.followups.length && !state.importedFollowups.length) {
     list.innerHTML = `<div class="profile-empty">暂无历史跟进，适合先做首次有效沟通。</div>`;
     return;
   }
-  list.innerHTML = state.followups
-    .map(
-      (item) => `
+  const standardItems = state.followups.map((item) => ({
+    sortTime: new Date(item.followup_time).getTime(),
+    html: `
         <article class="timeline-item">
           <span>${new Date(item.followup_time).toLocaleString("zh-CN")} · ${escapeHtml(objectionLabel(item.primary_objection))}</span>
           <strong>${escapeHtml(item.next_action)}</strong>
           <p>${escapeHtml(item.communication_summary || item.surface_feedback)}</p>
         </article>
       `,
-    )
+  }));
+  const importedItems = state.importedFollowups.map((item) => ({
+    sortTime: item.occurred_at ? new Date(item.occurred_at).getTime() : 0,
+    html: `
+      <article class="timeline-item imported-history">
+        <span>${item.occurred_at ? new Date(item.occurred_at).toLocaleDateString("zh-CN") : "日期未标记"} · 导入历史</span>
+        <strong>${escapeHtml(item.consultant_name || "原负责咨询师")}</strong>
+        <p>${escapeHtml(item.content)}</p>
+      </article>
+    `,
+  }));
+  list.innerHTML = [...standardItems, ...importedItems]
+    .sort((left, right) => right.sortTime - left.sortTime)
+    .map((item) => item.html)
     .join("");
 }
 
@@ -277,6 +292,10 @@ function renderGoal() {
 }
 
 function renderTalkingPoint() {
+  if (!state.featureReadiness?.knowledge_ready) {
+    $("talkingPoint").textContent = state.featureReadiness?.message || "先补充学生年级和意向科目，完成后这里会显示参考内容。";
+    return;
+  }
   const subjectItem = state.knowledgeItems.find((item) => item.item_type === "subject");
   const salesItem = state.knowledgeItems.find((item) => item.item_type === "sales");
   const preferred = subjectItem || salesItem;
@@ -284,13 +303,19 @@ function renderTalkingPoint() {
     $("talkingPoint").textContent = firstUsefulText(preferred);
     return;
   }
-  if (state.customer) {
-    $("talkingPoint").textContent = `${state.customer.student_grade}${state.customer.intent_subject}客户，建议先围绕学习现状、真实顾虑和到访测评价值展开。`;
-  }
+  $("talkingPoint").textContent = "当前没有经过审核且与该客户匹配的知识，请先记录真实沟通内容或补充知识库。";
 }
 
 function renderKnowledgeItems() {
   const list = $("knowledgeList");
+  const ready = state.featureReadiness?.knowledge_ready;
+  $("refreshKnowledgeBtn").disabled = !ready;
+  if (!ready) {
+    $("knowledgeCount").textContent = "待补资料";
+    list.innerHTML = `<div class="profile-empty">${escapeHtml(state.featureReadiness?.message || "先补充客户基础资料。")}<br /><a href="/customer-detail?customerId=${encodeURIComponent(customerId)}&action=profile">去补充客户资料</a></div>`;
+    renderTalkingPoint();
+    return;
+  }
   $("knowledgeCount").textContent = state.knowledgeItems.length ? `${state.knowledgeItems.length} 条可参考` : "暂无匹配";
   if (!state.knowledgeItems.length) {
     list.innerHTML = `<div class="profile-empty">暂无匹配知识。可以先到知识库维护页补充本年级、本科目或当前抗拒点的话术。</div>`;
@@ -401,6 +426,11 @@ function knowledgeFromSuggestion(data) {
 
 async function loadKnowledgeRecommendations() {
   if (!state.customer) return;
+  if (!state.featureReadiness?.knowledge_ready) {
+    state.knowledgeItems = [];
+    renderKnowledgeItems();
+    return;
+  }
   const latest = state.followups[0];
   const objection = isScheduleStage($("stage").value)
     ? latest?.primary_objection || "need_consideration"
@@ -417,6 +447,10 @@ async function loadKnowledgeRecommendations() {
       limit: 5,
     }),
   });
+  if (!data.ready) {
+    state.featureReadiness.knowledge_ready = false;
+    state.featureReadiness.message = data.message;
+  }
   state.knowledgeItems = data.items.map(normalizeKnowledgeItem);
   renderKnowledgeItems();
 }
@@ -431,7 +465,9 @@ async function loadPage() {
     return;
   }
   state.customer = await api(`/api/v1/customers/${customerId}`);
+  state.featureReadiness = await api(`/api/v1/customers/${customerId}/feature-readiness`);
   state.followups = await api(`/api/v1/followups?customer_id=${customerId}`);
+  state.importedFollowups = await api(`/api/v1/customers/${customerId}/imported-followups`);
   state.allFollowups = await api("/api/v1/followups");
   state.appointments = await api("/api/v1/appointments");
   $("customerDetailLink").href = `/customer-detail?customerId=${state.customer.customer_id}`;

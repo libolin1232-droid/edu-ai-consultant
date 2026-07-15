@@ -224,11 +224,11 @@ class CustomerImportTestCase(unittest.TestCase):
         self.assertEqual(with_mapping.status_code, 200, with_mapping.text)
         self.assertEqual(with_mapping.json()["create_count"], 1)
 
-    def test_k12_legacy_sheet_maps_name_without_importing_horizontal_followups(self) -> None:
+    def test_k12_legacy_sheet_can_safely_import_horizontal_followups(self) -> None:
         consultant_headers = self.headers("13870000000", "consultant-test")
         content = self.xlsx_file(
-            ["客户等级", "姓名", "电话", "学校", "微信添加情况", "跟进情况1", "跟进情况2", ""],
-            [["A3", "测试学生", "13970000009", "测试小学", "是", "首次了解 5.26", "暂不考虑 6.3", "后续备注"]],
+            ["客户等级", "姓名", "电话", "学校", "微信添加情况", "跟进情况1", "跟进情况2", "", ""],
+            [["A3", "测试学生", "13970000009", "测试小学", "是", "首次了解 11.26", "暂不考虑 12.3", "约定再联系 1.5", "后续备注"]],
         )
         preview = self.client.post(
             "/api/v1/customers/import/preview",
@@ -249,10 +249,69 @@ class CustomerImportTestCase(unittest.TestCase):
         self.assertEqual(report["detected_mapping"]["学校"], "current_school")
         self.assertNotIn("客户等级", report["detected_mapping"])
         self.assertIn("跟进情况1", report["unmapped_headers"])
+        self.assertEqual(report["historical_followup_count"], 0)
         self.assertTrue(any("年级未填写" in warning for warning in report["items"][0]["warnings"]))
 
         script = self.client.get("/static/customer_pool.js")
-        self.assertIn("本次只导入客户资料，不会写入跟进历史", script.text)
+        self.assertIn("是否迁移由上方", script.text)
+
+        base_applied = self.client.post(
+            "/api/v1/customers/import/apply",
+            headers=consultant_headers,
+            files={"file": ("legacy-followups.xlsx", content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            data={
+                "column_mapping": json.dumps(report["detected_mapping"]),
+                "preview_token": report["preview_token"],
+            },
+        )
+        self.assertEqual(base_applied.status_code, 200, base_applied.text)
+
+        history_preview = self.client.post(
+            "/api/v1/customers/import/preview",
+            headers=consultant_headers,
+            files={"file": ("legacy-followups.xlsx", content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            data={"import_history": "true", "history_start_year": "2025"},
+        )
+        self.assertEqual(history_preview.status_code, 200, history_preview.text)
+        history_report = history_preview.json()
+        self.assertEqual(history_report["create_count"], 0)
+        self.assertEqual(history_report["skip_count"], 1)
+        self.assertEqual(history_report["historical_followup_count"], 4)
+        self.assertEqual(history_report["undated_historical_followup_count"], 1)
+
+        history_applied = self.client.post(
+            "/api/v1/customers/import/apply",
+            headers=consultant_headers,
+            files={"file": ("legacy-followups.xlsx", content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            data={
+                "column_mapping": json.dumps(history_report["detected_mapping"]),
+                "preview_token": history_report["preview_token"],
+                "import_history": "true",
+                "history_start_year": "2025",
+            },
+        )
+        self.assertEqual(history_applied.status_code, 200, history_applied.text)
+        customer_id = self.client.get("/api/v1/customers", headers=consultant_headers).json()[0]["customer_id"]
+        histories = self.client.get(
+            f"/api/v1/customers/{customer_id}/imported-followups", headers=consultant_headers
+        )
+        self.assertEqual(histories.status_code, 200, histories.text)
+        history_items = histories.json()
+        self.assertEqual(len(history_items), 4)
+        self.assertEqual({item["consultant_id"] for item in history_items}, {str(self.consultant_id)})
+        self.assertEqual(
+            {item["occurred_at"][:10] for item in history_items if item["occurred_at"]},
+            {"2025-11-26", "2025-12-03", "2026-01-05"},
+        )
+        self.assertEqual(sum(item["occurred_at"] is None for item in history_items), 1)
+
+        readiness = self.client.get(
+            f"/api/v1/customers/{customer_id}/feature-readiness", headers=consultant_headers
+        )
+        self.assertFalse(readiness.json()["knowledge_ready"])
+        self.assertFalse(readiness.json()["has_valid_followup"])
+        workbench = self.client.get("/static/followup_workbench.js").text
+        self.assertNotIn("客户，建议先围绕学习现状", workbench)
 
     def test_privacy_preview_replaces_all_raw_customer_values_with_synthetic_profiles(self) -> None:
         consultant_headers = self.headers("13870000000", "consultant-test")

@@ -99,6 +99,9 @@ class KnowledgeItemResponse(KnowledgeItemBase):
 
 class KnowledgeRecommendationResponse(BaseModel):
     items: list[KnowledgeItemResponse]
+    ready: bool = True
+    message: str | None = None
+    missing_requirements: list[str] = Field(default_factory=list)
 
 
 class KnowledgeImportPreviewItem(BaseModel):

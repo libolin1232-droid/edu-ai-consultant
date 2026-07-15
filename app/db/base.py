@@ -2,7 +2,7 @@ from app.db.base_class import Base
 from app.models.ai_suggestion import AISuggestion
 from app.models.appointment import CustomerAppointment
 from app.models.customer import Customer, CustomerStageLog
-from app.models.customer_import import CustomerImportBatch, CustomerImportRecord
+from app.models.customer_import import CustomerImportBatch, CustomerImportRecord, CustomerImportedFollowup
 from app.models.conversion import CustomerConversionOutcome
 from app.models.followup import CustomerFollowup
 from app.models.knowledge import KnowledgeImportBatch, KnowledgeItem
@@ -22,6 +22,7 @@ __all__ = [
     "CustomerFollowup",
     "CustomerImportBatch",
     "CustomerImportRecord",
+    "CustomerImportedFollowup",
     "CustomerStageLog",
     "KnowledgeItem",
     "KnowledgeImportBatch",
