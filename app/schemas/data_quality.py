@@ -24,6 +24,7 @@ class DataQualitySummary(BaseModel):
     missing_outcome_count: int = 0
     followup_quality_count: int = 0
     stale_stage_count: int = 0
+    profile_quality_count: int = 0
 
 
 class DataQualityReportResponse(BaseModel):

@@ -404,6 +404,12 @@ function escapeHtml(value) {
 }
 
 function dataQualityAction(issue) {
+  if (issue.issue_type === "missing_profile") {
+    return {
+      href: `/customer-detail?customerId=${issue.customer_id}&action=profile`,
+      label: "补充客户资料",
+    };
+  }
   if (["missing_outcome", "outcome_stage_mismatch"].includes(issue.issue_type)) {
     return {
       href: `/customer-detail?customerId=${issue.customer_id}&action=outcome`,
@@ -428,6 +434,7 @@ function renderDataQuality() {
   }
   $("dataQualityBadge").textContent = `${summary.affected_customer_count} 个客户受影响`;
   $("dataQualitySummary").innerHTML = `
+    <div><span>资料缺失</span><strong>${summary.profile_quality_count}</strong></div>
     <div><span>全部问题</span><strong>${summary.total_issue_count}</strong></div>
     <div><span>高优先级</span><strong>${summary.high_issue_count}</strong></div>
     <div><span>结果缺失</span><strong>${summary.missing_outcome_count}</strong></div>

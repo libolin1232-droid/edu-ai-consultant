@@ -4,7 +4,9 @@ const state = {
   followups: [],
   appointments: [],
   outcome: null,
+  profileCompleteness: null,
   outcomeActionHandled: false,
+  profileActionHandled: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -103,6 +105,12 @@ function renderProfile() {
   $("stageBadge").textContent = stageLabel(customer.current_stage);
   $("workbenchLink").href = `/followup-workbench?customerId=${customer.customer_id}`;
   $("calendarLink").href = `/followup-calendar?customerId=${customer.customer_id}`;
+  const completeness = state.profileCompleteness;
+  const missingLabels = completeness.missing_fields.map((item) => item.label).join("、");
+  $("profileCompleteness").classList.toggle("warning", completeness.missing_count > 0);
+  $("profileCompleteness").innerHTML = completeness.missing_count
+    ? `<strong>资料完整度 ${Math.round(completeness.completion_rate * 100)}%</strong><span>当前阶段建议补充：${missingLabels}</span>`
+    : `<strong>当前阶段资料已完整</strong><span>可以继续用于跟进准备、邀约安排和 AI 建议。</span>`;
   $("profileBox").innerHTML = `
     <div class="detail-facts">
       <div class="fact"><span>学生</span><strong>${customer.student_name || "未填写"}</strong></div>
@@ -120,6 +128,67 @@ function renderProfile() {
       <p>${customer.current_learning_status || "暂无记录"}</p>
     </div>
   `;
+}
+
+function fillProfileForm() {
+  const customer = state.customer;
+  $("profileParentName").value = customer.parent_name || "";
+  $("profileStudentName").value = customer.student_name || "";
+  $("profilePhone").value = customer.phone || "";
+  $("profileWechat").value = customer.wechat_id || "";
+  $("profileGrade").value = customer.student_grade || "";
+  $("profileSubject").value = customer.intent_subject || "";
+  $("profileSchool").value = customer.current_school || "";
+  $("profileScore").value = customer.current_score_level || "";
+  $("profileCampus").value = customer.campus_name || "";
+  $("profileDistance").value = customer.distance_km ?? "";
+  $("profileLearningStatus").value = customer.current_learning_status || "";
+  $("profilePreviousTutoring").checked = customer.has_previous_tutoring;
+  $("profileLearningElsewhere").checked = customer.is_learning_elsewhere;
+}
+
+function openProfile() {
+  fillProfileForm();
+  $("profileDialog").showModal();
+}
+
+function closeProfile() {
+  $("profileDialog").close();
+}
+
+async function saveProfile(event) {
+  event.preventDefault();
+  const saveButton = $("saveProfileBtn");
+  saveButton.disabled = true;
+  saveButton.textContent = "保存中...";
+  try {
+    await api(`/api/v1/customers/${customerId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        parent_name: $("profileParentName").value.trim(),
+        student_name: $("profileStudentName").value.trim() || null,
+        phone: $("profilePhone").value.trim(),
+        wechat_id: $("profileWechat").value.trim() || null,
+        student_grade: $("profileGrade").value.trim(),
+        intent_subject: $("profileSubject").value.trim(),
+        current_school: $("profileSchool").value.trim() || null,
+        current_score_level: $("profileScore").value.trim() || null,
+        campus_name: $("profileCampus").value.trim() || null,
+        distance_km: $("profileDistance").value === "" ? null : Number($("profileDistance").value),
+        current_learning_status: $("profileLearningStatus").value.trim() || null,
+        has_previous_tutoring: $("profilePreviousTutoring").checked,
+        is_learning_elsewhere: $("profileLearningElsewhere").checked,
+      }),
+    });
+    closeProfile();
+    await loadPage();
+    toast("客户资料已保存，完整度和问题清单已更新。");
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    saveButton.disabled = false;
+    saveButton.textContent = "保存客户资料";
+  }
 }
 
 function renderOutcome() {
@@ -263,6 +332,7 @@ async function loadPage() {
     return;
   }
   state.customer = await api(`/api/v1/customers/${customerId}`);
+  state.profileCompleteness = await api(`/api/v1/customers/${customerId}/profile-completeness`);
   state.followups = await api(`/api/v1/followups?customer_id=${customerId}`);
   state.appointments = await api(`/api/v1/appointments?customer_id=${customerId}`);
   state.outcome = await api(`/api/v1/customers/${customerId}/outcome`);
@@ -277,6 +347,13 @@ async function loadPage() {
     window.history.replaceState({}, "", cleanUrl);
     openOutcome();
   }
+  if (requestedAction === "profile" && !state.profileActionHandled) {
+    state.profileActionHandled = true;
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete("action");
+    window.history.replaceState({}, "", cleanUrl);
+    openProfile();
+  }
 }
 
 $("refreshBtn").addEventListener("click", () => loadPage().catch((error) => toast(error.message)));
@@ -285,5 +362,9 @@ $("outcomeStatus").addEventListener("change", syncOutcomeFields);
 $("closeOutcomeBtn").addEventListener("click", closeOutcome);
 $("cancelOutcomeBtn").addEventListener("click", closeOutcome);
 $("outcomeForm").addEventListener("submit", saveOutcome);
+$("openProfileBtn").addEventListener("click", openProfile);
+$("closeProfileBtn").addEventListener("click", closeProfile);
+$("cancelProfileBtn").addEventListener("click", closeProfile);
+$("profileForm").addEventListener("submit", saveProfile);
 
 loadPage().catch((error) => toast(error.message));

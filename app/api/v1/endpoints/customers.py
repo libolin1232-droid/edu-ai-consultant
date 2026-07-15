@@ -11,6 +11,7 @@ from app.models.user import User, UserRole
 from app.schemas.customer import (
     CustomerCreate,
     CustomerListItem,
+    CustomerProfileCompletenessResponse,
     CustomerResponse,
     CustomerStageTransitionRequest,
     CustomerUpdate,
@@ -18,6 +19,7 @@ from app.schemas.customer import (
 from app.schemas.conversion import CustomerConversionOutcomeResponse, CustomerConversionOutcomeUpsert
 from app.services.conversion_service import get_conversion_outcome, upsert_conversion_outcome
 from app.services.customer_service import create_customer, transition_customer_stage, update_customer
+from app.services.customer_profile_service import analyze_customer_profile
 
 router = APIRouter()
 
@@ -83,6 +85,16 @@ def get_customer(
 ) -> CustomerResponse:
     customer = _accessible_customer(customer_id, db, current_user)
     return CustomerResponse.model_validate(customer)
+
+
+@router.get("/{customer_id}/profile-completeness", response_model=CustomerProfileCompletenessResponse)
+def get_customer_profile_completeness(
+    customer_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> CustomerProfileCompletenessResponse:
+    customer = _accessible_customer(customer_id, db, current_user)
+    return CustomerProfileCompletenessResponse(**analyze_customer_profile(customer))
 
 
 @router.get("/{customer_id}/outcome", response_model=CustomerConversionOutcomeResponse | None)

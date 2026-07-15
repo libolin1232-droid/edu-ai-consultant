@@ -82,3 +82,20 @@ class CustomerResponse(CustomerListItem):
     current_learning_status: str | None = None
     has_previous_tutoring: bool
     is_learning_elsewhere: bool
+
+
+class CustomerProfileMissingField(BaseModel):
+    field: str
+    label: str
+    reason: str
+
+
+class CustomerProfileCompletenessResponse(BaseModel):
+    customer_id: UUID
+    customer_stage: CustomerStage
+    required_count: int
+    completed_count: int
+    missing_count: int
+    completion_rate: float
+    profile_status: str
+    missing_fields: list[CustomerProfileMissingField]

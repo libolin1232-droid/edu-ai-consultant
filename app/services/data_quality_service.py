@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
 from app.models.customer import Customer, CustomerStage
 from app.models.followup import CustomerFollowup
+from app.services.customer_profile_service import analyze_customer_profile
 
 
 TERMINAL_STAGES = {CustomerStage.WON, CustomerStage.LOST, CustomerStage.PAUSED}
@@ -120,6 +121,21 @@ def analyze_data_quality(
         if customer.current_stage not in ACTIVE_STAGES:
             continue
 
+        profile = analyze_customer_profile(customer)
+        if profile["missing_count"]:
+            missing_labels = "、".join(item["label"] for item in profile["missing_fields"])
+            issues.append(
+                _issue(
+                    customer,
+                    "missing_profile",
+                    "medium",
+                    "客户关键资料待补充",
+                    f"当前阶段建议补充：{missing_labels}。",
+                    "进入客户详情补充资料，保存后完整度和问题清单会同步更新。",
+                    last_followup_at,
+                )
+            )
+
         if not latest_followup:
             created_at = _utc_datetime(customer.created_at)
             if (now - created_at).days >= 3:
@@ -204,6 +220,7 @@ def analyze_data_quality(
         "missing_outcome_count": sum(1 for item in issues if item["issue_type"] == "missing_outcome"),
         "followup_quality_count": sum(1 for item in issues if item["issue_type"] in FOLLOWUP_ISSUE_TYPES),
         "stale_stage_count": sum(1 for item in issues if item["issue_type"] == "stale_stage"),
+        "profile_quality_count": sum(1 for item in issues if item["issue_type"] == "missing_profile"),
     }
     return {
         "generated_at": now,

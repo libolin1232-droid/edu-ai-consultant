@@ -30,8 +30,9 @@
               <p class="eyebrow">Profile</p>
               <h2>客户档案</h2>
             </div>
-            <span id="stageBadge" class="badge">阶段</span>
+            <div class="profile-header-actions"><span id="stageBadge" class="badge">阶段</span><button id="openProfileBtn" class="ghost" type="button">补充资料</button></div>
           </header>
+          <div id="profileCompleteness" class="profile-completeness"></div>
           <div id="profileBox" class="detail-card"></div>
         </article>
 
@@ -105,8 +106,35 @@
         </form>
       </dialog>
 
+      <dialog id="profileDialog" class="outcome-dialog profile-dialog">
+        <form id="profileForm" method="dialog">
+          <header>
+            <div><p class="eyebrow">Customer Profile</p><h2>补充客户资料</h2></div>
+            <button id="closeProfileBtn" class="icon-close ghost" type="button" aria-label="关闭">×</button>
+          </header>
+          <div class="profile-form-grid">
+            <label>家长姓名<input id="profileParentName" required maxlength="50" /></label>
+            <label>学生姓名<input id="profileStudentName" maxlength="50" /></label>
+            <label>联系电话<input id="profilePhone" required maxlength="30" /></label>
+            <label>微信号<input id="profileWechat" maxlength="100" /></label>
+            <label>学生年级<input id="profileGrade" required maxlength="20" /></label>
+            <label>意向科目<input id="profileSubject" required maxlength="50" /></label>
+            <label>当前学校<input id="profileSchool" maxlength="100" /></label>
+            <label>成绩层级<input id="profileScore" maxlength="50" placeholder="例如：班级中游、80 分左右" /></label>
+            <label>目标校区<input id="profileCampus" maxlength="100" /></label>
+            <label>距离校区（公里）<input id="profileDistance" type="number" min="0" step="0.1" /></label>
+          </div>
+          <label>学习现状<textarea id="profileLearningStatus" maxlength="1000" placeholder="薄弱知识、学习习惯、家长主要诉求"></textarea></label>
+          <div class="profile-checks">
+            <label class="check-row"><input id="profilePreviousTutoring" type="checkbox" />曾经参加过补习</label>
+            <label class="check-row"><input id="profileLearningElsewhere" type="checkbox" />目前正在其他机构学习</label>
+          </div>
+          <div class="dialog-actions"><button id="cancelProfileBtn" class="ghost" type="button">取消</button><button id="saveProfileBtn" type="submit">保存客户资料</button></div>
+        </form>
+      </dialog>
+
       <p class="toast" id="toast"></p>
     </main>
-    <script src="/static/customer_detail.js?v=outcome-owner-20260713"></script>
+    <script src="/static/customer_detail.js?v=profile-completeness-20260715"></script>
   </body>
 </html>

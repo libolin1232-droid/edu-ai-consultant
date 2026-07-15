@@ -835,6 +835,11 @@ def get_capability_issue_tracking(db: Session) -> dict:
             "客户阶段长期未推进",
             "复盘停滞客户的真实顾虑，明确下一次推进动作或登记最终结果。",
         ),
+        "customer_profile": (
+            "客户画像完整度",
+            "客户关键资料存在缺口",
+            "补齐学校、成绩层级、学习现状，以及邀约阶段的校区和距离信息。",
+        ),
     }
     issue_category = {
         "no_followup": "followup_discipline",
@@ -844,6 +849,7 @@ def get_capability_issue_tracking(db: Session) -> dict:
         "missing_outcome": "outcome_management",
         "outcome_stage_mismatch": "outcome_management",
         "stale_stage": "pipeline_progress",
+        "missing_profile": "customer_profile",
     }
     items: list[dict] = []
 
