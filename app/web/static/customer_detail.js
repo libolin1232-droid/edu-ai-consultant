@@ -10,6 +10,7 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+const { escapeHtml } = window.AppShared;
 const params = new URLSearchParams(window.location.search);
 const customerId = params.get("customerId");
 const requestedAction = params.get("action");
@@ -109,23 +110,23 @@ function renderProfile() {
   const missingLabels = completeness.missing_fields.map((item) => item.label).join("、");
   $("profileCompleteness").classList.toggle("warning", completeness.missing_count > 0);
   $("profileCompleteness").innerHTML = completeness.missing_count
-    ? `<strong>资料完整度 ${Math.round(completeness.completion_rate * 100)}%</strong><span>当前阶段建议补充：${missingLabels}</span>`
+    ? `<strong>资料完整度 ${Math.round(completeness.completion_rate * 100)}%</strong><span>当前阶段建议补充：${escapeHtml(missingLabels)}</span>`
     : `<strong>当前阶段资料已完整</strong><span>可以继续用于跟进准备、邀约安排和 AI 建议。</span>`;
   $("profileBox").innerHTML = `
     <div class="detail-facts">
-      <div class="fact"><span>学生</span><strong>${customer.student_name || "未填写"}</strong></div>
-      <div class="fact"><span>电话</span><strong>${customer.phone}</strong></div>
-      <div class="fact"><span>学校</span><strong>${customer.current_school || "未填写"}</strong></div>
-      <div class="fact"><span>年级</span><strong>${customer.student_grade}</strong></div>
-      <div class="fact"><span>意向科目</span><strong>${customer.intent_subject}</strong></div>
-      <div class="fact"><span>成绩层级</span><strong>${customer.current_score_level || "未填写"}</strong></div>
-      <div class="fact"><span>距离校区</span><strong>${customer.distance_km ?? "未填写"} km</strong></div>
+      <div class="fact"><span>学生</span><strong>${escapeHtml(customer.student_name || "未填写")}</strong></div>
+      <div class="fact"><span>电话</span><strong>${escapeHtml(customer.phone)}</strong></div>
+      <div class="fact"><span>学校</span><strong>${escapeHtml(customer.current_school || "未填写")}</strong></div>
+      <div class="fact"><span>年级</span><strong>${escapeHtml(customer.student_grade)}</strong></div>
+      <div class="fact"><span>意向科目</span><strong>${escapeHtml(customer.intent_subject)}</strong></div>
+      <div class="fact"><span>成绩层级</span><strong>${escapeHtml(customer.current_score_level || "未填写")}</strong></div>
+      <div class="fact"><span>距离校区</span><strong>${escapeHtml(customer.distance_km ?? "未填写")} km</strong></div>
       <div class="fact"><span>曾补习</span><strong>${customer.has_previous_tutoring ? "是" : "否"}</strong></div>
       <div class="fact"><span>别家在读</span><strong>${customer.is_learning_elsewhere ? "是" : "否"}</strong></div>
     </div>
     <div class="note-box">
       <span>学习现状</span>
-      <p>${customer.current_learning_status || "暂无记录"}</p>
+      <p>${escapeHtml(customer.current_learning_status || "暂无记录")}</p>
     </div>
   `;
 }
@@ -201,12 +202,12 @@ function renderOutcome() {
   const item = state.outcome;
   box.innerHTML = `
     <div class="result-box"><span>结果</span><strong>${outcomeStatusLabel(item.status)}</strong></div>
-    <div class="result-box"><span>课程/产品</span><strong>${item.course_name || "未填写"}</strong></div>
+    <div class="result-box"><span>课程/产品</span><strong>${escapeHtml(item.course_name || "未填写")}</strong></div>
     <div class="result-box"><span>成交金额</span><strong>${item.deal_amount ?? "未填写"}</strong></div>
     <div class="result-box"><span>课时</span><strong>${item.lesson_hours ?? "未填写"}</strong></div>
-    <div class="result-box"><span>流失原因</span><strong>${item.loss_reason || "未填写"}</strong></div>
+    <div class="result-box"><span>流失原因</span><strong>${escapeHtml(item.loss_reason || "未填写")}</strong></div>
     <div class="result-box"><span>可重新激活</span><strong>${item.can_reactivate === true ? "是" : item.can_reactivate === false ? "否" : "未填写"}</strong></div>
-    <div class="note-box"><span>补充说明</span><p>${item.notes || "暂无记录"}</p></div>
+    <div class="note-box"><span>补充说明</span><p>${escapeHtml(item.notes || "暂无记录")}</p></div>
   `;
 }
 
@@ -296,7 +297,7 @@ function renderAppointments() {
         <article class="timeline-item ${item.appointment_type === "trial" ? "trial" : ""} ${warning ? "warning" : ""}">
           <span>${formatDateTime(item.scheduled_at)} · ${appointmentTypeLabel(item.appointment_type)}</span>
           <strong>${appointmentStatusLabel(item.status)}</strong>
-          <p>${item.result_notes || "暂无备注"}</p>
+          <p>${escapeHtml(item.result_notes || "暂无备注")}</p>
         </article>
       `;
     })
@@ -314,8 +315,8 @@ function renderFollowups() {
       (item) => `
         <article class="timeline-item">
           <span>${formatDateTime(item.followup_time)} · ${objectionLabel(item.primary_objection)}</span>
-          <strong>${item.next_action}</strong>
-          <p>${item.communication_summary || item.surface_feedback || "暂无摘要"}</p>
+          <strong>${escapeHtml(item.next_action)}</strong>
+          <p>${escapeHtml(item.communication_summary || item.surface_feedback || "暂无摘要")}</p>
         </article>
       `,
     )

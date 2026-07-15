@@ -21,6 +21,7 @@ from app.models.knowledge import (
     KnowledgeReviewStatus,
 )
 from app.models.user import User, UserRole, UserStatus
+from app.scripts.seed_knowledge_data import queue_seed_import
 
 
 class KnowledgeReviewTestCase(unittest.TestCase):
@@ -212,11 +213,25 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/knowledge/review/queue", headers=manager_headers).status_code, 200)
         self.assertEqual(self.client.get("/api/v1/knowledge/review/queue", headers=consultant_headers).status_code, 403)
         page = self.client.get("/knowledge-admin")
+        shared_script = self.client.get("/static/app_shared.js")
         script = self.client.get("/static/knowledge_admin.js")
         self.assertIn(b'knowledgeReviewPanel', page.content)
         self.assertIn(b'reviewDialog', page.content)
+        self.assertIn(b'/static/app_shared.js', page.content)
+        self.assertIn(b'escapeHtml', shared_script.content)
         self.assertIn(b'/review/publish', script.content)
         self.assertIn(b'/import/batches', script.content)
+
+    def test_seed_script_queues_items_for_review(self) -> None:
+        db = self.session_factory()
+        result = queue_seed_import(db)
+        self.assertGreater(result["created"], 0)
+        batch_id = result["batch_id"]
+        items = db.scalars(select(KnowledgeItem).where(KnowledgeItem.import_batch_id == batch_id)).all()
+        self.assertEqual(len(items), result["created"])
+        self.assertTrue(all(item.review_status == KnowledgeReviewStatus.PENDING_REVIEW for item in items))
+        self.assertTrue(all(item.is_active is False for item in items))
+        db.close()
 
     def test_csv_upload_preview_validates_rows_and_imports_only_valid_items(self) -> None:
         manager_headers = self.headers("13850000001", "manager-test")

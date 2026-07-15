@@ -13,6 +13,7 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+const { escapeHtml } = window.AppShared;
 
 const typeLabels = {
   sales: "销售转化",
@@ -130,7 +131,7 @@ function renderEffectiveness() {
     ? highValue.slice(0, 10).map((item) => `
         <article class="effectiveness-item high-value">
           <span>采纳 ${item.adopted_count} · 结果 ${item.outcome_customer_count} · 成交率 ${percent(item.won_rate)}</span>
-          <strong>${item.title}</strong>
+          <strong>${escapeHtml(item.title)}</strong>
           <button type="button" class="ghost small-btn inspect-effect-item" data-id="${item.knowledge_id}">查看条目</button>
         </article>
       `).join("")
@@ -139,7 +140,7 @@ function renderEffectiveness() {
     ? cleanup.slice(0, 10).map((item) => `
         <article class="effectiveness-item cleanup">
           <span>采纳 ${item.adopted_count} · 结果 ${item.outcome_customer_count} · 成交率 ${percent(item.won_rate)}</span>
-          <strong>${item.title}</strong>
+          <strong>${escapeHtml(item.title)}</strong>
           <div>
             <button type="button" class="ghost small-btn inspect-effect-item" data-id="${item.knowledge_id}">先查看</button>
             ${item.is_active ? `<button type="button" class="small-btn disable-candidate" data-id="${item.knowledge_id}">确认停用</button>` : `<span class="mini-badge off">已停用</span>`}
@@ -192,10 +193,10 @@ function renderImportPreview(data) {
       (item) => `
         <article class="import-preview-item ${item.status}">
           <div>
-            <span>${typeLabels[item.item_type] || item.item_type} · ${item.category} · ${item.source_file || "未知来源"}</span>
-            <strong>${item.title}</strong>
+            <span>${escapeHtml(typeLabels[item.item_type] || item.item_type)} · ${escapeHtml(item.category)} · ${escapeHtml(item.source_file || "未知来源")}</span>
+            <strong>${escapeHtml(item.title)}</strong>
           </div>
-          <span class="mini-badge ${["skip", "invalid"].includes(item.status) ? "off" : ""}">${item.reason}</span>
+          <span class="mini-badge ${["skip", "invalid"].includes(item.status) ? "off" : ""}">${escapeHtml(item.reason)}</span>
         </article>
       `,
     )
@@ -226,10 +227,10 @@ function renderReviewQueue() {
     <article class="review-item ${item.review_status}">
       <label class="review-check"><input class="review-select" type="checkbox" value="${item.knowledge_id}" /><span></span></label>
       <div class="review-item-content">
-        <span>${typeLabels[item.item_type] || item.item_type} · ${item.category} · ${item.source_file || "未记录来源"}</span>
-        <strong>${item.title}</strong>
-        <p>${shortText(item)}</p>
-        ${item.review_notes ? `<small>审核说明：${item.review_notes}</small>` : ""}
+        <span>${escapeHtml(typeLabels[item.item_type] || item.item_type)} · ${escapeHtml(item.category)} · ${escapeHtml(item.source_file || "未记录来源")}</span>
+        <strong>${escapeHtml(item.title)}</strong>
+        <p>${escapeHtml(shortText(item))}</p>
+        ${item.review_notes ? `<small>审核说明：${escapeHtml(item.review_notes)}</small>` : ""}
       </div>
       <div class="review-item-actions">
         <span class="mini-badge ${item.review_status === "rejected" ? "off" : ""}">${reviewStatusLabels[item.review_status] || item.review_status}</span>
@@ -261,7 +262,7 @@ function renderImportBatches() {
     <article class="batch-item">
       <div>
         <span>${new Date(batch.created_at).toLocaleString("zh-CN")} · ${batch.source_type}</span>
-        <strong>${batch.source_name}</strong>
+        <strong>${escapeHtml(batch.source_name)}</strong>
         <p>解析 ${batch.total_count} 条，进入审核 ${batch.created_count} 条，跳过 ${batch.skipped_count} 条</p>
       </div>
       <div class="batch-actions">
@@ -288,22 +289,22 @@ function renderList() {
       (item) => `
         <article class="knowledge-item ${item.knowledge_id === state.selectedId ? "active" : ""}" data-id="${item.knowledge_id}">
           <header>
-            <strong>${item.title}</strong>
+            <strong>${escapeHtml(item.title)}</strong>
             ${item.review_status === "published" ? `<button class="ghost small-btn toggle-status" data-id="${item.knowledge_id}" data-active="${item.is_active}">${item.is_active ? "停用" : "启用"}</button>` : `<span class="mini-badge">${reviewStatusLabels[item.review_status] || item.review_status}</span>`}
           </header>
           <div class="meta-row">
-            <span class="mini-badge">${typeLabels[item.item_type] || item.item_type}</span>
-            <span class="mini-badge">${item.priority}</span>
-            ${item.category ? `<span class="mini-badge">${item.category}</span>` : ""}
-            ${item.grade ? `<span class="mini-badge">${item.grade}</span>` : ""}
-            ${item.subject ? `<span class="mini-badge">${item.subject}</span>` : ""}
-            ${item.objection ? `<span class="mini-badge">${item.objection}</span>` : ""}
+            <span class="mini-badge">${escapeHtml(typeLabels[item.item_type] || item.item_type)}</span>
+            <span class="mini-badge">${escapeHtml(item.priority)}</span>
+            ${item.category ? `<span class="mini-badge">${escapeHtml(item.category)}</span>` : ""}
+            ${item.grade ? `<span class="mini-badge">${escapeHtml(item.grade)}</span>` : ""}
+            ${item.subject ? `<span class="mini-badge">${escapeHtml(item.subject)}</span>` : ""}
+            ${item.objection ? `<span class="mini-badge">${escapeHtml(item.objection)}</span>` : ""}
             ${item.is_active ? "" : `<span class="mini-badge off">停用</span>`}
             <span class="mini-badge">${reviewStatusLabels[item.review_status] || item.review_status}</span>
             <span class="mini-badge">复制 ${state.usageSummary[item.knowledge_id]?.copied_count || 0}</span>
             <span class="mini-badge">采纳 ${state.usageSummary[item.knowledge_id]?.adopted_count || 0}</span>
           </div>
-          <p>${shortText(item)}</p>
+          <p>${escapeHtml(shortText(item))}</p>
         </article>
       `,
     )
@@ -339,9 +340,9 @@ function renderGaps(data) {
           <article class="gap-item ${item.has_knowledge ? "" : "missing"}">
             <div>
               <span>${item.customer_count} 个客户 · ${item.has_knowledge ? "已有资料" : "待补资料"}</span>
-              <strong>${item.school_name}</strong>
+              <strong>${escapeHtml(item.school_name)}</strong>
             </div>
-            <button class="ghost small-btn school-template" data-school="${item.school_name}">建模板</button>
+            <button class="ghost small-btn school-template" data-school="${escapeHtml(item.school_name)}">建模板</button>
           </article>
         `,
       )
@@ -363,12 +364,12 @@ function renderGaps(data) {
         <article class="gap-item ${item.has_knowledge ? "" : "missing"}">
           <div>
             <span>${item.followup_count} 次跟进 · ${item.has_knowledge ? "已有话术" : "待补话术"}</span>
-            <strong>${objectionLabels[item.objection] || item.objection}</strong>
+            <strong>${escapeHtml(objectionLabels[item.objection] || item.objection)}</strong>
           </div>
           ${
             item.has_knowledge
               ? `<span class="mini-badge">已覆盖</span>`
-              : `<button class="ghost small-btn objection-template" data-objection="${item.objection}">建模板</button>`
+              : `<button class="ghost small-btn objection-template" data-objection="${escapeHtml(item.objection)}">建模板</button>`
           }
         </article>
       `,

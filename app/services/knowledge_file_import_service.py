@@ -6,10 +6,14 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.knowledge import KnowledgeImportBatch, KnowledgeItem, KnowledgeItemType, KnowledgeReviewStatus
+from app.models.knowledge import KnowledgeItemType
+from app.services.knowledge_import_common import (
+    apply_pending_import,
+    build_import_preview,
+    classify_import_payloads,
+)
 
 
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
@@ -188,18 +192,6 @@ def normalize_rows(file_name: str, rows: list[dict[str, Any]]) -> list[dict[str,
     return payloads
 
 
-def _existing_item(db: Session, payload: dict[str, Any]) -> KnowledgeItem | None:
-    if not payload.get("title") or not payload.get("item_type"):
-        return None
-    return db.scalar(
-        select(KnowledgeItem).where(
-            KnowledgeItem.title == payload["title"],
-            KnowledgeItem.item_type == payload["item_type"],
-            KnowledgeItem.is_deleted.is_(False),
-        )
-    )
-
-
 def _validation_reason(payload: dict[str, Any]) -> str | None:
     if not payload.get("title"):
         return "缺少标题"
@@ -216,82 +208,15 @@ def _validation_reason(payload: dict[str, Any]) -> str | None:
 
 def preview_file_import(db: Session, file_name: str, content: bytes) -> dict[str, Any]:
     payloads = normalize_rows(file_name, parse_import_file(file_name, content))
-    items = []
-    create_count = skip_count = invalid_count = 0
-    seen_keys: set[tuple[KnowledgeItemType, str]] = set()
-    for index, payload in enumerate(payloads, start=2):
-        invalid_reason = _validation_reason(payload)
-        existing = _existing_item(db, payload)
-        duplicate_key = (payload.get("item_type"), payload.get("title"))
-        if invalid_reason:
-            status, reason = "invalid", invalid_reason
-            invalid_count += 1
-        elif existing:
-            status, reason = "skip", "同标题、同类型已存在"
-            skip_count += 1
-        elif duplicate_key in seen_keys:
-            status, reason = "skip", "上传文件内存在同标题、同类型重复行"
-            skip_count += 1
-        else:
-            status, reason = "create", "校验通过，可进入待审核区"
-            create_count += 1
-            seen_keys.add(duplicate_key)
-        items.append(
-            {
-                "title": payload.get("title") or f"第 {index} 行未填写标题",
-                "item_type": payload.get("item_type"),
-                "category": payload.get("category") or "未分类",
-                "source_file": payload.get("source_file"),
-                "priority": payload.get("priority") or "P1",
-                "status": status,
-                "reason": reason,
-            }
-        )
-    return {
-        "total": len(items),
-        "create_count": create_count,
-        "skip_count": skip_count,
-        "invalid_count": invalid_count,
-        "items": items,
-    }
+    return build_import_preview(classify_import_payloads(db, payloads, _validation_reason))
 
 
 def apply_file_import(db: Session, file_name: str, content: bytes, imported_by: UUID) -> dict[str, Any]:
     payloads = normalize_rows(file_name, parse_import_file(file_name, content))
-    valid_payloads = []
-    seen_keys: set[tuple[KnowledgeItemType, str]] = set()
-    for payload in payloads:
-        duplicate_key = (payload.get("item_type"), payload.get("title"))
-        if _validation_reason(payload) or _existing_item(db, payload) or duplicate_key in seen_keys:
-            continue
-        seen_keys.add(duplicate_key)
-        valid_payloads.append(payload)
-    skipped = len(payloads) - len(valid_payloads)
-    if not valid_payloads:
-        return {"batch_id": None, "created": 0, "skipped": skipped, "total": len(payloads)}
-    batch = KnowledgeImportBatch(
+    return apply_pending_import(
+        db=db,
+        classified=classify_import_payloads(db, payloads, _validation_reason),
+        imported_by=imported_by,
         source_type=Path(file_name).suffix.lower().lstrip("."),
         source_name=file_name,
-        total_count=len(payloads),
-        created_count=len(valid_payloads),
-        skipped_count=skipped,
-        imported_by=imported_by,
     )
-    db.add(batch)
-    db.flush()
-    for payload in valid_payloads:
-        db.add(
-            KnowledgeItem(
-                **payload,
-                review_status=KnowledgeReviewStatus.PENDING_REVIEW,
-                import_batch_id=batch.batch_id,
-                is_active=False,
-            )
-        )
-    db.commit()
-    return {
-        "batch_id": batch.batch_id,
-        "created": len(valid_payloads),
-        "skipped": skipped,
-        "total": len(payloads),
-    }
