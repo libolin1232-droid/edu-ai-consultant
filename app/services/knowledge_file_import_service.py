@@ -182,6 +182,7 @@ def normalize_rows(file_name: str, rows: list[dict[str, Any]]) -> list[dict[str,
     payloads = []
     for row in rows:
         payload = {key: value for key, value in row.items() if key in MODEL_FIELDS}
+        payload["_source_missing"] = not bool(_clean_value(payload.get("source_file")))
         payload["item_type"] = _normalize_type(_clean_value(payload.get("item_type")))
         payload["title"] = _clean_value(payload.get("title"))
         payload["category"] = _clean_value(payload.get("category"))

@@ -109,6 +109,7 @@ class KnowledgeImportPreviewItem(BaseModel):
     priority: str = "P1"
     status: str
     reason: str
+    warnings: list[str] = Field(default_factory=list)
 
 
 class KnowledgeImportPreviewResponse(BaseModel):
@@ -116,6 +117,7 @@ class KnowledgeImportPreviewResponse(BaseModel):
     create_count: int
     skip_count: int
     invalid_count: int = 0
+    warning_count: int = 0
     items: list[KnowledgeImportPreviewItem]
 
 

@@ -2,7 +2,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db, require_manager_or_admin
@@ -39,6 +39,7 @@ from app.schemas.knowledge import (
 )
 from app.services.knowledge_import_service import apply_seed_import, preview_seed_import
 from app.services.knowledge_file_import_service import apply_file_import, preview_file_import
+from app.services.knowledge_import_template_service import build_import_template
 from app.services.knowledge_review_service import (
     get_review_queue,
     list_import_batches,
@@ -165,6 +166,19 @@ def preview_seed_knowledge_import(
     current_user: User = Depends(require_manager_or_admin),
 ) -> KnowledgeImportPreviewResponse:
     return KnowledgeImportPreviewResponse(**preview_seed_import(db=db))
+
+
+@router.get("/import/template")
+def download_knowledge_import_template(
+    format: Literal["md", "csv", "xlsx"] = Query(default="xlsx"),
+    current_user: User = Depends(require_manager_or_admin),
+) -> Response:
+    file_name, media_type, content = build_import_template(format)
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
+    )
 
 
 @router.post("/import/seed-apply", response_model=KnowledgeImportApplyResponse)

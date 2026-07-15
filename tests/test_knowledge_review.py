@@ -217,10 +217,12 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         script = self.client.get("/static/knowledge_admin.js")
         self.assertIn(b'knowledgeReviewPanel', page.content)
         self.assertIn(b'reviewDialog', page.content)
+        self.assertIn(b'template-download', page.content)
         self.assertIn(b'/static/app_shared.js', page.content)
         self.assertIn(b'escapeHtml', shared_script.content)
         self.assertIn(b'/review/publish', script.content)
         self.assertIn(b'/import/batches', script.content)
+        self.assertIn(b'warning_count', script.content)
 
     def test_seed_script_queues_items_for_review(self) -> None:
         db = self.session_factory()
@@ -231,6 +233,69 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         self.assertEqual(len(items), result["created"])
         self.assertTrue(all(item.review_status == KnowledgeReviewStatus.PENDING_REVIEW for item in items))
         self.assertTrue(all(item.is_active is False for item in items))
+        db.close()
+
+    def test_downloadable_templates_can_be_previewed_again(self) -> None:
+        manager_headers = self.headers("13850000001", "manager-test")
+        consultant_headers = self.headers("13850000000", "consultant-test")
+        media_types = {
+            "md": "text/markdown",
+            "csv": "text/csv",
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }
+        for file_format, media_type in media_types.items():
+            with self.subTest(file_format=file_format):
+                template = self.client.get(
+                    f"/api/v1/knowledge/import/template?format={file_format}",
+                    headers=manager_headers,
+                )
+                self.assertEqual(template.status_code, 200, template.text)
+                self.assertIn(media_type, template.headers["content-type"])
+                self.assertIn(f"knowledge_import_template.{file_format}", template.headers["content-disposition"])
+                preview = self.client.post(
+                    "/api/v1/knowledge/import/file-preview",
+                    headers=manager_headers,
+                    files={"file": (f"template.{file_format}", template.content, media_type)},
+                )
+                self.assertEqual(preview.status_code, 200, preview.text)
+                self.assertEqual(preview.json()["total"], 2)
+                self.assertEqual(preview.json()["invalid_count"], 0)
+        denied = self.client.get("/api/v1/knowledge/import/template", headers=consultant_headers)
+        self.assertEqual(denied.status_code, 403)
+
+    def test_similarity_and_compliance_warnings_are_kept_for_review(self) -> None:
+        manager_headers = self.headers("13850000001", "manager-test")
+        csv_content = (
+            "item_type,title,category,content,source_file,priority\n"
+            "sales,Published objection guidance v2,objection,保证提分并使用限时优惠促进报名,,P1\n"
+        ).encode("utf-8")
+        preview = self.client.post(
+            "/api/v1/knowledge/import/file-preview",
+            headers=manager_headers,
+            files={"file": ("warning.csv", csv_content, "text/csv")},
+        )
+        self.assertEqual(preview.status_code, 200, preview.text)
+        report = preview.json()
+        self.assertEqual(report["create_count"], 1)
+        self.assertEqual(report["warning_count"], 1)
+        warnings = report["items"][0]["warnings"]
+        self.assertTrue(any("疑似" in warning for warning in warnings))
+        self.assertTrue(any("保证提分" in warning for warning in warnings))
+        self.assertTrue(any("限时优惠" in warning for warning in warnings))
+        self.assertTrue(any("来源" in warning for warning in warnings))
+
+        applied = self.client.post(
+            "/api/v1/knowledge/import/file-apply",
+            headers=manager_headers,
+            files={"file": ("warning.csv", csv_content, "text/csv")},
+        )
+        self.assertEqual(applied.status_code, 200, applied.text)
+        db = self.session_factory()
+        imported = db.scalar(
+            select(KnowledgeItem).where(KnowledgeItem.import_batch_id == UUID(applied.json()["batch_id"]))
+        )
+        self.assertIn("导入提示", imported.review_notes)
+        self.assertIn("保证提分", imported.review_notes)
         db.close()
 
     def test_csv_upload_preview_validates_rows_and_imports_only_valid_items(self) -> None:

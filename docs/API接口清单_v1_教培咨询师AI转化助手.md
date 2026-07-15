@@ -1031,10 +1031,15 @@
 
 ### 文件导入预览与确认
 
+- `GET /api/v1/knowledge/import/template?format=md|csv|xlsx`
 - `POST /api/v1/knowledge/import/file-preview`
 - `POST /api/v1/knowledge/import/file-apply`
+- 模板接口返回带字段表头和两条有效示例的下载文件；下载权限与知识维护权限一致。
 - 使用 `multipart/form-data` 上传 `file`，支持 `.md`、`.csv` 和 `.xlsx`，单个文件不超过 5 MB。
-- 预览返回可新增、重复跳过、格式错误数量及每条原因。
+- 预览返回可新增、重复跳过、格式错误、需人工确认数量及每条原因。
+- 同类型同标题会直接跳过；标题疑似相似时只提示，不自动合并或删除。
+- 结果保证、不当承诺、促销催促和来源缺失会产生合规提示，不自动阻断导入。
+- 相似与合规提示会写入条目的审核说明，避免预览后丢失。
 - 确认导入会创建导入批次，合格条目进入 `pending_review` 且不参与 AI 推荐。
 - 内置种子资料继续使用 `/import/seed-preview` 和 `/import/seed-apply`，确认后同样进入待审核区。
 

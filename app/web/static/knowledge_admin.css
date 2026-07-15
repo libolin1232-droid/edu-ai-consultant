@@ -298,6 +298,12 @@
   flex-wrap: wrap;
 }
 
+.template-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .file-picker {
   display: inline-flex;
   min-height: 38px;
@@ -318,7 +324,7 @@
 
 .import-summary {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 12px;
 }
@@ -373,6 +379,19 @@
 .import-preview-item strong {
   display: block;
   margin-top: 4px;
+}
+
+.import-warnings {
+  margin: 7px 0 0;
+  padding-left: 18px;
+  color: #8a5313;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.mini-badge.warning {
+  color: #7a460b;
+  background: #fff0cf;
 }
 
 .gap-grid {

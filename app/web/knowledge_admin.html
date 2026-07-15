@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>知识库维护</title>
     <link rel="stylesheet" href="/static/dashboard.css" />
-    <link rel="stylesheet" href="/static/knowledge_admin.css?v=review-publish-20260715" />
+    <link rel="stylesheet" href="/static/knowledge_admin.css?v=import-enhance-20260715" />
   </head>
   <body>
     <main class="knowledge-page access-checking">
@@ -80,6 +80,11 @@
             <h2>批量导入</h2>
           </div>
           <div class="import-actions">
+            <div class="template-actions" aria-label="下载导入模板">
+              <button type="button" class="ghost template-download" data-format="xlsx">Excel 模板</button>
+              <button type="button" class="ghost template-download" data-format="csv">CSV 模板</button>
+              <button type="button" class="ghost template-download" data-format="md">Markdown 模板</button>
+            </div>
             <label class="file-picker">选择资料文件<input id="importFile" type="file" accept=".md,.csv,.xlsx" /></label>
             <button id="previewImportBtn" class="ghost">预览导入</button>
             <button id="applyImportBtn">导入到待审核区</button>
@@ -90,9 +95,10 @@
           <div><span>可新增</span><strong>0</strong></div>
           <div><span>会跳过</span><strong>0</strong></div>
           <div><span>格式错误</span><strong>0</strong></div>
+          <div><span>需人工确认</span><strong>0</strong></div>
         </div>
         <div id="importPreviewList" class="import-preview-list">
-          <div class="profile-empty">点击“预览导入”，先查看 Markdown 种子资料会新增哪些条目、跳过哪些重复条目。导入后不会立即供 AI 使用。</div>
+          <div class="profile-empty">可先下载模板整理资料。预览会检查重复、疑似相似和合规风险；导入后仍需审核发布，AI 才会使用。</div>
         </div>
       </section>
 
@@ -300,6 +306,6 @@
       <p class="toast" id="toast"></p>
     </main>
     <script src="/static/app_shared.js?v=20260715"></script>
-    <script src="/static/knowledge_admin.js?v=code-governance-20260715"></script>
+    <script src="/static/knowledge_admin.js?v=import-enhance-20260715"></script>
   </body>
 </html>

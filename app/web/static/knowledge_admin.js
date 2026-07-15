@@ -182,6 +182,7 @@ function renderImportPreview(data) {
     <div><span>可新增</span><strong>${data.create_count}</strong></div>
     <div><span>会跳过</span><strong>${data.skip_count}</strong></div>
     <div><span>格式错误</span><strong>${data.invalid_count || 0}</strong></div>
+    <div><span>需人工确认</span><strong>${data.warning_count || 0}</strong></div>
   `;
   const box = $("importPreviewList");
   if (!data.items.length) {
@@ -195,8 +196,9 @@ function renderImportPreview(data) {
           <div>
             <span>${escapeHtml(typeLabels[item.item_type] || item.item_type)} · ${escapeHtml(item.category)} · ${escapeHtml(item.source_file || "未知来源")}</span>
             <strong>${escapeHtml(item.title)}</strong>
+            ${item.warnings?.length ? `<ul class="import-warnings">${item.warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul>` : ""}
           </div>
-          <span class="mini-badge ${["skip", "invalid"].includes(item.status) ? "off" : ""}">${escapeHtml(item.reason)}</span>
+          <span class="mini-badge ${["skip", "invalid"].includes(item.status) ? "off" : item.warnings?.length ? "warning" : ""}">${escapeHtml(item.reason)}</span>
         </article>
       `,
     )
@@ -678,7 +680,25 @@ async function previewImport() {
     data = await api("/api/v1/knowledge/import/seed-preview");
   }
   renderImportPreview(data);
-  toast(`预览完成：可新增 ${data.create_count} 条，跳过 ${data.skip_count} 条，格式错误 ${data.invalid_count || 0} 条。`);
+  toast(`预览完成：可新增 ${data.create_count} 条，跳过 ${data.skip_count} 条，需人工确认 ${data.warning_count || 0} 条。`);
+}
+
+async function downloadImportTemplate(format) {
+  const headers = state.token ? { Authorization: `Bearer ${state.token}` } : {};
+  const response = await fetch(`/api/v1/knowledge/import/template?format=${format}`, { headers });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.detail || "模板下载失败。");
+  }
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const fileName = disposition.match(/filename="([^"]+)"/)?.[1] || `knowledge_import_template.${format}`;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+  toast(`${format.toUpperCase()} 导入模板已生成。`);
 }
 
 async function applyImport() {
@@ -693,7 +713,9 @@ async function applyImport() {
     toast("当前没有新的种子条目需要导入。");
     return;
   }
-  const confirmed = window.confirm(`确认将 ${createCount} 条新增知识导入待审核区吗？审核发布前 AI 不会使用。`);
+  const warningCount = state.importPreview?.warning_count || 0;
+  const warningText = warningCount ? `其中 ${warningCount} 条有相似或合规提示，导入后请重点审核。` : "";
+  const confirmed = window.confirm(`确认将 ${createCount} 条新增知识导入待审核区吗？${warningText}审核发布前 AI 不会使用。`);
   if (!confirmed) return;
   const file = $("importFile").files[0];
   let data;
@@ -742,6 +764,10 @@ bind("refreshReviewBtn", loadReviewQueue);
 bind("approveSelectedBtn", approveSelected);
 bind("publishSelectedBtn", publishSelected);
 bind("refreshBatchesBtn", loadImportBatches);
+
+document.querySelectorAll(".template-download").forEach((button) => {
+  button.addEventListener("click", () => downloadImportTemplate(button.dataset.format).catch((error) => toast(error.message)));
+});
 
 $("importFile").addEventListener("change", () => {
   state.importPreview = null;
