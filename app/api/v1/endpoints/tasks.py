@@ -3,12 +3,27 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db
-from app.models.manual_task import ManualTask
+from app.api.deps import get_current_user, get_db, require_manager_or_admin
+from app.models.manual_task import ManualTask, ManualTaskStatus
 from app.models.task_resolution import CustomerTaskResolution
 from app.models.user import User
-from app.schemas.task import ManualTaskCreate, ManualTaskResponse, ManualTaskUpdate, TaskCenterResponse, TaskResolutionResponse, TaskResolveRequest
-from app.services.task_service import build_task_center, create_manual_task, list_task_resolutions, resolve_task, update_manual_task
+from app.schemas.task import (
+    ManualTaskCreate,
+    ManualTaskResponse,
+    ManualTaskTrackingResponse,
+    ManualTaskUpdate,
+    TaskCenterResponse,
+    TaskResolutionResponse,
+    TaskResolveRequest,
+)
+from app.services.task_service import (
+    build_task_center,
+    create_manual_task,
+    list_manual_task_tracking,
+    list_task_resolutions,
+    resolve_task,
+    update_manual_task,
+)
 
 router = APIRouter()
 
@@ -28,6 +43,26 @@ def list_task_resolution_endpoint(
     limit: int = Query(default=20, ge=1, le=100),
 ) -> list[TaskResolutionResponse]:
     return list_task_resolutions(db=db, current_user=current_user, limit=limit)
+
+
+@router.get("/manual", response_model=ManualTaskTrackingResponse)
+def list_manual_task_tracking_endpoint(
+    assigned_to: UUID | None = Query(default=None),
+    task_status: ManualTaskStatus | None = Query(default=None, alias="status"),
+    limit: int = Query(default=100, ge=1, le=300),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> ManualTaskTrackingResponse:
+    if assigned_to:
+        consultant = db.get(User, assigned_to)
+        if not consultant or consultant.role.value != "consultant":
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Consultant not found.")
+    return list_manual_task_tracking(
+        db=db,
+        assigned_to=assigned_to,
+        status_filter=task_status,
+        limit=limit,
+    )
 
 
 @router.post("/manual", response_model=ManualTaskResponse)

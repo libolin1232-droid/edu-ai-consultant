@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
 from app.models.customer import Customer, CustomerStage, CustomerStageLog
 from app.models.followup import CustomerFollowup, FollowupResultStatus, PrimaryObjection
+from app.models.knowledge_usage import KnowledgeUsageEvent, KnowledgeUsageEventType
+from app.models.manual_task import ManualTask, ManualTaskStatus
 from app.models.task_resolution import CustomerTaskResolution, TaskResolutionStatus
 from app.models.user import User, UserRole
 from app.services.data_quality_service import analyze_data_quality
@@ -805,4 +807,173 @@ def get_manager_dashboard(db: Session, current_user: User) -> dict:
         "data_quality": data_quality_report["summary"],
         "weekly_appointments": _weekly_appointment_summary(db, current_user),
         "conversion_funnel": _conversion_funnel(db, current_user),
+    }
+
+
+def get_capability_issue_tracking(db: Session) -> dict:
+    consultants = list(
+        db.scalars(
+            select(User)
+            .where(User.role == UserRole.CONSULTANT)
+            .order_by(User.created_at.asc())
+        ).all()
+    )
+    now = datetime.now(timezone.utc)
+    category_meta = {
+        "followup_discipline": (
+            "跟进记录规范",
+            "跟进记录存在缺项",
+            "抽查并补齐沟通摘要、下一步动作和下次跟进时间。",
+        ),
+        "outcome_management": (
+            "客户结果管理",
+            "客户结果登记不完整",
+            "核对结束转化的客户，补齐成交、流失或暂缓结果。",
+        ),
+        "pipeline_progress": (
+            "客户推进能力",
+            "客户阶段长期未推进",
+            "复盘停滞客户的真实顾虑，明确下一次推进动作或登记最终结果。",
+        ),
+    }
+    issue_category = {
+        "no_followup": "followup_discipline",
+        "missing_summary": "followup_discipline",
+        "missing_next_action": "followup_discipline",
+        "missing_next_followup": "followup_discipline",
+        "missing_outcome": "outcome_management",
+        "outcome_stage_mismatch": "outcome_management",
+        "stale_stage": "pipeline_progress",
+    }
+    items: list[dict] = []
+
+    def append_issue(
+        consultant: User,
+        category: str,
+        category_label: str,
+        title: str,
+        detail: str,
+        suggested_action: str,
+        issue_count: int,
+        severity: str,
+        sample_customer_id=None,
+        sample_customer_name=None,
+    ) -> None:
+        items.append(
+            {
+                "issue_id": f"{consultant.user_id}:{category}",
+                "consultant_id": consultant.user_id,
+                "consultant_name": consultant.name,
+                "category": category,
+                "category_label": category_label,
+                "severity": severity,
+                "issue_count": issue_count,
+                "title": title,
+                "detail": detail,
+                "suggested_action": suggested_action,
+                "sample_customer_id": sample_customer_id,
+                "sample_customer_name": sample_customer_name,
+                "task_title": f"【能力辅导】{category_label}改进",
+                "task_description": f"当前发现 {issue_count} 项相关问题。{detail} 建议动作：{suggested_action}",
+            }
+        )
+
+    for consultant in consultants:
+        quality_report = analyze_data_quality(db=db, owner_id=consultant.user_id)
+        grouped: dict[str, list[dict]] = {}
+        for issue in quality_report["issues"]:
+            category = issue_category.get(issue["issue_type"])
+            if category:
+                grouped.setdefault(category, []).append(issue)
+        for category, category_issues in grouped.items():
+            category_label, title, suggested_action = category_meta[category]
+            sample = category_issues[0]
+            high_count = sum(issue["severity"] == "high" for issue in category_issues)
+            severity = "high" if high_count or len(category_issues) >= 3 else "medium"
+            append_issue(
+                consultant=consultant,
+                category=category,
+                category_label=category_label,
+                title=title,
+                detail=f"共 {len(category_issues)} 项，示例：{sample['customer_name']}，{sample['title']}。",
+                suggested_action=suggested_action,
+                issue_count=len(category_issues),
+                severity=severity,
+                sample_customer_id=sample["customer_id"],
+                sample_customer_name=sample["customer_name"],
+            )
+
+        overdue_manual_tasks = list(
+            db.scalars(
+                select(ManualTask).where(
+                    ManualTask.assigned_to == consultant.user_id,
+                    ManualTask.status == ManualTaskStatus.PENDING,
+                    ManualTask.due_at < now,
+                )
+            ).all()
+        )
+        if overdue_manual_tasks:
+            sample_task = overdue_manual_tasks[0]
+            append_issue(
+                consultant=consultant,
+                category="task_execution",
+                category_label="任务执行",
+                title="主管任务存在逾期",
+                detail=f"当前有 {len(overdue_manual_tasks)} 项主管任务已过截止时间，示例：{sample_task.title}。",
+                suggested_action="先确认逾期原因和新的完成时间，再要求提交明确执行结果。",
+                issue_count=len(overdue_manual_tasks),
+                severity="high",
+                sample_customer_id=sample_task.customer_id,
+            )
+
+        task_center = build_task_center(db=db, current_user=consultant)
+        if task_center.appointment_recovery_count:
+            append_issue(
+                consultant=consultant,
+                category="appointment_recovery",
+                category_label="邀约挽回",
+                title="异常邀约仍待挽回",
+                detail=f"当前有 {task_center.appointment_recovery_count} 个爽约、取消或改期任务尚未闭环。",
+                suggested_action="逐个确认家长真实原因，重新安排时间或调整转化策略，并填写挽回结果。",
+                issue_count=task_center.appointment_recovery_count,
+                severity="high" if task_center.appointment_recovery_count >= 2 else "medium",
+            )
+
+        copied_count = int(
+            db.scalar(
+                select(func.count(KnowledgeUsageEvent.event_id)).where(
+                    KnowledgeUsageEvent.recorded_by == consultant.user_id,
+                    KnowledgeUsageEvent.event_type == KnowledgeUsageEventType.COPIED,
+                )
+            )
+            or 0
+        )
+        adopted_count = int(
+            db.scalar(
+                select(func.count(KnowledgeUsageEvent.event_id)).where(
+                    KnowledgeUsageEvent.recorded_by == consultant.user_id,
+                    KnowledgeUsageEvent.event_type == KnowledgeUsageEventType.ADOPTED,
+                )
+            )
+            or 0
+        )
+        if copied_count >= 3 and adopted_count / copied_count < 0.25:
+            append_issue(
+                consultant=consultant,
+                category="knowledge_application",
+                category_label="知识应用",
+                title="知识复制后采纳偏少",
+                detail=f"已复制知识 {copied_count} 次，记录采纳 {adopted_count} 次。",
+                suggested_action="复盘推荐内容是否真正用于沟通，并在使用后及时记录采纳。",
+                issue_count=copied_count - adopted_count,
+                severity="medium",
+            )
+
+    severity_rank = {"high": 0, "medium": 1, "low": 2}
+    items.sort(key=lambda item: (severity_rank.get(item["severity"], 9), -item["issue_count"], item["consultant_name"]))
+    return {
+        "total": len(items),
+        "high_count": sum(item["severity"] == "high" for item in items),
+        "affected_consultant_count": len({item["consultant_id"] for item in items}),
+        "items": items,
     }

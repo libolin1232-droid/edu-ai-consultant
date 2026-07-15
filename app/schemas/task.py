@@ -25,6 +25,8 @@ class TaskItemResponse(BaseModel):
     current_stage: CustomerStage | None = None
     source_id: UUID | None = None
     source_type: str | None = None
+    assigned_to: UUID | None = None
+    created_by: UUID | None = None
     is_overdue: bool = False
 
     @field_validator("due_at")
@@ -110,3 +112,38 @@ class ManualTaskResponse(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class ManualTaskTrackingItem(BaseModel):
+    task_id: UUID
+    title: str
+    description: str | None = None
+    priority: ManualTaskPriority
+    status: ManualTaskStatus
+    tracking_status: str
+    due_at: datetime
+    assigned_to: UUID
+    assignee_name: str
+    created_by: UUID
+    creator_name: str
+    customer_id: UUID | None = None
+    parent_name: str | None = None
+    student_name: str | None = None
+    student_grade: str | None = None
+    intent_subject: str | None = None
+    completed_at: datetime | None = None
+    deferred_until: datetime | None = None
+    notes: str | None = None
+    is_overdue: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class ManualTaskTrackingResponse(BaseModel):
+    total: int
+    pending: int
+    overdue: int
+    deferred: int
+    resolved: int
+    cancelled: int
+    items: list[ManualTaskTrackingItem]

@@ -86,6 +86,30 @@ class ConversionHistoryResponse(BaseModel):
     stage_rates: list[StageConversionRateItem]
 
 
+class ConsultantCapabilityIssue(BaseModel):
+    issue_id: str
+    consultant_id: UUID
+    consultant_name: str
+    category: str
+    category_label: str
+    severity: str
+    issue_count: int
+    title: str
+    detail: str
+    suggested_action: str
+    sample_customer_id: UUID | None = None
+    sample_customer_name: str | None = None
+    task_title: str
+    task_description: str
+
+
+class CapabilityIssueTrackingResponse(BaseModel):
+    total: int
+    high_count: int
+    affected_consultant_count: int
+    items: list[ConsultantCapabilityIssue]
+
+
 class PeriodReviewResponse(BaseModel):
     period_key: str
     period_label: str

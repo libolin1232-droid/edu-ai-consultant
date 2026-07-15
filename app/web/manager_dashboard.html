@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>主管看板</title>
-    <link rel="stylesheet" href="/static/dashboard.css?v=conversion-history-20260714" />
-    <link rel="stylesheet" href="/static/manager_dashboard.css?v=conversion-history-20260714" />
+    <link rel="stylesheet" href="/static/dashboard.css?v=capability-tracking-20260715" />
+    <link rel="stylesheet" href="/static/manager_dashboard.css?v=capability-tracking-20260715" />
   </head>
   <body>
     <main class="manager-page access-checking">
@@ -118,6 +118,27 @@
         </div>
       </section>
 
+      <section class="panel capability-panel">
+        <header>
+          <div>
+            <p class="eyebrow">Coaching Signals</p>
+            <h2>咨询师能力问题追踪</h2>
+          </div>
+          <span class="badge" id="capabilityIssueBadge">正在分析</span>
+        </header>
+        <div class="capability-toolbar">
+          <label>咨询师
+            <select id="capabilityConsultantFilter"><option value="">全部咨询师</option></select>
+          </label>
+          <label>问题类型
+            <select id="capabilityCategoryFilter"><option value="">全部类型</option></select>
+          </label>
+        </div>
+        <div id="capabilityIssueList" class="capability-issue-list">
+          <div class="empty-state">正在归纳跟进、任务、邀约和知识应用信号。</div>
+        </div>
+      </section>
+
       <section class="panel assignment-panel">
         <header>
           <div>
@@ -147,13 +168,28 @@
             <label class="wide">任务说明
               <textarea id="taskDescription" rows="3" placeholder="补充背景、处理要求或主管提醒"></textarea>
             </label>
+            <div id="assignmentContext" class="assignment-context wide hidden"></div>
             <button id="assignTaskBtn" type="submit">下发任务</button>
           </form>
           <div class="assigned-task-preview">
             <div class="preview-title">
-              <strong>当前下发/杂项任务</strong>
-              <span id="manualTaskCount">0 条未完成</span>
+              <strong>任务执行台账</strong>
+              <span id="manualTaskCount">0 条任务</span>
             </div>
+            <div class="task-ledger-filters">
+              <select id="manualTaskConsultantFilter" aria-label="按咨询师筛选任务">
+                <option value="">全部咨询师</option>
+              </select>
+              <select id="manualTaskStatusFilter" aria-label="按状态筛选任务">
+                <option value="">全部状态</option>
+                <option value="pending">待执行</option>
+                <option value="overdue">已逾期</option>
+                <option value="deferred">已延期</option>
+                <option value="resolved">已完成</option>
+                <option value="cancelled">已取消</option>
+              </select>
+            </div>
+            <div id="manualTaskSummary" class="task-ledger-summary"></div>
             <div id="manualTaskList" class="manual-task-list"></div>
           </div>
         </div>
@@ -199,6 +235,6 @@
 
       <p class="toast" id="toast"></p>
     </main>
-    <script src="/static/manager_dashboard.js?v=conversion-history-20260714"></script>
+    <script src="/static/manager_dashboard.js?v=capability-tracking-20260715"></script>
   </body>
 </html>

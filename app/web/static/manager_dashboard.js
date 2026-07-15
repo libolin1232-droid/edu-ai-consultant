@@ -2,7 +2,9 @@ const state = {
   token: localStorage.getItem("eduAiToken") || "",
   data: null,
   resolutions: [],
-  tasks: null,
+  manualTasks: null,
+  capabilityIssues: null,
+  assignmentCustomerId: null,
   currentUser: null,
   dataQuality: null,
   recoveryTracking: null,
@@ -79,6 +81,17 @@ function taskTypeLabel(type) {
 
 function resolutionStatusLabel(status) {
   return status === "deferred" ? "稍后处理" : "已处理";
+}
+
+function manualTaskStatusLabel(status) {
+  const labels = {
+    pending: "待执行",
+    overdue: "已逾期",
+    deferred: "已延期",
+    resolved: "已完成",
+    cancelled: "已取消",
+  };
+  return labels[status] || status;
 }
 
 function formatDateTime(value) {
@@ -373,29 +386,126 @@ function renderAssignmentOptions() {
   select.innerHTML = items
     .map((item) => `<option value="${item.consultant_id}">${item.consultant_name}</option>`)
     .join("");
+  [$("manualTaskConsultantFilter"), $("capabilityConsultantFilter")].forEach((filter) => {
+    const currentValue = filter.value;
+    filter.innerHTML = `<option value="">全部咨询师</option>${items
+      .map((item) => `<option value="${item.consultant_id}">${escapeHtml(item.consultant_name)}</option>`)
+      .join("")}`;
+    filter.value = currentValue;
+  });
 }
 
 function renderManualTasks() {
   const list = $("manualTaskList");
-  const manualTasks = (state.tasks?.items || []).filter((item) => item.task_type === "manual_task");
-  $("manualTaskCount").textContent = `${manualTasks.length} 条未完成`;
+  const report = state.manualTasks;
+  if (!report) {
+    $("manualTaskCount").textContent = "0 条任务";
+    $("manualTaskSummary").innerHTML = "";
+    list.innerHTML = `<div class="empty-state">暂无主管任务台账。</div>`;
+    return;
+  }
+  const consultantId = $("manualTaskConsultantFilter").value;
+  const status = $("manualTaskStatusFilter").value;
+  const manualTasks = report.items.filter(
+    (item) => (!consultantId || item.assigned_to === consultantId) && (!status || item.tracking_status === status),
+  );
+  $("manualTaskCount").textContent = `${manualTasks.length} / ${report.total} 条任务`;
+  $("manualTaskSummary").innerHTML = `
+    <span>待执行 <b>${report.pending}</b></span>
+    <span>逾期 <b>${report.overdue}</b></span>
+    <span>延期 <b>${report.deferred}</b></span>
+    <span>完成 <b>${report.resolved}</b></span>
+  `;
   if (!manualTasks.length) {
-    list.innerHTML = `<div class="empty-state">当前没有未完成的下发/杂项任务。</div>`;
+    list.innerHTML = `<div class="empty-state">当前筛选条件下没有任务。</div>`;
     return;
   }
   list.innerHTML = manualTasks
-    .slice(0, 8)
     .map((item) => {
-      const owner = item.customer_id ? `${item.parent_name} · ${item.student_grade}${item.intent_subject}` : "独立待办";
+      const customer = item.customer_id
+        ? `${escapeHtml(item.parent_name || "家长")} · ${escapeHtml(item.student_grade || "")}${escapeHtml(item.intent_subject || "")}`
+        : "独立待办";
+      const feedback = item.notes
+        ? `<p class="task-feedback"><b>${item.tracking_status === "resolved" ? "执行反馈" : "处理备注"}：</b>${escapeHtml(item.notes)}</p>`
+        : `<p class="task-feedback muted">${item.tracking_status === "resolved" ? "已完成但未填写反馈" : "尚未提交执行反馈"}</p>`;
+      const customerAction = item.customer_id
+        ? `<a href="/customer-detail?customerId=${item.customer_id}">查看客户</a>`
+        : "";
       return `
-        <article class="manual-task-preview ${item.priority} ${item.is_overdue ? "overdue" : ""}">
-          <span>${taskTypeLabel(item.task_type)} · ${item.priority === "high" ? "高优先级" : item.priority === "medium" ? "中优先级" : "低优先级"}</span>
-          <strong>${item.title}</strong>
-          <p>${owner} · ${formatDateTime(item.due_at)}</p>
+        <article class="manual-task-preview ${item.priority} ${item.tracking_status}">
+          <span>${manualTaskStatusLabel(item.tracking_status)} · ${escapeHtml(item.assignee_name)} · 截止 ${formatDateTime(item.due_at)}</span>
+          <strong>${escapeHtml(item.title)}</strong>
+          <p>${customer} · 下发人 ${escapeHtml(item.creator_name)}</p>
+          ${feedback}
+          <div class="manual-task-actions">
+            ${customerAction}
+            ${item.tracking_status === "pending" || item.tracking_status === "overdue" || item.tracking_status === "deferred" ? `<a href="/task-center?filter=manual_task&taskId=manual-${item.task_id}">查看任务</a>` : ""}
+          </div>
         </article>
       `;
     })
     .join("");
+}
+
+function renderCapabilityIssues() {
+  const report = state.capabilityIssues;
+  const list = $("capabilityIssueList");
+  if (!report) {
+    $("capabilityIssueBadge").textContent = "0 项信号";
+    list.innerHTML = `<div class="empty-state">暂无能力问题分析结果。</div>`;
+    return;
+  }
+  $("capabilityIssueBadge").textContent = `${report.affected_consultant_count} 人 · ${report.total} 项信号`;
+  const categoryFilter = $("capabilityCategoryFilter");
+  const categories = [...new Map(report.items.map((item) => [item.category, item.category_label])).entries()];
+  const currentCategory = categoryFilter.value;
+  categoryFilter.innerHTML = `<option value="">全部类型</option>${categories
+    .map(([value, label]) => `<option value="${value}">${escapeHtml(label)}</option>`)
+    .join("")}`;
+  categoryFilter.value = currentCategory;
+  const consultantId = $("capabilityConsultantFilter").value;
+  const category = categoryFilter.value;
+  const items = report.items.filter(
+    (item) => (!consultantId || item.consultant_id === consultantId) && (!category || item.category === category),
+  );
+  if (!items.length) {
+    list.innerHTML = `<div class="empty-state">当前筛选条件下没有需要追踪的能力问题。</div>`;
+    return;
+  }
+  list.innerHTML = items
+    .map((item) => `
+      <article class="capability-issue ${item.severity}">
+        <div>
+          <span>${item.severity === "high" ? "优先辅导" : "持续观察"} · ${escapeHtml(item.consultant_name)} · ${escapeHtml(item.category_label)}</span>
+          <strong>${escapeHtml(item.title)} <b>${item.issue_count}</b></strong>
+          <p>${escapeHtml(item.detail)}</p>
+          <small>建议：${escapeHtml(item.suggested_action)}</small>
+        </div>
+        <div class="capability-actions">
+          ${item.sample_customer_id ? `<a href="/customer-detail?customerId=${item.sample_customer_id}">查看示例客户</a>` : ""}
+          <button type="button" data-coaching-issue="${escapeHtml(item.issue_id)}">安排辅导</button>
+        </div>
+      </article>
+    `)
+    .join("");
+  list.querySelectorAll("[data-coaching-issue]").forEach((button) => {
+    button.addEventListener("click", () => prefillCoachingTask(button.dataset.coachingIssue));
+  });
+}
+
+function prefillCoachingTask(issueId) {
+  const issue = state.capabilityIssues?.items.find((item) => item.issue_id === issueId);
+  if (!issue) return;
+  $("assignedTo").value = issue.consultant_id;
+  $("taskPriority").value = issue.severity === "high" ? "high" : "medium";
+  $("taskTitle").value = issue.task_title;
+  $("taskDescription").value = issue.task_description;
+  state.assignmentCustomerId = issue.sample_customer_id || null;
+  const context = $("assignmentContext");
+  context.classList.remove("hidden");
+  context.innerHTML = `辅导对象：<b>${escapeHtml(issue.consultant_name)}</b> · 问题类型：${escapeHtml(issue.category_label)}${issue.sample_customer_name ? ` · 示例客户：${escapeHtml(issue.sample_customer_name)}` : ""}`;
+  document.querySelector(".assignment-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  toast("辅导任务已预填，请确认内容和截止时间后下发。");
 }
 
 function renderResolutions() {
@@ -428,20 +538,22 @@ async function loadData() {
     toast("请先从工作台登录。");
     return;
   }
-  const [dashboard, resolutions, tasks, dataQuality, recoveryTracking, conversionHistory] = await Promise.all([
+  const [dashboard, resolutions, manualTasks, dataQuality, recoveryTracking, conversionHistory, capabilityIssues] = await Promise.all([
     api("/api/v1/dashboard/manager"),
     api("/api/v1/tasks/resolutions?limit=12"),
-    api("/api/v1/tasks"),
+    api("/api/v1/tasks/manual?limit=200"),
     api("/api/v1/dashboard/data-quality"),
     api("/api/v1/dashboard/appointment-recovery"),
     api(`/api/v1/dashboard/conversion-history?days=${state.conversionDays}`),
+    api("/api/v1/dashboard/capability-issues"),
   ]);
   state.data = dashboard;
   state.resolutions = resolutions;
-  state.tasks = tasks;
+  state.manualTasks = manualTasks;
   state.dataQuality = dataQuality;
   state.recoveryTracking = recoveryTracking;
   state.conversionHistory = conversionHistory;
+  state.capabilityIssues = capabilityIssues;
   renderSummary();
   renderAssignmentOptions();
   renderManualTasks();
@@ -450,6 +562,7 @@ async function loadData() {
   renderDataQuality();
   renderRecoveryTracking();
   renderConversionHistory();
+  renderCapabilityIssues();
 }
 
 $("refreshBtn").addEventListener("click", () => loadData().catch((error) => toast(error.message)));
@@ -457,6 +570,11 @@ $("refreshBtn").addEventListener("click", () => loadData().catch((error) => toas
 document.querySelectorAll("[data-conversion-days]").forEach((button) => {
   button.addEventListener("click", () => loadConversionHistory(Number(button.dataset.conversionDays)).catch((error) => toast(error.message)));
 });
+
+$("manualTaskConsultantFilter").addEventListener("change", renderManualTasks);
+$("manualTaskStatusFilter").addEventListener("change", renderManualTasks);
+$("capabilityConsultantFilter").addEventListener("change", renderCapabilityIssues);
+$("capabilityCategoryFilter").addEventListener("change", renderCapabilityIssues);
 
 function toDatetimeLocalValue(date) {
   const pad = (value) => String(value).padStart(2, "0");
@@ -500,12 +618,16 @@ async function assignTask(event) {
         priority: $("taskPriority").value,
         due_at: new Date(dueAt).toISOString(),
         assigned_to: assignedTo,
+        customer_id: state.assignmentCustomerId,
       }),
     });
     toast("任务已下发，会出现在咨询师今日任务和待办日历。");
     $("taskTitle").value = "";
     $("taskDescription").value = "";
     $("taskPriority").value = "medium";
+    state.assignmentCustomerId = null;
+    $("assignmentContext").classList.add("hidden");
+    $("assignmentContext").textContent = "";
     setDefaultTaskDueAt();
     await loadData();
   } finally {

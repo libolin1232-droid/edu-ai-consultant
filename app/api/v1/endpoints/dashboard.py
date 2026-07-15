@@ -9,12 +9,14 @@ from app.models.user import UserRole
 from app.schemas.data_quality import DataQualityReportResponse
 from app.schemas.dashboard import (
     AppointmentRecoveryTrackingResponse,
+    CapabilityIssueTrackingResponse,
     ConversionHistoryResponse,
     DashboardOverviewResponse,
     ManagerDashboardResponse,
 )
 from app.services.data_quality_service import analyze_data_quality
 from app.services.dashboard_service import (
+    get_capability_issue_tracking,
     get_appointment_recovery_tracking,
     get_conversion_history,
     get_dashboard_overview,
@@ -46,6 +48,14 @@ def appointment_recovery_tracking(
     current_user: User = Depends(require_manager_or_admin),
 ) -> AppointmentRecoveryTrackingResponse:
     return AppointmentRecoveryTrackingResponse(**get_appointment_recovery_tracking(db=db))
+
+
+@router.get("/capability-issues", response_model=CapabilityIssueTrackingResponse)
+def capability_issue_tracking(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> CapabilityIssueTrackingResponse:
+    return CapabilityIssueTrackingResponse(**get_capability_issue_tracking(db=db))
 
 
 @router.get("/conversion-history", response_model=ConversionHistoryResponse)

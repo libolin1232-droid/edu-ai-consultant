@@ -230,6 +230,91 @@
   text-decoration: none;
 }
 
+.capability-panel {
+  margin-bottom: 18px;
+}
+
+.capability-toolbar,
+.task-ledger-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.capability-toolbar label {
+  min-width: 180px;
+}
+
+.capability-issue-list {
+  display: grid;
+  gap: 10px;
+}
+
+.capability-issue {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--amber);
+  border-radius: 8px;
+  padding: 12px;
+  background: #fffaf0;
+}
+
+.capability-issue.high {
+  border-left-color: #a74439;
+  background: #fff4f1;
+}
+
+.capability-issue span,
+.capability-issue p,
+.capability-issue small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.capability-issue strong {
+  display: block;
+  margin: 5px 0;
+}
+
+.capability-issue strong b {
+  color: #a74439;
+}
+
+.capability-issue p {
+  margin: 0 0 5px;
+  line-height: 1.55;
+}
+
+.capability-actions,
+.manual-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.capability-actions a,
+.capability-actions button,
+.manual-task-actions a {
+  border: 1px solid var(--green);
+  border-radius: 6px;
+  padding: 7px 9px;
+  color: var(--green);
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.capability-actions button {
+  color: #ffffff;
+  background: var(--green);
+}
+
 .manager-table-wrap {
   flex: 1;
   min-height: 0;
@@ -278,6 +363,37 @@
   background: #f8fbf8;
 }
 
+.task-ledger-filters select {
+  flex: 1;
+  min-width: 140px;
+}
+
+.task-ledger-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.task-ledger-summary span {
+  padding: 7px;
+  color: var(--muted);
+  background: #ffffff;
+  font-size: 12px;
+  text-align: center;
+}
+
+.task-ledger-summary b {
+  color: var(--text);
+}
+
+.assignment-context {
+  border-left: 3px solid var(--green);
+  padding: 8px 10px;
+  color: var(--muted);
+  background: #f0f8f2;
+  font-size: 12px;
+}
+
 .preview-title {
   display: flex;
   justify-content: space-between;
@@ -324,6 +440,31 @@
 
 .manual-task-preview p {
   margin: 0;
+}
+
+.manual-task-preview.resolved {
+  border-left-color: var(--green);
+  background: #f2f8f3;
+}
+
+.manual-task-preview.deferred {
+  border-left-color: var(--amber);
+  background: #fff8eb;
+}
+
+.manual-task-preview .task-feedback {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  line-height: 1.5;
+}
+
+.manual-task-preview .task-feedback.muted {
+  color: #8b7966;
+}
+
+.manual-task-actions {
+  margin-top: 8px;
 }
 
 .resolution-panel {
@@ -429,6 +570,15 @@
   .resolution-item {
     display: grid;
     grid-template-columns: 1fr;
+  }
+
+  .capability-issue {
+    grid-template-columns: 1fr;
+  }
+
+  .capability-actions,
+  .manual-task-actions {
+    justify-content: flex-start;
   }
 
   .resolution-side {

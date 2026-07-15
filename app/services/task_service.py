@@ -2,7 +2,7 @@ from datetime import datetime, time, timezone
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.models.appointment import AppointmentStatus, CustomerAppointment
 from app.models.customer import Customer, CustomerStage
@@ -10,7 +10,15 @@ from app.models.followup import CustomerFollowup
 from app.models.manual_task import ManualTask, ManualTaskStatus
 from app.models.task_resolution import CustomerTaskResolution, TaskResolutionStatus
 from app.models.user import User, UserRole
-from app.schemas.task import ManualTaskCreate, ManualTaskUpdate, TaskCenterResponse, TaskItemResponse, TaskResolutionResponse, TaskResolveRequest
+from app.schemas.task import (
+    ManualTaskCreate,
+    ManualTaskTrackingResponse,
+    ManualTaskUpdate,
+    TaskCenterResponse,
+    TaskItemResponse,
+    TaskResolutionResponse,
+    TaskResolveRequest,
+)
 
 
 TERMINAL_STAGES = {CustomerStage.WON, CustomerStage.LOST}
@@ -65,6 +73,8 @@ def _manual_task_to_item(task: ManualTask, customer: Customer | None, now: datet
         due_at=task.due_at,
         source_id=task.task_id,
         source_type="manual_task",
+        assigned_to=task.assigned_to,
+        created_by=task.created_by,
         is_overdue=due_at is not None and due_at < start_of_day and task.deferred_until is None,
         **base,
     )
@@ -321,8 +331,6 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
             if deferred_until is not None and deferred_until > _naive(now):
                 continue
         customer = manual_customers.get(manual_task.customer_id)
-        if customer and customer.current_stage in TERMINAL_STAGES:
-            continue
         items.append(_manual_task_to_item(manual_task, customer, now))
 
     priority_rank = {"high": 0, "medium": 1, "low": 2}
@@ -353,6 +361,8 @@ def resolve_task(
         manual_task = db.get(ManualTask, task.source_id)
         if not manual_task or not _can_manage_manual_task(current_user, manual_task):
             return None
+        if payload.status == TaskResolutionStatus.RESOLVED and not (payload.notes or "").strip():
+            raise ValueError("完成主管下发任务时请填写执行结果。")
         manual_task.notes = payload.notes
         if payload.status == TaskResolutionStatus.RESOLVED:
             manual_task.status = ManualTaskStatus.RESOLVED
@@ -450,6 +460,74 @@ def update_manual_task(db: Session, current_user: User, task_id: UUID, payload: 
     db.commit()
     db.refresh(task)
     return task
+
+
+def list_manual_task_tracking(
+    db: Session,
+    assigned_to: UUID | None = None,
+    status_filter: ManualTaskStatus | None = None,
+    limit: int = 100,
+) -> ManualTaskTrackingResponse:
+    assignee = aliased(User)
+    creator = aliased(User)
+    stmt = (
+        select(ManualTask, assignee, creator, Customer)
+        .join(assignee, assignee.user_id == ManualTask.assigned_to)
+        .join(creator, creator.user_id == ManualTask.created_by)
+        .outerjoin(Customer, Customer.customer_id == ManualTask.customer_id)
+        .order_by(ManualTask.updated_at.desc(), ManualTask.due_at.desc())
+    )
+    if assigned_to:
+        stmt = stmt.where(ManualTask.assigned_to == assigned_to)
+    if status_filter:
+        stmt = stmt.where(ManualTask.status == status_filter)
+    rows = db.execute(stmt.limit(limit)).all()
+    now = datetime.now(timezone.utc)
+    items = []
+    for task, assigned_user, creator_user, customer in rows:
+        is_overdue = (
+            task.status == ManualTaskStatus.PENDING
+            and _naive(task.due_at) is not None
+            and _naive(task.due_at) < _naive(now)
+        )
+        tracking_status = "overdue" if is_overdue else task.status.value
+        items.append(
+            {
+                "task_id": task.task_id,
+                "title": task.title,
+                "description": task.description,
+                "priority": task.priority,
+                "status": task.status,
+                "tracking_status": tracking_status,
+                "due_at": task.due_at,
+                "assigned_to": task.assigned_to,
+                "assignee_name": assigned_user.name,
+                "created_by": task.created_by,
+                "creator_name": creator_user.name,
+                "customer_id": task.customer_id,
+                "parent_name": customer.parent_name if customer else None,
+                "student_name": customer.student_name if customer else None,
+                "student_grade": customer.student_grade if customer else None,
+                "intent_subject": customer.intent_subject if customer else None,
+                "completed_at": task.completed_at,
+                "deferred_until": task.deferred_until,
+                "notes": task.notes,
+                "is_overdue": is_overdue,
+                "created_at": task.created_at,
+                "updated_at": task.updated_at,
+            }
+        )
+    rank = {"overdue": 0, "pending": 1, "deferred": 2, "resolved": 3, "cancelled": 4}
+    items.sort(key=lambda item: (rank.get(item["tracking_status"], 9), _naive(item["due_at"]) or datetime.max))
+    return ManualTaskTrackingResponse(
+        total=len(items),
+        pending=sum(item["tracking_status"] == "pending" for item in items),
+        overdue=sum(item["tracking_status"] == "overdue" for item in items),
+        deferred=sum(item["tracking_status"] == "deferred" for item in items),
+        resolved=sum(item["tracking_status"] == "resolved" for item in items),
+        cancelled=sum(item["tracking_status"] == "cancelled" for item in items),
+        items=items,
+    )
 
 
 def list_task_resolutions(

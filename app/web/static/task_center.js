@@ -112,7 +112,7 @@ function renderTasks() {
           </div>
           <div class="task-action">
             ${customerActions}
-            <button class="resolve-btn" data-task-id="${item.task_id}" data-task-type="${item.task_type}" type="button">${item.task_type === "appointment_recovery" ? "完成挽回" : "已处理"}</button>
+            <button class="resolve-btn" data-task-id="${item.task_id}" data-task-type="${item.task_type}" type="button">${item.task_type === "appointment_recovery" ? "完成挽回" : item.task_type === "manual_task" ? "提交执行结果" : "已处理"}</button>
             <button class="defer-btn ghost" data-task-id="${item.task_id}" type="button">${item.task_type === "appointment_recovery" ? "安排稍后" : "稍后"}</button>
           </div>
         </article>
@@ -129,9 +129,18 @@ function renderTasks() {
 
 async function resolveTask(taskId, taskType) {
   const isRecovery = taskType === "appointment_recovery";
-  const notes = window.prompt(isRecovery ? "请填写挽回处理结果（必填）：" : "处理备注（可留空）：", "");
+  const isManualTask = taskType === "manual_task";
+  const notes = window.prompt(
+    isRecovery
+      ? "请填写挽回处理结果（必填）："
+      : isManualTask
+        ? "请填写任务执行结果（必填）："
+        : "处理备注（可留空）：",
+    "",
+  );
   if (notes === null) return;
   if (isRecovery && !notes.trim()) throw new Error("完成邀约挽回时请填写处理结果。");
+  if (isManualTask && !notes.trim()) throw new Error("完成主管下发任务时请填写执行结果。");
   await api(`/api/v1/tasks/${encodeURIComponent(taskId)}/resolve`, {
     method: "POST",
     body: JSON.stringify({
@@ -139,7 +148,13 @@ async function resolveTask(taskId, taskType) {
       notes: notes.trim() || null,
     }),
   });
-  toast(isRecovery ? "邀约挽回已完成，主管可查看处理结果。" : "任务已标记为已处理。");
+  toast(
+    isRecovery
+      ? "邀约挽回已完成，主管可查看处理结果。"
+      : isManualTask
+        ? "执行结果已提交，主管可在任务台账查看。"
+        : "任务已标记为已处理。",
+  );
   await loadTasks();
 }
 
