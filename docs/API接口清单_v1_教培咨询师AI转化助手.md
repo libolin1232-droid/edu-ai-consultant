@@ -940,3 +940,31 @@
 - 跟进工作台为每次保存生成内部提交标识。
 - 如果网络中断或后续步骤失败，相同提交标识再次调用时返回原跟进记录，不新增重复记录。
 - 跟进保存、AI 建议生成和任务完成在页面上分别反馈；AI 或任务失败只重试对应步骤。
+
+## 2026-07-15 飞书通知中心接口
+
+以下接口仅限主管、校长和管理员。通知默认处于 `preview` 安全模式，不会调用飞书开放平台。
+
+### 查询飞书配置状态
+
+- `GET /api/v1/notifications/config`
+- 返回当前模式、App ID/Secret 是否已配置及是否具备真实发送条件，不返回密钥原文。
+
+### 生成通知预览
+
+- `POST /api/v1/notifications/preview`
+- 请求体 `scenes` 可选择 `overdue_followup`、`appointment_reminder`、`appointment_recovery`、`manager_daily_report`。
+- 逾期和挽回复用任务中心实时判断，邀约前提醒读取未来 24 小时正式邀约，主管日报复用团队看板指标。
+- 返回接收人、消息正文、业务来源、飞书绑定状态和无法发送原因，不写发送记录。
+
+### 记录预览或确认发送
+
+- `POST /api/v1/notifications/dispatch`
+- `confirm_live=false`：仅记录本次预览，不请求飞书。
+- `confirm_live=true`：只有 `FEISHU_NOTIFICATION_MODE=live` 且 App ID/Secret 均已配置时才允许请求飞书。
+- 真实发送按 `dedupe_key` 去重；缺少真实 `open_id`、重复发送、飞书错误都会保留明确状态和原因。
+
+### 查询发送记录
+
+- `GET /api/v1/notifications/deliveries?limit=100`
+- 返回 `preview`、`sent`、`failed`、`skipped` 状态及飞书消息编号、错误原因和时间。

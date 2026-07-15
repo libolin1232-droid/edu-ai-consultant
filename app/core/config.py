@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     secret_key: str = "change-me"
     access_token_expire_minutes: int = 1440
     database_url: str = "sqlite:///./local.db"
+    feishu_app_id: str | None = None
+    feishu_app_secret: str | None = None
+    feishu_notification_mode: str = "preview"
+    feishu_api_base_url: str = "https://open.feishu.cn"
 
     model_config = SettingsConfigDict(
         env_file=".env",

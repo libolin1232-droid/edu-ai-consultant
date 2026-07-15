@@ -1,0 +1,183 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.db.base  # noqa: F401
+from app.api.deps import get_db
+from app.core.security import hash_password
+from app.db.base_class import Base
+from app.main import app
+from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
+from app.models.customer import Customer, CustomerStage, LeadSource
+from app.models.followup import CustomerFollowup, FollowupChannel, PrimaryObjection
+from app.models.user import User, UserRole, UserStatus
+
+
+class NotificationFlowTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        self.session_factory = sessionmaker(bind=self.engine, autoflush=False, autocommit=False, future=True)
+        Base.metadata.create_all(self.engine)
+        db = self.session_factory()
+        manager = User(
+            name="Notification Manager",
+            mobile="13820000001",
+            role=UserRole.CONSULTANT_MANAGER,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("manager-test"),
+            feishu_open_id="ou_real_manager",
+        )
+        consultant = User(
+            name="Notification Consultant",
+            mobile="13820000000",
+            role=UserRole.CONSULTANT,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("consultant-test"),
+            feishu_open_id="ou_real_consultant",
+        )
+        db.add_all([manager, consultant])
+        db.commit()
+        db.refresh(consultant)
+        customer = Customer(
+            parent_name="Reminder Parent",
+            student_name="Reminder Student",
+            student_grade="Grade 7",
+            intent_subject="English",
+            lead_source=LeadSource.AD_LEAD,
+            phone="13920000000",
+            current_stage=CustomerStage.CONTACTED_WAIT_INVITE,
+            owner_id=consultant.user_id,
+        )
+        db.add(customer)
+        db.commit()
+        db.refresh(customer)
+        now = datetime.now(timezone.utc)
+        db.add(
+            CustomerFollowup(
+                customer_id=customer.customer_id,
+                consultant_id=consultant.user_id,
+                followup_time=now - timedelta(days=3),
+                channel=FollowupChannel.PHONE,
+                is_valid_contact=True,
+                stage_at_followup=CustomerStage.CONTACTED_WAIT_INVITE,
+                surface_feedback="Needs more details",
+                primary_objection=PrimaryObjection.NEED_CONSIDERATION,
+                next_action="Confirm schedule",
+                next_followup_at=now - timedelta(days=1),
+            )
+        )
+        db.add_all(
+            [
+                CustomerAppointment(
+                    customer_id=customer.customer_id,
+                    consultant_id=consultant.user_id,
+                    appointment_type=AppointmentType.VISIT,
+                    scheduled_at=now + timedelta(hours=2),
+                    status=AppointmentStatus.SCHEDULED,
+                ),
+                CustomerAppointment(
+                    customer_id=customer.customer_id,
+                    consultant_id=consultant.user_id,
+                    appointment_type=AppointmentType.TRIAL,
+                    scheduled_at=now - timedelta(days=1),
+                    status=AppointmentStatus.NO_SHOW,
+                ),
+            ]
+        )
+        db.commit()
+        db.close()
+
+        session_factory = self.session_factory
+
+        def override_get_db():
+            test_db = session_factory()
+            try:
+                yield test_db
+            finally:
+                test_db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        self.client = TestClient(app)
+
+    def tearDown(self) -> None:
+        self.client.close()
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(self.engine)
+        self.engine.dispose()
+
+    def headers(self, mobile: str, password: str) -> dict[str, str]:
+        response = self.client.post("/api/v1/auth/login", json={"mobile": mobile, "password": password})
+        self.assertEqual(response.status_code, 200, response.text)
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    def manager_headers(self) -> dict[str, str]:
+        return self.headers("13820000001", "manager-test")
+
+    def test_preview_uses_connected_business_data(self) -> None:
+        response = self.client.post(
+            "/api/v1/notifications/preview",
+            headers=self.manager_headers(),
+            json={"scenes": ["overdue_followup", "appointment_reminder", "appointment_recovery", "manager_daily_report"]},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        items = response.json()
+        scenes = {item["scene"] for item in items}
+        self.assertEqual(
+            scenes,
+            {"overdue_followup", "appointment_reminder", "appointment_recovery", "manager_daily_report"},
+        )
+        self.assertTrue(all(item["can_send"] for item in items))
+        self.assertTrue(any("Reminder Parent" in item["content"] for item in items))
+
+    def test_preview_history_permissions_and_live_guard(self) -> None:
+        manager_headers = self.manager_headers()
+        dispatch = self.client.post(
+            "/api/v1/notifications/dispatch",
+            headers=manager_headers,
+            json={"scenes": ["manager_daily_report"], "confirm_live": False},
+        )
+        self.assertEqual(dispatch.status_code, 200, dispatch.text)
+        self.assertGreaterEqual(dispatch.json()["previewed"], 1)
+
+        history = self.client.get("/api/v1/notifications/deliveries", headers=manager_headers)
+        self.assertEqual(history.status_code, 200, history.text)
+        self.assertGreaterEqual(len(history.json()), 1)
+
+        live = self.client.post(
+            "/api/v1/notifications/dispatch",
+            headers=manager_headers,
+            json={"scenes": ["manager_daily_report"], "confirm_live": True},
+        )
+        self.assertEqual(live.status_code, 409, live.text)
+
+        consultant_headers = self.headers("13820000000", "consultant-test")
+        forbidden = self.client.post(
+            "/api/v1/notifications/preview",
+            headers=consultant_headers,
+            json={"scenes": ["overdue_followup"]},
+        )
+        self.assertEqual(forbidden.status_code, 403, forbidden.text)
+
+    def test_notification_page_contract(self) -> None:
+        page = self.client.get("/notification-center")
+        script = self.client.get("/static/notification_center.js")
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(script.status_code, 200)
+        html = page.content.decode("utf-8")
+        javascript = script.content.decode("utf-8")
+        self.assertIn('id="sendLiveBtn"', html)
+        self.assertIn('href="/task-center"', html)
+        self.assertIn("/api/v1/notifications/preview", javascript)
+        self.assertIn("/api/v1/notifications/dispatch", javascript)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -470,6 +470,33 @@ MVP 建议至少包含以下 8 张核心表：
 - “复制”表示咨询师取用了内容，“采纳”表示咨询师明确认可本条建议。
 - 后续可将事件与客户成交、流失结果关联，计算知识条目的实际转化贡献。
 
+### 4.10 `notification_deliveries` 通知发送记录表
+
+用途：保存飞书通知预览、真实发送、跳过和失败记录，支持运营检查、问题定位和防重复发送。
+
+当前字段：
+
+- `notification_id` UUID PK
+- `scene` ENUM NOT NULL：逾期跟进、邀约前提醒、爽约挽回、主管日报
+- `recipient_user_id` UUID NOT NULL FK -> users.user_id
+- `recipient_open_id` VARCHAR NULL
+- `title` VARCHAR NOT NULL
+- `content` TEXT NOT NULL
+- `status` ENUM NOT NULL：`preview`、`sent`、`failed`、`skipped`
+- `source_type` VARCHAR NULL
+- `source_id` VARCHAR NULL
+- `dedupe_key` VARCHAR NOT NULL INDEX
+- `sent_at` TIMESTAMP NULL
+- `response_message_id` VARCHAR NULL
+- `error_message` TEXT NULL
+- `created_at`、`updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+
+- 不保存 App Secret 或访问凭证。
+- 真实发送前按 `dedupe_key` 查询已发送记录，避免同一业务提醒重复推送。
+- 演示 `open_id`、未绑定账号和开放平台错误都必须保留可检查原因。
+
 ## 5. 表关系说明
 
 ### 5.1 一对多关系
@@ -478,6 +505,7 @@ MVP 建议至少包含以下 8 张核心表：
 - 一个 `customer` 可以拥有多个 `customer_stage_logs`
 - 一个 `customer_followup` 可以拥有多个 `ai_suggestions`
 - 一个 `knowledge_item` 可以拥有多个 `knowledge_usage_events`
+- 一个 `user` 可以拥有多个 `notification_deliveries`
 
 ### 5.2 多对多关系
 - 一个 `customer_followup` 可以关联多个 `subject_knowledge_assets`

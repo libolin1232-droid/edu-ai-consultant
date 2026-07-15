@@ -7,6 +7,7 @@ from app.models.followup import CustomerFollowup
 from app.models.knowledge import KnowledgeItem
 from app.models.knowledge_usage import KnowledgeUsageEvent
 from app.models.manual_task import ManualTask
+from app.models.notification import NotificationDelivery
 from app.models.task_resolution import CustomerTaskResolution
 from app.models.user import User
 
@@ -21,6 +22,7 @@ __all__ = [
     "KnowledgeItem",
     "KnowledgeUsageEvent",
     "ManualTask",
+    "NotificationDelivery",
     "CustomerTaskResolution",
     "User",
 ]

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>飞书通知中心</title>
+    <link rel="stylesheet" href="/static/dashboard.css?v=notification-center-20260715" />
+    <link rel="stylesheet" href="/static/notification_center.css?v=notification-center-20260715" />
+  </head>
+  <body>
+    <main class="notification-page access-checking">
+      <header class="page-header">
+        <div><p class="eyebrow">Notification Operations</p><h1>飞书通知中心</h1></div>
+        <nav class="top-actions" aria-label="通知中心导航">
+          <a href="/manager-dashboard">主管看板</a><a href="/task-center">任务中心</a>
+          <button id="refreshBtn" type="button">刷新</button>
+        </nav>
+      </header>
+      <section id="accessDenied" class="access-denied hidden">
+        <h2>当前账号没有管理权限</h2><a href="/demo">返回工作台</a>
+      </section>
+      <div id="notificationContent">
+        <section class="summary-grid" aria-label="通知状态概览">
+          <article><span>发送模式</span><strong id="modeMetric">读取中</strong></article>
+          <article><span>本次候选</span><strong id="candidateMetric">0</strong></article>
+          <article><span>待绑定账号</span><strong id="blockedMetric">0</strong></article>
+          <article><span>历史记录</span><strong id="historyMetric">0</strong></article>
+        </section>
+        <section class="notification-toolbar">
+          <div class="scene-picker" aria-label="通知场景">
+            <label><input type="checkbox" value="overdue_followup" checked />逾期跟进</label>
+            <label><input type="checkbox" value="appointment_reminder" checked />邀约前提醒</label>
+            <label><input type="checkbox" value="appointment_recovery" checked />爽约挽回</label>
+            <label><input type="checkbox" value="manager_daily_report" checked />主管日报</label>
+          </div>
+          <div class="command-row">
+            <button id="previewBtn" class="primary" type="button">生成预览</button>
+            <button id="recordPreviewBtn" type="button">记录预览</button>
+            <button id="sendLiveBtn" class="danger" type="button" disabled>确认发送</button>
+          </div>
+        </section>
+        <p id="statusMessage" class="status-message" role="status"></p>
+        <section class="content-section">
+          <header><div><p class="eyebrow">Preview</p><h2>本次通知</h2></div></header>
+          <div id="candidateList" class="notification-list empty-state">尚未生成预览</div>
+        </section>
+        <section class="content-section">
+          <header><div><p class="eyebrow">Delivery History</p><h2>发送记录</h2></div></header>
+          <div id="deliveryList" class="delivery-list empty-state">暂无通知记录</div>
+        </section>
+      </div>
+    </main>
+    <script src="/static/notification_center.js?v=notification-center-20260715"></script>
+  </body>
+</html>

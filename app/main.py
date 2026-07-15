@@ -56,6 +56,10 @@ def create_application() -> FastAPI:
     def knowledge_admin_page() -> FileResponse:
         return FileResponse(WEB_DIR / "knowledge_admin.html")
 
+    @app.get("/notification-center", include_in_schema=False)
+    def notification_center_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "notification_center.html")
+
     return app
 
 

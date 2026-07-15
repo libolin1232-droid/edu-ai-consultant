@@ -1,6 +1,17 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import ai_suggestions, appointments, auth, customers, dashboard, followups, knowledge, tasks, users
+from app.api.v1.endpoints import (
+    ai_suggestions,
+    appointments,
+    auth,
+    customers,
+    dashboard,
+    followups,
+    knowledge,
+    notifications,
+    tasks,
+    users,
+)
 
 api_router = APIRouter()
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
@@ -12,3 +23,4 @@ api_router.include_router(ai_suggestions.router, prefix="/ai", tags=["ai"])
 api_router.include_router(knowledge.router, prefix="/knowledge", tags=["knowledge"])
 api_router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboard"])
 api_router.include_router(tasks.router, prefix="/tasks", tags=["tasks"])
+api_router.include_router(notifications.router, prefix="/notifications", tags=["notifications"])
