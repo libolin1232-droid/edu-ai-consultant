@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from uuid import UUID
 
@@ -297,6 +298,122 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         self.assertIn("导入提示", imported.review_notes)
         self.assertIn("保证提分", imported.review_notes)
         db.close()
+
+    def test_import_publish_ai_reference_and_adoption_work_as_one_flow(self) -> None:
+        manager_headers = self.headers("13850000001", "manager-test")
+        consultant_headers = self.headers("13850000000", "consultant-test")
+        customer = self.client.post(
+            "/api/v1/customers",
+            headers=consultant_headers,
+            json={
+                "parent_name": "End-to-end Parent",
+                "student_name": "End-to-end Student",
+                "student_grade": "初二",
+                "intent_subject": "数学",
+                "lead_source": "ad_lead",
+                "phone": "13950000000",
+                "current_school": "端到端测试中学",
+                "current_score_level": "方程基础薄弱",
+            },
+        )
+        self.assertEqual(customer.status_code, 201, customer.text)
+        customer_id = customer.json()["customer_id"]
+
+        csv_content = (
+            "item_type,title,category,grade,subject,content,source_file,priority\n"
+            "subject,初二数学方程诊断验收资料,学科诊断,初二,数学,先判断等式概念再检查移项和计算错误,教研验收资料,P1\n"
+        ).encode("utf-8")
+        imported = self.client.post(
+            "/api/v1/knowledge/import/file-apply",
+            headers=manager_headers,
+            files={"file": ("acceptance.csv", csv_content, "text/csv")},
+        )
+        self.assertEqual(imported.status_code, 200, imported.text)
+        batch_id = imported.json()["batch_id"]
+        queue = self.client.get(
+            f"/api/v1/knowledge/review/queue?batch_id={batch_id}",
+            headers=manager_headers,
+        )
+        knowledge_id = queue.json()["items"][0]["knowledge_id"]
+
+        recommendation_payload = {"customer_id": customer_id, "limit": 10}
+        before_publish = self.client.post(
+            "/api/v1/knowledge/recommendations",
+            headers=consultant_headers,
+            json=recommendation_payload,
+        )
+        self.assertNotIn(
+            knowledge_id,
+            {item["knowledge_id"] for item in before_publish.json()["items"]},
+        )
+
+        approved = self.client.post(
+            f"/api/v1/knowledge/review/{knowledge_id}/decision",
+            headers=manager_headers,
+            json={"decision": "approve", "notes": "端到端验收通过"},
+        )
+        self.assertEqual(approved.status_code, 200, approved.text)
+        published = self.client.post(
+            "/api/v1/knowledge/review/publish",
+            headers=manager_headers,
+            json={"knowledge_ids": [knowledge_id]},
+        )
+        self.assertEqual(published.json()["published"], 1)
+
+        after_publish = self.client.post(
+            "/api/v1/knowledge/recommendations",
+            headers=consultant_headers,
+            json=recommendation_payload,
+        )
+        self.assertIn(
+            knowledge_id,
+            {item["knowledge_id"] for item in after_publish.json()["items"]},
+        )
+
+        now = datetime.now(timezone.utc)
+        followup = self.client.post(
+            "/api/v1/followups",
+            headers=consultant_headers,
+            json={
+                "customer_id": customer_id,
+                "followup_time": now.isoformat(),
+                "channel": "phone",
+                "is_valid_contact": True,
+                "stage_at_followup": "first_contact",
+                "surface_feedback": "家长希望先了解孩子方程薄弱点。",
+                "primary_objection": "price_high",
+                "communication_summary": "需要先建立学科诊断价值。",
+                "next_action": "发送诊断说明并预约测评",
+                "next_followup_at": (now + timedelta(days=1)).isoformat(),
+            },
+        )
+        self.assertEqual(followup.status_code, 201, followup.text)
+        followup_id = followup.json()["followup_id"]
+        suggestion = self.client.post(
+            f"/api/v1/ai/followups/{followup_id}/suggestions",
+            headers=consultant_headers,
+        )
+        self.assertEqual(suggestion.status_code, 201, suggestion.text)
+        suggestion_body = suggestion.json()
+        self.assertIn(
+            knowledge_id,
+            {item["knowledge_id"] for item in suggestion_body["referenced_knowledge"]},
+        )
+
+        adopted = self.client.post(
+            f"/api/v1/knowledge/{knowledge_id}/usage-events",
+            headers=consultant_headers,
+            json={
+                "event_type": "adopted",
+                "customer_id": customer_id,
+                "followup_id": followup_id,
+                "suggestion_id": suggestion_body["suggestion_id"],
+            },
+        )
+        self.assertEqual(adopted.status_code, 201, adopted.text)
+        usage = self.client.get("/api/v1/knowledge/usage-summary", headers=manager_headers)
+        summary = {item["knowledge_id"]: item for item in usage.json()["items"]}
+        self.assertEqual(summary[knowledge_id]["adopted_count"], 1)
 
     def test_csv_upload_preview_validates_rows_and_imports_only_valid_items(self) -> None:
         manager_headers = self.headers("13850000001", "manager-test")
