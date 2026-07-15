@@ -46,6 +46,7 @@ def main() -> None:
     try:
         for account in DEMO_ACCOUNTS:
             user = db.scalar(select(User).where(User.mobile == account["mobile"]))
+            is_new_user = user is None
             if not user:
                 user = User(mobile=account["mobile"])
                 db.add(user)
@@ -53,8 +54,9 @@ def main() -> None:
             user.role = account["role"]
             user.status = UserStatus.ACTIVE
             user.password_hash = hash_password(account["password"])
-            user.feishu_open_id = account["feishu_open_id"]
-            user.feishu_union_id = account["feishu_union_id"]
+            if is_new_user:
+                user.feishu_open_id = account["feishu_open_id"]
+                user.feishu_union_id = account["feishu_union_id"]
             print(f'Demo user ready: {account["mobile"]} / {account["password"]} / {account["role"].value}')
         db.commit()
     finally:

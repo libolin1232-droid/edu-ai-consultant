@@ -2,23 +2,32 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.db.base  # noqa: F401
 from app.api.deps import get_db
+from app.core.config import settings
 from app.core.security import hash_password
 from app.db.base_class import Base
 from app.main import app
 from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
 from app.models.customer import Customer, CustomerStage, LeadSource
 from app.models.followup import CustomerFollowup, FollowupChannel, PrimaryObjection
+from app.models.notification import NotificationDelivery, NotificationStatus
 from app.models.user import User, UserRole, UserStatus
+from app.services.notification_service import build_due_notification_candidates
 
 
 class NotificationFlowTestCase(unittest.TestCase):
     def setUp(self) -> None:
+        self.original_feishu_mode = settings.feishu_notification_mode
+        self.original_feishu_app_id = settings.feishu_app_id
+        self.original_feishu_app_secret = settings.feishu_app_secret
+        settings.feishu_notification_mode = "preview"
+        settings.feishu_app_id = None
+        settings.feishu_app_secret = None
         self.engine = create_engine(
             "sqlite://",
             connect_args={"check_same_thread": False},
@@ -112,6 +121,9 @@ class NotificationFlowTestCase(unittest.TestCase):
         app.dependency_overrides.clear()
         Base.metadata.drop_all(self.engine)
         self.engine.dispose()
+        settings.feishu_notification_mode = self.original_feishu_mode
+        settings.feishu_app_id = self.original_feishu_app_id
+        settings.feishu_app_secret = self.original_feishu_app_secret
 
     def headers(self, mobile: str, password: str) -> dict[str, str]:
         response = self.client.post("/api/v1/auth/login", json={"mobile": mobile, "password": password})
@@ -177,6 +189,35 @@ class NotificationFlowTestCase(unittest.TestCase):
         self.assertIn('href="/task-center"', html)
         self.assertIn("/api/v1/notifications/preview", javascript)
         self.assertIn("/api/v1/notifications/dispatch", javascript)
+
+    def test_due_scan_excludes_already_sent_and_unbound_messages(self) -> None:
+        db = self.session_factory()
+        manager = db.scalar(select(User).where(User.role == UserRole.CONSULTANT_MANAGER))
+        self.assertIsNotNone(manager)
+        now = datetime.now(timezone.utc)
+        candidates = build_due_notification_candidates(db, manager, now=now)
+        self.assertTrue(candidates)
+        self.assertTrue(all(item.blocked_reason is None for item in candidates))
+
+        target = candidates[0]
+        db.add(
+            NotificationDelivery(
+                scene=target.scene,
+                recipient_user_id=target.recipient.user_id,
+                recipient_open_id=target.recipient.feishu_open_id,
+                title=target.title,
+                content=target.content,
+                status=NotificationStatus.SENT,
+                source_type=target.source_type,
+                source_id=target.source_id,
+                dedupe_key=target.dedupe_key,
+                sent_at=now,
+            )
+        )
+        db.commit()
+        remaining = build_due_notification_candidates(db, manager, now=now)
+        self.assertNotIn(target.dedupe_key, {item.dedupe_key for item in remaining})
+        db.close()
 
 
 if __name__ == "__main__":

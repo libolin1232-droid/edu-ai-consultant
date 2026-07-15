@@ -248,6 +248,34 @@ def build_notification_candidates(
     return candidates
 
 
+def build_due_notification_candidates(
+    db: Session,
+    current_user: User,
+    now: datetime | None = None,
+) -> list[NotificationCandidate]:
+    now = now or datetime.now(timezone.utc)
+    scenes = [
+        NotificationScene.OVERDUE_FOLLOWUP,
+        NotificationScene.APPOINTMENT_REMINDER,
+        NotificationScene.APPOINTMENT_RECOVERY,
+    ]
+    if now.astimezone(CHINA_TZ).hour >= 9:
+        scenes.append(NotificationScene.MANAGER_DAILY_REPORT)
+    candidates = build_notification_candidates(db, current_user, scenes, now=now)
+    sendable = [candidate for candidate in candidates if candidate.blocked_reason is None]
+    if not sendable:
+        return []
+    sent_keys = set(
+        db.scalars(
+            select(NotificationDelivery.dedupe_key).where(
+                NotificationDelivery.dedupe_key.in_([item.dedupe_key for item in sendable]),
+                NotificationDelivery.status == NotificationStatus.SENT,
+            )
+        ).all()
+    )
+    return [candidate for candidate in sendable if candidate.dedupe_key not in sent_keys]
+
+
 def candidate_to_dict(candidate: NotificationCandidate) -> dict:
     blocked_reason = candidate.blocked_reason
     return {
