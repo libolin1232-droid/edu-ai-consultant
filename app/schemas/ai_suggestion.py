@@ -33,6 +33,12 @@ class AISuggestionResponse(BaseModel):
     recommended_script: str | None = None
     confidence_feedback: str | None = None
     knowledge_tip: str | None = None
+    model_provider: str | None = None
+    model_name: str | None = None
+    prompt_version: str | None = None
+    latency_ms: int | None = None
+    token_input: int | None = None
+    token_output: int | None = None
     raw_json: dict
     referenced_knowledge: list[ReferencedKnowledgeItem] = Field(default_factory=list)
     status: AISuggestionStatus

@@ -1,12 +1,31 @@
 from datetime import datetime, timezone
+import re
+from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.ai_suggestion import AISuggestion, AISuggestionStatus, AISuggestionType
 from app.models.customer import Customer
 from app.models.followup import CustomerFollowup, PrimaryObjection
 from app.models.knowledge import KnowledgeItem
+from app.services.ai_model_service import (
+    ModelSuggestionInput,
+    SuggestionModelGateway,
+    configured_model_gateway,
+    merge_model_enhancement,
+    request_model_enhancement,
+)
 from app.services.knowledge_service import recommend_knowledge_items
+
+
+PHONE_PATTERN = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
+EMAIL_PATTERN = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
+
+
+def _redact_free_text(value: str) -> str:
+    redacted = PHONE_PATTERN.sub("[手机号已隐藏]", value)
+    return EMAIL_PATTERN.sub("[邮箱已隐藏]", redacted)
 
 
 def _customer_context(db: Session, followup: CustomerFollowup) -> dict[str, str]:
@@ -139,10 +158,10 @@ def _knowledge_reference(item: KnowledgeItem) -> dict[str, str | list[str] | boo
 
 def _apply_knowledge_context(
     db: Session,
-    raw_json: dict[str, str | None],
+    raw_json: dict[str, Any],
     objection: PrimaryObjection,
     context: dict[str, str],
-) -> dict[str, str | None]:
+) -> dict[str, Any]:
     matched_items = recommend_knowledge_items(
         db=db,
         grade=context["grade"],
@@ -170,7 +189,58 @@ def _apply_knowledge_context(
     return raw_json
 
 
-def generate_followup_suggestion(db: Session, followup: CustomerFollowup) -> AISuggestion:
+def build_model_suggestion_input(
+    followup: CustomerFollowup,
+    context: dict[str, str],
+    rule_result: dict[str, Any],
+) -> ModelSuggestionInput:
+    knowledge_fields = {
+        "knowledge_id",
+        "item_type",
+        "title",
+        "category",
+        "grade",
+        "subject",
+        "objection",
+        "talking_points",
+        "script",
+        "source_file",
+    }
+    knowledge = [
+        {key: value for key, value in item.items() if key in knowledge_fields}
+        for item in rule_result.get("matched_knowledge", [])
+    ]
+    return ModelSuggestionInput(
+        primary_objection=followup.primary_objection.value,
+        followup_summary=_redact_free_text(
+            followup.communication_summary or followup.surface_feedback
+        ),
+        customer_context={
+            "grade": context["grade"],
+            "subject": context["subject"],
+            "score_level": context["score_level"],
+        },
+        rule_suggestion={
+            "conflict_warning": rule_result.get("conflict_warning"),
+            "strategy_direction": rule_result.get("strategy_direction"),
+            "recommended_script": rule_result.get("recommended_script"),
+            "confidence_feedback": rule_result.get("confidence_feedback"),
+            "knowledge_tip": rule_result.get("knowledge_tip"),
+        },
+        referenced_knowledge=knowledge,
+        guardrails=[
+            "只提供咨询建议，不修改客户阶段、任务、邀约或成交结果。",
+            "不承诺提分、录取或其他无法保证的结果。",
+            "输出必须是结构化建议，不补造客户未提供的事实。",
+        ],
+    )
+
+
+def generate_followup_suggestion(
+    db: Session,
+    followup: CustomerFollowup,
+    model_gateway: SuggestionModelGateway | None = None,
+) -> AISuggestion:
     if not followup.is_valid_contact:
         raw_json = {
             "conflict_warning": None,
@@ -196,6 +266,13 @@ def generate_followup_suggestion(db: Session, followup: CustomerFollowup) -> AIS
         raw_json["rule_engine_version"] = "v1"
         raw_json["matched_objection"] = followup.primary_objection.value
         raw_json["customer_context"] = context
+        enhancement = request_model_enhancement(
+            gateway=model_gateway or configured_model_gateway(),
+            payload=build_model_suggestion_input(followup, context, raw_json),
+            timeout_seconds=settings.ai_model_timeout_seconds,
+            prompt_version=settings.ai_prompt_version,
+        )
+        raw_json = merge_model_enhancement(raw_json, enhancement)
         suggestion = AISuggestion(
             followup_id=followup.followup_id,
             customer_id=followup.customer_id,
@@ -206,7 +283,17 @@ def generate_followup_suggestion(db: Session, followup: CustomerFollowup) -> AIS
             recommended_script=raw_json["recommended_script"],
             confidence_feedback=raw_json["confidence_feedback"],
             knowledge_tip=raw_json["knowledge_tip"],
-            status=AISuggestionStatus.SUCCESS,
+            model_provider=enhancement.provider,
+            model_name=enhancement.model_name,
+            prompt_version=enhancement.prompt_version,
+            latency_ms=enhancement.latency_ms,
+            token_input=enhancement.token_input,
+            token_output=enhancement.token_output,
+            status=(
+                AISuggestionStatus.FALLBACK_RULE
+                if enhancement.attempted and not enhancement.output
+                else AISuggestionStatus.SUCCESS
+            ),
             created_at=datetime.now(timezone.utc),
         )
 

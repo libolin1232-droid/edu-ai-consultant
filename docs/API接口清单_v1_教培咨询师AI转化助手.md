@@ -442,6 +442,12 @@
   "recommended_script": "您现在最担心的其实是孩子进入初二后难度明显上升...",
   "confidence_feedback": "这次你已经抓到了家长对阶段难度的关注点，下一步重点是把专业感讲透。",
   "knowledge_tip": "可补充初二数学知识量和函数入门带来的变化。",
+  "model_provider": null,
+  "model_name": null,
+  "prompt_version": null,
+  "latency_ms": null,
+  "token_input": null,
+  "token_output": null,
   "referenced_knowledge": [
     {
       "knowledge_id": "uuid",
@@ -457,6 +463,9 @@
 规则说明：
 - 若 `is_valid_contact = false`，接口直接返回规则 SOP，不走大模型。
 - `referenced_knowledge` 明确返回本次建议引用的启用知识条目，便于前端展示和后续追溯。
+- 默认 `AI_MODEL_PROVIDER=disabled`，不向外部模型发送数据。
+- 模型启用后只增强策略、话术和信心反馈；超时、错误或结构无效时自动返回规则与知识库建议。
+- 返回并保存供应商、模型、提示词版本、耗时和 Token；`status=fallback_rule` 表示已执行规则回退。
 
 ### 6.2 查看某次跟进的 AI 建议列表
 - `GET /api/v1/ai/followups/{followup_id}/suggestions`

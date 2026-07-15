@@ -13,6 +13,7 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+const { escapeHtml } = window.AppShared;
 const params = new URLSearchParams(window.location.search);
 const customerId = params.get("customerId");
 const taskId = params.get("taskId");
@@ -112,15 +113,6 @@ function itemTypeLabel(type) {
     inspiration_case: "启发案例",
   };
   return labels[type] || type || "知识";
-}
-
-function escapeHtml(value) {
-  return String(value || "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
 }
 
 function firstUsefulText(item) {
@@ -232,20 +224,20 @@ function renderProfile() {
   $("profileBox").innerHTML = `
     <div class="profile-title">
       <div>
-        <strong>${customer.parent_name}</strong>
-        <span>${customer.student_name || "学生未填"} · ${customer.student_grade} · ${customer.intent_subject}</span>
+        <strong>${escapeHtml(customer.parent_name)}</strong>
+        <span>${escapeHtml(customer.student_name || "学生未填")} · ${escapeHtml(customer.student_grade)} · ${escapeHtml(customer.intent_subject)}</span>
       </div>
-      <span class="badge">${stageLabel(customer.current_stage)}</span>
+      <span class="badge">${escapeHtml(stageLabel(customer.current_stage))}</span>
     </div>
     <div class="profile-grid">
-      <div><span>家长电话</span><strong>${customer.phone}</strong></div>
-      <div><span>在读学校</span><strong>${customer.current_school || "未填写"}</strong></div>
-      <div><span>成绩层级</span><strong>${customer.current_score_level || "未填写"}</strong></div>
-      <div><span>距离校区</span><strong>${customer.distance_km ?? "未填"} km</strong></div>
+      <div><span>家长电话</span><strong>${escapeHtml(customer.phone)}</strong></div>
+      <div><span>在读学校</span><strong>${escapeHtml(customer.current_school || "未填写")}</strong></div>
+      <div><span>成绩层级</span><strong>${escapeHtml(customer.current_score_level || "未填写")}</strong></div>
+      <div><span>距离校区</span><strong>${escapeHtml(customer.distance_km ?? "未填")} km</strong></div>
     </div>
     <div class="strategy-box">
       <span>学习现状</span>
-      <p>${customer.current_learning_status || "暂无学习现状。"}</p>
+      <p>${escapeHtml(customer.current_learning_status || "暂无学习现状。")}</p>
     </div>
   `;
 }
@@ -260,9 +252,9 @@ function renderHistory() {
     .map(
       (item) => `
         <article class="timeline-item">
-          <span>${new Date(item.followup_time).toLocaleString("zh-CN")} · ${objectionLabel(item.primary_objection)}</span>
-          <strong>${item.next_action}</strong>
-          <p>${item.communication_summary || item.surface_feedback}</p>
+          <span>${new Date(item.followup_time).toLocaleString("zh-CN")} · ${escapeHtml(objectionLabel(item.primary_objection))}</span>
+          <strong>${escapeHtml(item.next_action)}</strong>
+          <p>${escapeHtml(item.communication_summary || item.surface_feedback)}</p>
         </article>
       `,
     )
@@ -503,11 +495,17 @@ async function retryTaskCompletion() {
 
 function renderSuggestion(data) {
   state.currentSuggestionId = data.suggestion_id || "";
+  const sourceLabel = data.model_provider
+    ? data.status === "fallback_rule"
+      ? `模型调用失败，已使用规则与知识库建议 · ${data.model_provider}`
+      : `模型增强建议 · ${data.model_name || data.model_provider}`
+    : "规则与已发布知识库建议";
   $("aiOutput").innerHTML = `
-    <strong>${data.strategy_direction || "已生成建议"}</strong>
-    <p><b>参考话术：</b>${data.recommended_script || "本次无需话术。"}</p>
-    <p><b>信心反馈：</b>${data.confidence_feedback || "保持节奏，继续推进。"}</p>
-    <p><b>知识补充：</b>${data.knowledge_tip || "暂无推荐语料。"}</p>
+    <small class="ai-source">${escapeHtml(sourceLabel)}</small>
+    <strong>${escapeHtml(data.strategy_direction || "已生成建议")}</strong>
+    <p><b>参考话术：</b>${escapeHtml(data.recommended_script || "本次无需话术。")}</p>
+    <p><b>信心反馈：</b>${escapeHtml(data.confidence_feedback || "保持节奏，继续推进。")}</p>
+    <p><b>知识补充：</b>${escapeHtml(data.knowledge_tip || "暂无推荐语料。")}</p>
   `;
   const matchedKnowledge = knowledgeFromSuggestion(data);
   if (matchedKnowledge.length) {

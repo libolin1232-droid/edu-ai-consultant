@@ -203,3 +203,9 @@
     display: grid;
   }
 }
+.ai-source {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}

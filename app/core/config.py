@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     feishu_app_secret: str | None = None
     feishu_notification_mode: str = "preview"
     feishu_api_base_url: str = "https://open.feishu.cn"
+    ai_model_provider: str = "disabled"
+    ai_model_name: str | None = None
+    ai_model_timeout_seconds: float = 8.0
+    ai_prompt_version: str = "followup-advice-v1"
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 
 import app.db.base  # noqa: F401
 from app.api.deps import get_db
+from app.core.config import settings
 from app.core.security import hash_password
 from app.db.base_class import Base
 from app.main import app
@@ -27,6 +28,8 @@ from app.scripts.seed_knowledge_data import queue_seed_import
 
 class KnowledgeReviewTestCase(unittest.TestCase):
     def setUp(self) -> None:
+        self.original_ai_model_provider = settings.ai_model_provider
+        settings.ai_model_provider = "disabled"
         self.engine = create_engine(
             "sqlite://",
             connect_args={"check_same_thread": False},
@@ -82,6 +85,7 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         app.dependency_overrides.clear()
         Base.metadata.drop_all(self.engine)
         self.engine.dispose()
+        settings.ai_model_provider = self.original_ai_model_provider
 
     def headers(self, mobile: str, password: str) -> dict[str, str]:
         response = self.client.post("/api/v1/auth/login", json={"mobile": mobile, "password": password})
@@ -395,6 +399,12 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         )
         self.assertEqual(suggestion.status_code, 201, suggestion.text)
         suggestion_body = suggestion.json()
+        self.assertIsNone(suggestion_body["model_provider"])
+        self.assertFalse(suggestion_body["raw_json"]["model_enhanced"])
+        workbench_page = self.client.get("/followup-workbench")
+        workbench_script = self.client.get("/static/followup_workbench.js")
+        self.assertIn(b"/static/app_shared.js", workbench_page.content)
+        self.assertIn("规则与已发布知识库建议", workbench_script.content.decode("utf-8"))
         self.assertIn(
             knowledge_id,
             {item["knowledge_id"] for item in suggestion_body["referenced_knowledge"]},
