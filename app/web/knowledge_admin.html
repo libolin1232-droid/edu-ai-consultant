@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>知识库维护</title>
     <link rel="stylesheet" href="/static/dashboard.css" />
-    <link rel="stylesheet" href="/static/knowledge_admin.css?v=effectiveness-cleanup-20260715" />
+    <link rel="stylesheet" href="/static/knowledge_admin.css?v=review-publish-20260715" />
   </head>
   <body>
     <main class="knowledge-page access-checking">
@@ -33,7 +33,7 @@
         <article class="panel stat-card">
           <span>总条目</span>
           <strong id="totalItems">0</strong>
-          <small>当前启用和停用的知识条目</small>
+          <small>包含待审核、已发布、停用和归档条目</small>
         </article>
         <article class="panel stat-card">
           <span>销售话术</span>
@@ -76,21 +76,55 @@
       <section class="panel import-panel">
         <header>
           <div>
-            <p class="eyebrow">Seed Import</p>
-            <h2>批量导入预览</h2>
+            <p class="eyebrow">Import</p>
+            <h2>批量导入</h2>
           </div>
           <div class="import-actions">
+            <label class="file-picker">选择资料文件<input id="importFile" type="file" accept=".md,.csv,.xlsx" /></label>
             <button id="previewImportBtn" class="ghost">预览导入</button>
-            <button id="applyImportBtn">导入预览中的新增条目</button>
+            <button id="applyImportBtn">导入到待审核区</button>
           </div>
         </header>
         <div class="import-summary" id="importSummary">
           <div><span>待解析</span><strong>0</strong></div>
           <div><span>可新增</span><strong>0</strong></div>
           <div><span>会跳过</span><strong>0</strong></div>
+          <div><span>格式错误</span><strong>0</strong></div>
         </div>
         <div id="importPreviewList" class="import-preview-list">
-          <div class="profile-empty">点击“预览导入”，先查看 Markdown 种子数据会新增哪些条目、跳过哪些重复条目。</div>
+          <div class="profile-empty">点击“预览导入”，先查看 Markdown 种子资料会新增哪些条目、跳过哪些重复条目。导入后不会立即供 AI 使用。</div>
+        </div>
+      </section>
+
+      <section class="panel review-panel" id="knowledgeReviewPanel">
+        <header>
+          <div><p class="eyebrow">Review</p><h2>知识审核与发布</h2></div>
+          <div class="review-actions">
+            <select id="reviewStatusFilter" aria-label="审核状态">
+              <option value="">待处理全部</option>
+              <option value="pending_review">待审核</option>
+              <option value="changes_requested">需修改</option>
+              <option value="approved">已通过待发布</option>
+              <option value="rejected">已驳回</option>
+            </select>
+            <button id="refreshReviewBtn" class="ghost">刷新审核区</button>
+            <button id="approveSelectedBtn" class="ghost">通过选中</button>
+            <button id="publishSelectedBtn">发布选中</button>
+          </div>
+        </header>
+        <div id="reviewSummary" class="review-summary"></div>
+        <div id="reviewQueue" class="review-queue">
+          <div class="profile-empty">正在加载待审核知识。</div>
+        </div>
+      </section>
+
+      <section class="panel batch-panel">
+        <header>
+          <div><p class="eyebrow">Import History</p><h2>导入批次记录</h2></div>
+          <button id="refreshBatchesBtn" class="ghost">刷新记录</button>
+        </header>
+        <div id="batchList" class="batch-list">
+          <div class="profile-empty">暂无导入批次。</div>
         </div>
       </section>
 
@@ -148,6 +182,17 @@
               <option value="">全部状态</option>
               <option value="true">仅启用</option>
               <option value="false">仅停用</option>
+            </select>
+          </label>
+          <label>审核状态
+            <select id="knowledgeReviewFilter">
+              <option value="">全部审核状态</option>
+              <option value="pending_review">待审核</option>
+              <option value="changes_requested">需修改</option>
+              <option value="approved">已通过</option>
+              <option value="published">已发布</option>
+              <option value="rejected">已驳回</option>
+              <option value="archived">已归档</option>
             </select>
           </label>
           <label>抗拒点
@@ -232,7 +277,7 @@
             <label class="wide">信心反馈<textarea id="confidenceFeedback"></textarea></label>
             <label class="switch-row">
               <input id="isActive" type="checkbox" checked />
-              <span>启用条目</span>
+              <span>已发布条目的启用状态</span>
             </label>
           </div>
           <div class="editor-actions">
@@ -243,8 +288,17 @@
         </section>
       </section>
 
+      <dialog id="reviewDialog" class="review-dialog">
+        <form id="reviewForm" method="dialog">
+          <header><div><p class="eyebrow">Review Decision</p><h2 id="reviewDialogTitle">审核处理</h2></div><button id="closeReviewDialogBtn" class="ghost" type="button" aria-label="关闭">×</button></header>
+          <p id="reviewDialogHint" class="review-dialog-hint"></p>
+          <label>审核说明<textarea id="reviewNotes" maxlength="1000" placeholder="请说明需要修改或驳回的原因"></textarea></label>
+          <div class="editor-actions"><button id="cancelReviewBtn" class="ghost" type="button">取消</button><button id="confirmReviewBtn" type="submit">确认</button></div>
+        </form>
+      </dialog>
+
       <p class="toast" id="toast"></p>
     </main>
-    <script src="/static/knowledge_admin.js?v=effectiveness-cleanup-20260715"></script>
+    <script src="/static/knowledge_admin.js?v=review-publish-20260715"></script>
   </body>
 </html>

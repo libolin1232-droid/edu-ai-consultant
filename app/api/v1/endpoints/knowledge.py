@@ -2,11 +2,16 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db, require_manager_or_admin
-from app.models.knowledge import KnowledgeItem, KnowledgeItemType
+from app.models.knowledge import (
+    KnowledgeImportBatch,
+    KnowledgeItem,
+    KnowledgeItemType,
+    KnowledgeReviewStatus,
+)
 from app.models.customer import Customer
 from app.models.ai_suggestion import AISuggestion
 from app.models.followup import CustomerFollowup
@@ -16,10 +21,16 @@ from app.schemas.knowledge import (
     KnowledgeItemResponse,
     KnowledgeItemUpdate,
     KnowledgeImportApplyResponse,
+    KnowledgeImportBatchResponse,
     KnowledgeImportPreviewResponse,
+    KnowledgeBatchRevertResponse,
     KnowledgeGapResponse,
     KnowledgeRecommendationRequest,
     KnowledgeRecommendationResponse,
+    KnowledgePublishRequest,
+    KnowledgePublishResponse,
+    KnowledgeReviewDecisionRequest,
+    KnowledgeReviewQueueResponse,
     KnowledgeUsageEventCreate,
     KnowledgeUsageEventResponse,
     KnowledgeUsageSummaryResponse,
@@ -27,6 +38,14 @@ from app.schemas.knowledge import (
     ConsultantKnowledgePerformanceResponse,
 )
 from app.services.knowledge_import_service import apply_seed_import, preview_seed_import
+from app.services.knowledge_file_import_service import apply_file_import, preview_file_import
+from app.services.knowledge_review_service import (
+    get_review_queue,
+    list_import_batches,
+    publish_items,
+    revert_import_batch,
+    review_item,
+)
 from app.services.knowledge_service import (
     create_knowledge_item,
     analyze_knowledge_gaps,
@@ -81,8 +100,12 @@ def list_knowledge(
     objection: str | None = Query(default=None),
     keyword: str | None = Query(default=None),
     is_active: bool | None = Query(default=None),
+    review_status: KnowledgeReviewStatus | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=300),
 ) -> list[KnowledgeItemResponse]:
+    if current_user.role == UserRole.CONSULTANT:
+        is_active = True
+        review_status = KnowledgeReviewStatus.PUBLISHED
     items = list_knowledge_items(
         db=db,
         item_type=item_type,
@@ -92,6 +115,7 @@ def list_knowledge(
         objection=objection,
         keyword=keyword,
         is_active=is_active,
+        review_status=review_status,
         limit=limit,
     )
     return [KnowledgeItemResponse.model_validate(item) for item in items]
@@ -148,7 +172,123 @@ def apply_seed_knowledge_import(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_manager_or_admin),
 ) -> KnowledgeImportApplyResponse:
-    return KnowledgeImportApplyResponse(**apply_seed_import(db=db))
+    return KnowledgeImportApplyResponse(**apply_seed_import(db=db, imported_by=current_user.user_id))
+
+
+@router.post("/import/file-preview", response_model=KnowledgeImportPreviewResponse)
+async def preview_uploaded_knowledge_file(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> KnowledgeImportPreviewResponse:
+    try:
+        report = preview_file_import(db=db, file_name=file.filename or "knowledge.csv", content=await file.read())
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return KnowledgeImportPreviewResponse(**report)
+
+
+@router.post("/import/file-apply", response_model=KnowledgeImportApplyResponse)
+async def apply_uploaded_knowledge_file(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> KnowledgeImportApplyResponse:
+    try:
+        report = apply_file_import(
+            db=db,
+            file_name=file.filename or "knowledge.csv",
+            content=await file.read(),
+            imported_by=current_user.user_id,
+        )
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return KnowledgeImportApplyResponse(**report)
+
+
+@router.get("/review/queue", response_model=KnowledgeReviewQueueResponse)
+def knowledge_review_queue(
+    review_status: KnowledgeReviewStatus | None = Query(default=None),
+    batch_id: UUID | None = Query(default=None),
+    limit: int = Query(default=300, ge=1, le=300),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> KnowledgeReviewQueueResponse:
+    report = get_review_queue(db=db, review_status=review_status, batch_id=batch_id, limit=limit)
+    return KnowledgeReviewQueueResponse(
+        summary=report["summary"],
+        items=[KnowledgeItemResponse.model_validate(item) for item in report["items"]],
+    )
+
+
+@router.post("/review/{knowledge_id}/decision", response_model=KnowledgeItemResponse)
+def decide_knowledge_review(
+    knowledge_id: UUID,
+    payload: KnowledgeReviewDecisionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> KnowledgeItemResponse:
+    item = db.get(KnowledgeItem, knowledge_id)
+    if not item or item.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge item not found.")
+    try:
+        updated = review_item(
+            db=db,
+            item=item,
+            decision=payload.decision,
+            notes=payload.notes,
+            reviewed_by=current_user.user_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return KnowledgeItemResponse.model_validate(updated)
+
+
+@router.post("/review/publish", response_model=KnowledgePublishResponse)
+def publish_reviewed_knowledge(
+    payload: KnowledgePublishRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> KnowledgePublishResponse:
+    if not payload.knowledge_ids and not payload.batch_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Select knowledge items or an import batch to publish.",
+        )
+    return KnowledgePublishResponse(
+        **publish_items(
+            db=db,
+            published_by=current_user.user_id,
+            knowledge_ids=payload.knowledge_ids,
+            batch_id=payload.batch_id,
+        )
+    )
+
+
+@router.get("/import/batches", response_model=list[KnowledgeImportBatchResponse])
+def get_import_batches(
+    limit: int = Query(default=100, ge=1, le=300),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> list[KnowledgeImportBatchResponse]:
+    return [
+        KnowledgeImportBatchResponse.model_validate(batch)
+        for batch in list_import_batches(db=db, limit=limit)
+    ]
+
+
+@router.post("/import/batches/{batch_id}/revert", response_model=KnowledgeBatchRevertResponse)
+def revert_knowledge_import_batch(
+    batch_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> KnowledgeBatchRevertResponse:
+    batch = db.get(KnowledgeImportBatch, batch_id)
+    if not batch:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import batch not found.")
+    return KnowledgeBatchRevertResponse(
+        **revert_import_batch(db=db, batch=batch, reverted_by=current_user.user_id)
+    )
 
 
 @router.get("/usage-summary", response_model=KnowledgeUsageSummaryResponse)
@@ -227,7 +367,12 @@ def record_knowledge_usage(
     current_user: User = Depends(get_current_user),
 ) -> KnowledgeUsageEventResponse:
     item = db.get(KnowledgeItem, knowledge_id)
-    if not item or item.is_deleted or not item.is_active:
+    if (
+        not item
+        or item.is_deleted
+        or not item.is_active
+        or item.review_status != KnowledgeReviewStatus.PUBLISHED
+    ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active knowledge item not found.")
     if payload.customer_id:
         customer = db.get(Customer, payload.customer_id)
@@ -262,6 +407,10 @@ def get_knowledge(
 ) -> KnowledgeItemResponse:
     item = db.get(KnowledgeItem, knowledge_id)
     if not item or item.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge item not found.")
+    if current_user.role == UserRole.CONSULTANT and (
+        not item.is_active or item.review_status != KnowledgeReviewStatus.PUBLISHED
+    ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge item not found.")
     return KnowledgeItemResponse.model_validate(item)
 

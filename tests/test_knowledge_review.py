@@ -1,0 +1,276 @@
+import unittest
+from io import BytesIO
+from uuid import UUID
+
+from fastapi.testclient import TestClient
+from openpyxl import Workbook
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.db.base  # noqa: F401
+from app.api.deps import get_db
+from app.core.security import hash_password
+from app.db.base_class import Base
+from app.main import app
+from app.models.knowledge import (
+    KnowledgeImportBatch,
+    KnowledgeImportBatchStatus,
+    KnowledgeItem,
+    KnowledgeItemType,
+    KnowledgeReviewStatus,
+)
+from app.models.user import User, UserRole, UserStatus
+
+
+class KnowledgeReviewTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        self.session_factory = sessionmaker(bind=self.engine, autoflush=False, future=True)
+        Base.metadata.create_all(self.engine)
+        db = self.session_factory()
+        self.manager = User(
+            name="Review Manager",
+            mobile="13850000001",
+            role=UserRole.CONSULTANT_MANAGER,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("manager-test"),
+        )
+        self.consultant = User(
+            name="Review Consultant",
+            mobile="13850000000",
+            role=UserRole.CONSULTANT,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("consultant-test"),
+        )
+        db.add_all([self.manager, self.consultant])
+        db.commit()
+        self.published_item = KnowledgeItem(
+            item_type=KnowledgeItemType.SALES,
+            title="Published objection guidance",
+            category="objection",
+            objection="price_high",
+            content="Explain value before discussing price.",
+            review_status=KnowledgeReviewStatus.PUBLISHED,
+            is_active=True,
+        )
+        db.add(self.published_item)
+        db.commit()
+        self.published_id = str(self.published_item.knowledge_id)
+        db.close()
+
+        session_factory = self.session_factory
+
+        def override_get_db():
+            test_db = session_factory()
+            try:
+                yield test_db
+            finally:
+                test_db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        self.client = TestClient(app)
+
+    def tearDown(self) -> None:
+        self.client.close()
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(self.engine)
+        self.engine.dispose()
+
+    def headers(self, mobile: str, password: str) -> dict[str, str]:
+        response = self.client.post("/api/v1/auth/login", json={"mobile": mobile, "password": password})
+        self.assertEqual(response.status_code, 200, response.text)
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    def test_new_item_requires_review_and_publish_before_consultant_can_use_it(self) -> None:
+        manager_headers = self.headers("13850000001", "manager-test")
+        consultant_headers = self.headers("13850000000", "consultant-test")
+        created = self.client.post(
+            "/api/v1/knowledge",
+            headers=manager_headers,
+            json={
+                "item_type": "sales",
+                "title": "New review guidance",
+                "category": "objection",
+                "objection": "need_consideration",
+                "content": "Ask what the parent still needs to confirm.",
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        item = created.json()
+        self.assertEqual(item["review_status"], "pending_review")
+        self.assertFalse(item["is_active"])
+        item_id = item["knowledge_id"]
+
+        self.assertEqual(self.client.get(f"/api/v1/knowledge/{item_id}", headers=consultant_headers).status_code, 404)
+        reviewed = self.client.post(
+            f"/api/v1/knowledge/review/{item_id}/decision",
+            headers=manager_headers,
+            json={"decision": "approve"},
+        )
+        self.assertEqual(reviewed.status_code, 200, reviewed.text)
+        self.assertEqual(reviewed.json()["review_status"], "approved")
+        self.assertFalse(reviewed.json()["is_active"])
+
+        published = self.client.post(
+            "/api/v1/knowledge/review/publish",
+            headers=manager_headers,
+            json={"knowledge_ids": [item_id]},
+        )
+        self.assertEqual(published.status_code, 200, published.text)
+        self.assertEqual(published.json()["published"], 1)
+        visible = self.client.get(f"/api/v1/knowledge/{item_id}", headers=consultant_headers)
+        self.assertEqual(visible.status_code, 200, visible.text)
+        self.assertEqual(visible.json()["review_status"], "published")
+
+    def test_published_edit_returns_to_review_and_rejection_requires_notes(self) -> None:
+        manager_headers = self.headers("13850000001", "manager-test")
+        edited = self.client.patch(
+            f"/api/v1/knowledge/{self.published_id}",
+            headers=manager_headers,
+            json={"content": "Updated content needs review."},
+        )
+        self.assertEqual(edited.status_code, 200, edited.text)
+        self.assertEqual(edited.json()["review_status"], "pending_review")
+        self.assertFalse(edited.json()["is_active"])
+
+        no_notes = self.client.post(
+            f"/api/v1/knowledge/review/{self.published_id}/decision",
+            headers=manager_headers,
+            json={"decision": "request_changes", "notes": ""},
+        )
+        self.assertEqual(no_notes.status_code, 422, no_notes.text)
+        changes = self.client.post(
+            f"/api/v1/knowledge/review/{self.published_id}/decision",
+            headers=manager_headers,
+            json={"decision": "request_changes", "notes": "Clarify the diagnostic question."},
+        )
+        self.assertEqual(changes.status_code, 200, changes.text)
+        self.assertEqual(changes.json()["review_status"], "changes_requested")
+
+    def test_import_batch_can_partially_publish_and_revert_without_deleting_history(self) -> None:
+        manager_headers = self.headers("13850000001", "manager-test")
+        imported = self.client.post("/api/v1/knowledge/import/seed-apply", headers=manager_headers)
+        self.assertEqual(imported.status_code, 200, imported.text)
+        body = imported.json()
+        self.assertGreater(body["created"], 0)
+        self.assertIsNotNone(body["batch_id"])
+
+        queue = self.client.get(
+            f"/api/v1/knowledge/review/queue?batch_id={body['batch_id']}",
+            headers=manager_headers,
+        )
+        self.assertEqual(queue.status_code, 200, queue.text)
+        batch_items = queue.json()["items"]
+        self.assertEqual(len(batch_items), body["created"])
+        approved_ids = [item["knowledge_id"] for item in batch_items[:2]]
+        for item_id in approved_ids:
+            approved = self.client.post(
+                f"/api/v1/knowledge/review/{item_id}/decision",
+                headers=manager_headers,
+                json={"decision": "approve"},
+            )
+            self.assertEqual(approved.status_code, 200, approved.text)
+
+        partial = self.client.post(
+            "/api/v1/knowledge/review/publish",
+            headers=manager_headers,
+            json={"batch_id": body["batch_id"]},
+        )
+        self.assertEqual(partial.status_code, 200, partial.text)
+        self.assertEqual(partial.json()["published"], 2)
+
+        batch_id = UUID(body["batch_id"])
+        db = self.session_factory()
+        batch = db.get(KnowledgeImportBatch, batch_id)
+        self.assertEqual(batch.status, KnowledgeImportBatchStatus.PARTIALLY_PUBLISHED)
+        db.close()
+
+        reverted = self.client.post(
+            f"/api/v1/knowledge/import/batches/{body['batch_id']}/revert",
+            headers=manager_headers,
+        )
+        self.assertEqual(reverted.status_code, 200, reverted.text)
+        self.assertEqual(reverted.json()["archived"], body["created"])
+        db = self.session_factory()
+        statuses = set(
+            db.scalars(
+                select(KnowledgeItem.review_status).where(KnowledgeItem.import_batch_id == batch_id)
+            ).all()
+        )
+        self.assertEqual(statuses, {KnowledgeReviewStatus.ARCHIVED})
+        self.assertEqual(db.get(KnowledgeImportBatch, batch_id).status, KnowledgeImportBatchStatus.REVERTED)
+        db.close()
+
+    def test_review_permissions_and_page_contract(self) -> None:
+        manager_headers = self.headers("13850000001", "manager-test")
+        consultant_headers = self.headers("13850000000", "consultant-test")
+        self.assertEqual(self.client.get("/api/v1/knowledge/review/queue", headers=manager_headers).status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/knowledge/review/queue", headers=consultant_headers).status_code, 403)
+        page = self.client.get("/knowledge-admin")
+        script = self.client.get("/static/knowledge_admin.js")
+        self.assertIn(b'knowledgeReviewPanel', page.content)
+        self.assertIn(b'reviewDialog', page.content)
+        self.assertIn(b'/review/publish', script.content)
+        self.assertIn(b'/import/batches', script.content)
+
+    def test_csv_upload_preview_validates_rows_and_imports_only_valid_items(self) -> None:
+        manager_headers = self.headers("13850000001", "manager-test")
+        csv_content = (
+            "item_type,title,category,content,priority\n"
+            "subject,Grade 8 algebra guidance,subject knowledge,Diagnose equation foundations first.,P1\n"
+            "subject,Grade 8 algebra guidance,subject knowledge,Duplicate row content.,P1\n"
+            "sales,Missing content guidance,objection,,P1\n"
+        ).encode("utf-8")
+        preview = self.client.post(
+            "/api/v1/knowledge/import/file-preview",
+            headers=manager_headers,
+            files={"file": ("knowledge.csv", csv_content, "text/csv")},
+        )
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.json()["create_count"], 1)
+        self.assertEqual(preview.json()["skip_count"], 1)
+        self.assertEqual(preview.json()["invalid_count"], 1)
+
+        applied = self.client.post(
+            "/api/v1/knowledge/import/file-apply",
+            headers=manager_headers,
+            files={"file": ("knowledge.csv", csv_content, "text/csv")},
+        )
+        self.assertEqual(applied.status_code, 200, applied.text)
+        self.assertEqual(applied.json()["created"], 1)
+        self.assertEqual(applied.json()["skipped"], 2)
+        queue = self.client.get(
+            f"/api/v1/knowledge/review/queue?batch_id={applied.json()['batch_id']}",
+            headers=manager_headers,
+        )
+        self.assertEqual(len(queue.json()["items"]), 1)
+        self.assertEqual(queue.json()["items"][0]["review_status"], "pending_review")
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append(["类型", "标题", "分类", "正文", "优先级"])
+        sheet.append(["学校信息", "Test school information", "学校信息", "Public school information.", "P1"])
+        xlsx_buffer = BytesIO()
+        workbook.save(xlsx_buffer)
+        xlsx_preview = self.client.post(
+            "/api/v1/knowledge/import/file-preview",
+            headers=manager_headers,
+            files={
+                "file": (
+                    "school.xlsx",
+                    xlsx_buffer.getvalue(),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
+        self.assertEqual(xlsx_preview.status_code, 200, xlsx_preview.text)
+        self.assertEqual(xlsx_preview.json()["create_count"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

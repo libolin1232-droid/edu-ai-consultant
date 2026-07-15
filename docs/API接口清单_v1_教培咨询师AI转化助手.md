@@ -1024,3 +1024,43 @@
 
 - `GET /api/v1/notifications/deliveries?limit=100`
 - 返回 `preview`、`sent`、`failed`、`skipped` 状态及飞书消息编号、错误原因和时间。
+
+## 2026-07-15 知识审核发布与文件导入接口
+
+以下维护接口仅限主管、校长和管理员。咨询师只能读取已发布且启用的知识。
+
+### 文件导入预览与确认
+
+- `POST /api/v1/knowledge/import/file-preview`
+- `POST /api/v1/knowledge/import/file-apply`
+- 使用 `multipart/form-data` 上传 `file`，支持 `.md`、`.csv` 和 `.xlsx`，单个文件不超过 5 MB。
+- 预览返回可新增、重复跳过、格式错误数量及每条原因。
+- 确认导入会创建导入批次，合格条目进入 `pending_review` 且不参与 AI 推荐。
+- 内置种子资料继续使用 `/import/seed-preview` 和 `/import/seed-apply`，确认后同样进入待审核区。
+
+必要字段：
+
+- 标题、知识类型、分类。
+- 正文、策略、话术、沟通要点、诊断问题或推荐动作至少一项。
+- 优先级仅支持 `P0`、`P1`、`P2`。
+
+### 审核队列与审核决定
+
+- `GET /api/v1/knowledge/review/queue`
+- 可按 `review_status`、`batch_id` 筛选。
+- `POST /api/v1/knowledge/review/{knowledge_id}/decision`
+- `decision` 支持 `approve`、`request_changes`、`reject`。
+- 要求修改或驳回时必须填写 `notes`。
+
+### 发布知识
+
+- `POST /api/v1/knowledge/review/publish`
+- 可传 `knowledge_ids` 发布选中条目，或传 `batch_id` 发布该批次中所有已通过条目。
+- 只有 `approved` 条目可以发布；发布后变为 `published` 并启用 AI 推荐。
+- 已发布条目发生实质修改后会自动回到 `pending_review`，发布前停止 AI 推荐。
+
+### 导入批次与撤回
+
+- `GET /api/v1/knowledge/import/batches`
+- `POST /api/v1/knowledge/import/batches/{batch_id}/revert`
+- 整批撤回会把本批条目标记为 `archived` 并停止推荐，不删除历史复制、采纳和客户结果数据。

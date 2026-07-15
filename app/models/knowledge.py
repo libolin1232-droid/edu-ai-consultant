@@ -1,7 +1,9 @@
 from enum import Enum
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, Enum as SAEnum, JSON, String, Text
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, Enum as SAEnum, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -14,6 +16,43 @@ class KnowledgeItemType(str, Enum):
     STUDENT_PSYCHOLOGY = "student_psychology"
     SCHOOL_INFO = "school_info"
     INSPIRATION_CASE = "inspiration_case"
+
+
+class KnowledgeReviewStatus(str, Enum):
+    PENDING_REVIEW = "pending_review"
+    CHANGES_REQUESTED = "changes_requested"
+    APPROVED = "approved"
+    PUBLISHED = "published"
+    REJECTED = "rejected"
+    ARCHIVED = "archived"
+
+
+class KnowledgeImportBatchStatus(str, Enum):
+    PENDING_REVIEW = "pending_review"
+    PARTIALLY_PUBLISHED = "partially_published"
+    PUBLISHED = "published"
+    REVERTED = "reverted"
+
+
+class KnowledgeImportBatch(Base, TimestampMixin):
+    __tablename__ = "knowledge_import_batches"
+
+    batch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    source_type: Mapped[str] = mapped_column(String(40), nullable=False, default="seed_markdown")
+    source_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    status: Mapped[KnowledgeImportBatchStatus] = mapped_column(
+        SAEnum(KnowledgeImportBatchStatus, name="knowledge_import_batch_status"),
+        nullable=False,
+        default=KnowledgeImportBatchStatus.PENDING_REVIEW,
+    )
+    total_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    skipped_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    imported_by: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.user_id"), nullable=False)
+    published_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.user_id"), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reverted_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.user_id"), nullable=True)
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class KnowledgeItem(Base, TimestampMixin):
@@ -47,5 +86,18 @@ class KnowledgeItem(Base, TimestampMixin):
     source_file: Mapped[str | None] = mapped_column(String(200), nullable=True)
     tags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     priority: Mapped[str] = mapped_column(String(20), nullable=False, default="P1")
+    review_status: Mapped[KnowledgeReviewStatus] = mapped_column(
+        SAEnum(KnowledgeReviewStatus, name="knowledge_review_status"),
+        nullable=False,
+        default=KnowledgeReviewStatus.PUBLISHED,
+    )
+    import_batch_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("knowledge_import_batches.batch_id"), nullable=True
+    )
+    review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.user_id"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.user_id"), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

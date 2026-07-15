@@ -7,14 +7,16 @@ from sqlalchemy.orm import Session
 from app.models.customer import Customer
 from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
 from app.models.followup import CustomerFollowup, PrimaryObjection
-from app.models.knowledge import KnowledgeItem, KnowledgeItemType
+from app.models.knowledge import KnowledgeItem, KnowledgeItemType, KnowledgeReviewStatus
 from app.models.knowledge_usage import KnowledgeUsageEvent, KnowledgeUsageEventType
 from app.models.user import User, UserRole
 from app.schemas.knowledge import KnowledgeItemCreate, KnowledgeItemUpdate, KnowledgeUsageEventCreate
 
 
 def create_knowledge_item(db: Session, payload: KnowledgeItemCreate) -> KnowledgeItem:
-    item = KnowledgeItem(**payload.model_dump())
+    values = payload.model_dump()
+    values["is_active"] = False
+    item = KnowledgeItem(**values, review_status=KnowledgeReviewStatus.PENDING_REVIEW)
     db.add(item)
     db.commit()
     db.refresh(item)
@@ -22,8 +24,18 @@ def create_knowledge_item(db: Session, payload: KnowledgeItemCreate) -> Knowledg
 
 
 def update_knowledge_item(db: Session, item: KnowledgeItem, payload: KnowledgeItemUpdate) -> KnowledgeItem:
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    values = payload.model_dump(exclude_unset=True)
+    if values.get("is_active") is True and item.review_status != KnowledgeReviewStatus.PUBLISHED:
+        values["is_active"] = False
+    substantive_fields = set(values) - {"is_active"}
+    for field, value in values.items():
         setattr(item, field, value)
+    if substantive_fields:
+        item.review_status = KnowledgeReviewStatus.PENDING_REVIEW
+        item.is_active = False
+        item.review_notes = None
+        item.reviewed_by = None
+        item.reviewed_at = None
     db.add(item)
     db.commit()
     db.refresh(item)
@@ -331,6 +343,7 @@ def list_knowledge_items(
     objection: str | None = None,
     keyword: str | None = None,
     is_active: bool | None = True,
+    review_status: KnowledgeReviewStatus | None = None,
     limit: int = 100,
 ) -> list[KnowledgeItem]:
     stmt = select(KnowledgeItem).where(KnowledgeItem.is_deleted.is_(False))
@@ -346,6 +359,8 @@ def list_knowledge_items(
         stmt = stmt.where(KnowledgeItem.objection == objection)
     if is_active is not None:
         stmt = stmt.where(KnowledgeItem.is_active.is_(is_active))
+    if review_status:
+        stmt = stmt.where(KnowledgeItem.review_status == review_status)
     if keyword:
         pattern = f"%{keyword}%"
         stmt = stmt.where(
@@ -434,7 +449,12 @@ def recommend_knowledge_items(
     keyword: str | None = None,
     limit: int = 6,
 ) -> list[KnowledgeItem]:
-    candidates = list_knowledge_items(db=db, is_active=True, limit=300)
+    candidates = list_knowledge_items(
+        db=db,
+        is_active=True,
+        review_status=KnowledgeReviewStatus.PUBLISHED,
+        limit=300,
+    )
     scored = [
         (_score_item(item, grade, subject, school_name, objection, keyword), item)
         for item in candidates

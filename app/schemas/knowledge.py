@@ -3,7 +3,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.knowledge import KnowledgeItemType
+from app.models.knowledge import (
+    KnowledgeImportBatchStatus,
+    KnowledgeItemType,
+    KnowledgeReviewStatus,
+)
 from app.models.knowledge_usage import KnowledgeUsageEventType
 
 
@@ -82,6 +86,13 @@ class KnowledgeItemResponse(KnowledgeItemBase):
     model_config = ConfigDict(from_attributes=True)
 
     knowledge_id: UUID
+    review_status: KnowledgeReviewStatus
+    import_batch_id: UUID | None = None
+    review_notes: str | None = None
+    reviewed_by: UUID | None = None
+    reviewed_at: datetime | None = None
+    published_by: UUID | None = None
+    published_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -92,7 +103,7 @@ class KnowledgeRecommendationResponse(BaseModel):
 
 class KnowledgeImportPreviewItem(BaseModel):
     title: str
-    item_type: KnowledgeItemType
+    item_type: KnowledgeItemType | None = None
     category: str
     source_file: str | None = None
     priority: str = "P1"
@@ -104,13 +115,68 @@ class KnowledgeImportPreviewResponse(BaseModel):
     total: int
     create_count: int
     skip_count: int
+    invalid_count: int = 0
     items: list[KnowledgeImportPreviewItem]
 
 
 class KnowledgeImportApplyResponse(BaseModel):
+    batch_id: UUID | None = None
     created: int
     skipped: int
     total: int
+
+
+class KnowledgeReviewDecisionRequest(BaseModel):
+    decision: str
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class KnowledgePublishRequest(BaseModel):
+    knowledge_ids: list[UUID] = Field(default_factory=list)
+    batch_id: UUID | None = None
+
+
+class KnowledgeReviewSummary(BaseModel):
+    pending_review: int = 0
+    changes_requested: int = 0
+    approved: int = 0
+    published: int = 0
+    rejected: int = 0
+
+
+class KnowledgeReviewQueueResponse(BaseModel):
+    summary: KnowledgeReviewSummary
+    items: list[KnowledgeItemResponse]
+
+
+class KnowledgePublishResponse(BaseModel):
+    published: int
+    skipped: int
+
+
+class KnowledgeImportBatchResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    batch_id: UUID
+    source_type: str
+    source_name: str
+    status: KnowledgeImportBatchStatus
+    total_count: int
+    created_count: int
+    skipped_count: int
+    imported_by: UUID
+    published_by: UUID | None = None
+    published_at: datetime | None = None
+    reverted_by: UUID | None = None
+    reverted_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class KnowledgeBatchRevertResponse(BaseModel):
+    batch_id: UUID
+    archived: int
+    status: KnowledgeImportBatchStatus
 
 
 class KnowledgeSchoolGapItem(BaseModel):

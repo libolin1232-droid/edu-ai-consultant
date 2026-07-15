@@ -11,4 +11,8 @@ if (Test-Path $venvPython) {
     }
 }
 
+& $pythonCommand -m app.scripts.create_tables
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
 & $pythonCommand -m uvicorn app.main:app --reload

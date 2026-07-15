@@ -7,6 +7,9 @@ const state = {
   effectiveness: null,
   effectivenessPeriod: "30d",
   currentUser: null,
+  reviewQueue: null,
+  importBatches: [],
+  reviewDialogAction: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -32,6 +35,22 @@ const objectionLabels = {
   demand_not_urgent: "需求不紧急",
   just_asking: "仅咨询了解",
   insufficient_information: "信息不足",
+};
+
+const reviewStatusLabels = {
+  pending_review: "待审核",
+  changes_requested: "需修改",
+  approved: "已通过待发布",
+  published: "已发布",
+  rejected: "已驳回",
+  archived: "已归档",
+};
+
+const batchStatusLabels = {
+  pending_review: "审核中",
+  partially_published: "部分已发布",
+  published: "已发布",
+  reverted: "已撤回",
 };
 
 function toast(message) {
@@ -61,10 +80,8 @@ function showKnowledgePage() {
 }
 
 async function api(path, options = {}) {
-  const headers = {
-    "Content-Type": "application/json",
-    ...(options.headers || {}),
-  };
+  const isFormData = options.body instanceof FormData;
+  const headers = { ...(isFormData ? {} : { "Content-Type": "application/json" }), ...(options.headers || {}) };
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   const response = await fetch(path, { ...options, headers });
   const text = await response.text();
@@ -163,6 +180,7 @@ function renderImportPreview(data) {
     <div><span>待解析</span><strong>${data.total}</strong></div>
     <div><span>可新增</span><strong>${data.create_count}</strong></div>
     <div><span>会跳过</span><strong>${data.skip_count}</strong></div>
+    <div><span>格式错误</span><strong>${data.invalid_count || 0}</strong></div>
   `;
   const box = $("importPreviewList");
   if (!data.items.length) {
@@ -177,11 +195,86 @@ function renderImportPreview(data) {
             <span>${typeLabels[item.item_type] || item.item_type} · ${item.category} · ${item.source_file || "未知来源"}</span>
             <strong>${item.title}</strong>
           </div>
-          <span class="mini-badge ${item.status === "skip" ? "off" : ""}">${item.reason}</span>
+          <span class="mini-badge ${["skip", "invalid"].includes(item.status) ? "off" : ""}">${item.reason}</span>
         </article>
       `,
     )
     .join("");
+}
+
+function selectedReviewIds() {
+  return Array.from(document.querySelectorAll(".review-select:checked")).map((input) => input.value);
+}
+
+function renderReviewQueue() {
+  const report = state.reviewQueue;
+  if (!report) return;
+  const summary = report.summary;
+  $("reviewSummary").innerHTML = `
+    <div><span>待审核</span><strong>${summary.pending_review}</strong></div>
+    <div><span>需修改</span><strong>${summary.changes_requested}</strong></div>
+    <div><span>已通过待发布</span><strong>${summary.approved}</strong></div>
+    <div><span>已发布</span><strong>${summary.published}</strong></div>
+    <div><span>已驳回</span><strong>${summary.rejected}</strong></div>
+  `;
+  const box = $("reviewQueue");
+  if (!report.items.length) {
+    box.innerHTML = `<div class="profile-empty">当前筛选下没有待处理知识。</div>`;
+    return;
+  }
+  box.innerHTML = report.items.map((item) => `
+    <article class="review-item ${item.review_status}">
+      <label class="review-check"><input class="review-select" type="checkbox" value="${item.knowledge_id}" /><span></span></label>
+      <div class="review-item-content">
+        <span>${typeLabels[item.item_type] || item.item_type} · ${item.category} · ${item.source_file || "未记录来源"}</span>
+        <strong>${item.title}</strong>
+        <p>${shortText(item)}</p>
+        ${item.review_notes ? `<small>审核说明：${item.review_notes}</small>` : ""}
+      </div>
+      <div class="review-item-actions">
+        <span class="mini-badge ${item.review_status === "rejected" ? "off" : ""}">${reviewStatusLabels[item.review_status] || item.review_status}</span>
+        <button type="button" class="ghost small-btn review-inspect" data-id="${item.knowledge_id}">查看编辑</button>
+        ${item.review_status === "approved" ? `<button type="button" class="small-btn review-publish" data-id="${item.knowledge_id}">发布</button>` : ""}
+        ${["pending_review", "changes_requested", "rejected"].includes(item.review_status) ? `<button type="button" class="small-btn review-approve" data-id="${item.knowledge_id}">通过</button>` : ""}
+        ${item.review_status !== "approved" ? `<button type="button" class="ghost small-btn review-change" data-id="${item.knowledge_id}">需修改</button>` : ""}
+        ${item.review_status !== "approved" ? `<button type="button" class="ghost small-btn review-reject" data-id="${item.knowledge_id}">驳回</button>` : ""}
+      </div>
+    </article>
+  `).join("");
+  box.querySelectorAll(".review-inspect").forEach((button) => button.addEventListener("click", () => {
+    selectItem(button.dataset.id);
+    document.querySelector(".knowledge-main").scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
+  box.querySelectorAll(".review-approve").forEach((button) => button.addEventListener("click", () => decideReview(button.dataset.id, "approve")));
+  box.querySelectorAll(".review-publish").forEach((button) => button.addEventListener("click", () => publishKnowledge([button.dataset.id])));
+  box.querySelectorAll(".review-change").forEach((button) => button.addEventListener("click", () => openReviewDialog(button.dataset.id, "request_changes")));
+  box.querySelectorAll(".review-reject").forEach((button) => button.addEventListener("click", () => openReviewDialog(button.dataset.id, "reject")));
+}
+
+function renderImportBatches() {
+  const box = $("batchList");
+  if (!state.importBatches.length) {
+    box.innerHTML = `<div class="profile-empty">暂无导入批次。</div>`;
+    return;
+  }
+  box.innerHTML = state.importBatches.map((batch) => `
+    <article class="batch-item">
+      <div>
+        <span>${new Date(batch.created_at).toLocaleString("zh-CN")} · ${batch.source_type}</span>
+        <strong>${batch.source_name}</strong>
+        <p>解析 ${batch.total_count} 条，进入审核 ${batch.created_count} 条，跳过 ${batch.skipped_count} 条</p>
+      </div>
+      <div class="batch-actions">
+        <span class="mini-badge ${batch.status === "reverted" ? "off" : ""}">${batchStatusLabels[batch.status] || batch.status}</span>
+        ${batch.status !== "reverted" ? `<button type="button" class="ghost small-btn batch-review" data-id="${batch.batch_id}">查看本批</button>` : ""}
+        ${batch.status !== "reverted" ? `<button type="button" class="small-btn batch-publish" data-id="${batch.batch_id}">发布本批已通过</button>` : ""}
+        ${batch.status !== "reverted" ? `<button type="button" class="ghost small-btn batch-revert" data-id="${batch.batch_id}">撤回整批</button>` : ""}
+      </div>
+    </article>
+  `).join("");
+  box.querySelectorAll(".batch-review").forEach((button) => button.addEventListener("click", () => loadReviewQueue(button.dataset.id)));
+  box.querySelectorAll(".batch-publish").forEach((button) => button.addEventListener("click", () => publishKnowledge([], button.dataset.id)));
+  box.querySelectorAll(".batch-revert").forEach((button) => button.addEventListener("click", () => revertBatch(button.dataset.id)));
 }
 
 function renderList() {
@@ -196,9 +289,7 @@ function renderList() {
         <article class="knowledge-item ${item.knowledge_id === state.selectedId ? "active" : ""}" data-id="${item.knowledge_id}">
           <header>
             <strong>${item.title}</strong>
-            <button class="ghost small-btn toggle-status" data-id="${item.knowledge_id}" data-active="${item.is_active}">
-              ${item.is_active ? "停用" : "启用"}
-            </button>
+            ${item.review_status === "published" ? `<button class="ghost small-btn toggle-status" data-id="${item.knowledge_id}" data-active="${item.is_active}">${item.is_active ? "停用" : "启用"}</button>` : `<span class="mini-badge">${reviewStatusLabels[item.review_status] || item.review_status}</span>`}
           </header>
           <div class="meta-row">
             <span class="mini-badge">${typeLabels[item.item_type] || item.item_type}</span>
@@ -208,6 +299,7 @@ function renderList() {
             ${item.subject ? `<span class="mini-badge">${item.subject}</span>` : ""}
             ${item.objection ? `<span class="mini-badge">${item.objection}</span>` : ""}
             ${item.is_active ? "" : `<span class="mini-badge off">停用</span>`}
+            <span class="mini-badge">${reviewStatusLabels[item.review_status] || item.review_status}</span>
             <span class="mini-badge">复制 ${state.usageSummary[item.knowledge_id]?.copied_count || 0}</span>
             <span class="mini-badge">采纳 ${state.usageSummary[item.knowledge_id]?.adopted_count || 0}</span>
           </div>
@@ -325,7 +417,7 @@ function resetEditor() {
   $("isActive").checked = true;
   $("tags").value = "";
   $("editorTitle").textContent = "新增条目";
-  $("editMode").textContent = "新建";
+  $("editMode").textContent = "新建 · 保存后待审核";
   $("cancelSelectBtn").classList.add("hidden");
   $("deleteBtn").classList.add("hidden");
   renderList();
@@ -381,7 +473,7 @@ function selectItem(id) {
   $("tags").value = (item.tags || []).join("，");
   $("isActive").checked = item.is_active;
   $("editorTitle").textContent = item.title;
-  $("editMode").textContent = "编辑";
+  $("editMode").textContent = reviewStatusLabels[item.review_status] || "编辑";
   $("cancelSelectBtn").classList.remove("hidden");
   $("deleteBtn").classList.remove("hidden");
   renderList();
@@ -416,6 +508,7 @@ function queryString() {
     ["keyword", $("keyword").value.trim()],
     ["item_type", $("typeFilter").value],
     ["is_active", $("statusFilter").value],
+    ["review_status", $("knowledgeReviewFilter").value],
     ["objection", $("objectionFilter").value],
     ["grade", $("gradeFilter").value.trim()],
     ["subject", $("subjectFilter").value.trim()],
@@ -434,6 +527,89 @@ async function toggleItemStatus(id, isActive) {
   toast(updated.is_active ? "知识条目已启用，可供 AI 引用。" : "知识条目已停用，AI 将不再引用。 ");
   await loadItems();
   if (state.selectedId === id) selectItem(id);
+}
+
+async function loadReviewQueue(batchId = "") {
+  const params = new URLSearchParams({ limit: "300" });
+  const status = $("reviewStatusFilter").value;
+  if (status) params.set("review_status", status);
+  if (batchId) params.set("batch_id", batchId);
+  state.reviewQueue = await api(`/api/v1/knowledge/review/queue?${params}`);
+  renderReviewQueue();
+  if (batchId) $("knowledgeReviewPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function loadImportBatches() {
+  state.importBatches = await api("/api/v1/knowledge/import/batches?limit=100");
+  renderImportBatches();
+}
+
+async function decideReview(id, decision, notes = null) {
+  await api(`/api/v1/knowledge/review/${id}/decision`, {
+    method: "POST",
+    body: JSON.stringify({ decision, notes }),
+  });
+  toast(decision === "approve" ? "审核已通过，等待发布。" : "审核决定已保存。");
+  await Promise.all([loadReviewQueue(), loadItems(), loadImportBatches()]);
+}
+
+function openReviewDialog(id, decision) {
+  const item = state.reviewQueue?.items.find((entry) => entry.knowledge_id === id);
+  state.reviewDialogAction = { ids: [id], decision };
+  $("reviewDialogTitle").textContent = decision === "reject" ? "驳回知识" : "要求修改";
+  $("reviewDialogHint").textContent = item ? item.title : "请填写审核说明。";
+  $("reviewNotes").value = "";
+  $("reviewDialog").showModal();
+  $("reviewNotes").focus();
+}
+
+function closeReviewDialog() {
+  $("reviewDialog").close();
+  state.reviewDialogAction = null;
+}
+
+async function submitReviewDialog(event) {
+  event.preventDefault();
+  const action = state.reviewDialogAction;
+  const notes = $("reviewNotes").value.trim();
+  if (!action || !notes) {
+    toast("请填写需要修改或驳回的具体原因。");
+    return;
+  }
+  for (const id of action.ids) {
+    await decideReview(id, action.decision, notes);
+  }
+  closeReviewDialog();
+}
+
+async function approveSelected() {
+  const ids = selectedReviewIds();
+  if (!ids.length) throw new Error("请先选择需要通过的知识条目。");
+  for (const id of ids) await decideReview(id, "approve");
+}
+
+async function publishKnowledge(ids, batchId = null) {
+  if (!ids.length && !batchId) throw new Error("请先选择已通过的知识条目。");
+  const data = await api("/api/v1/knowledge/review/publish", {
+    method: "POST",
+    body: JSON.stringify({ knowledge_ids: ids, batch_id: batchId }),
+  });
+  toast(`发布完成：发布 ${data.published} 条，跳过 ${data.skipped} 条未通过内容。`);
+  await Promise.all([loadReviewQueue(), loadItems(), loadImportBatches()]);
+}
+
+async function publishSelected() {
+  await publishKnowledge(selectedReviewIds());
+}
+
+async function revertBatch(batchId) {
+  const batch = state.importBatches.find((item) => item.batch_id === batchId);
+  if (!batch) return;
+  const confirmed = window.confirm(`确认撤回“${batch.source_name}”整批资料吗？本批知识将停止被 AI 使用，但历史使用记录会保留。`);
+  if (!confirmed) return;
+  const data = await api(`/api/v1/knowledge/import/batches/${batchId}/revert`, { method: "POST" });
+  toast(`整批已撤回，共归档 ${data.archived} 条知识。`);
+  await Promise.all([loadReviewQueue(), loadItems(), loadImportBatches()]);
 }
 
 async function loadItems() {
@@ -464,18 +640,19 @@ async function saveItem() {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
-    toast("知识条目已更新。");
+    toast("知识条目已更新并进入待审核，发布前 AI 不会引用。");
     state.selectedId = updated.knowledge_id;
   } else {
     const created = await api("/api/v1/knowledge", {
       method: "POST",
       body: JSON.stringify(payload),
     });
-    toast("知识条目已新增。");
+    toast("知识条目已新增到待审核区。");
     state.selectedId = created.knowledge_id;
   }
   await loadItems();
   if (state.selectedId) selectItem(state.selectedId);
+  await loadReviewQueue();
 }
 
 async function deleteItem() {
@@ -490,9 +667,17 @@ async function previewImport() {
   if (!state.token) {
     throw new Error("请先登录。");
   }
-  const data = await api("/api/v1/knowledge/import/seed-preview");
+  const file = $("importFile").files[0];
+  let data;
+  if (file) {
+    const formData = new FormData();
+    formData.append("file", file);
+    data = await api("/api/v1/knowledge/import/file-preview", { method: "POST", body: formData });
+  } else {
+    data = await api("/api/v1/knowledge/import/seed-preview");
+  }
   renderImportPreview(data);
-  toast(`预览完成：可新增 ${data.create_count} 条，跳过 ${data.skip_count} 条。`);
+  toast(`预览完成：可新增 ${data.create_count} 条，跳过 ${data.skip_count} 条，格式错误 ${data.invalid_count || 0} 条。`);
 }
 
 async function applyImport() {
@@ -507,12 +692,20 @@ async function applyImport() {
     toast("当前没有新的种子条目需要导入。");
     return;
   }
-  const confirmed = window.confirm(`确认导入 ${createCount} 条新增知识吗？已有重复条目会自动跳过。`);
+  const confirmed = window.confirm(`确认将 ${createCount} 条新增知识导入待审核区吗？审核发布前 AI 不会使用。`);
   if (!confirmed) return;
-  const data = await api("/api/v1/knowledge/import/seed-apply", { method: "POST" });
-  toast(`导入完成：新增 ${data.created} 条，跳过 ${data.skipped} 条。`);
+  const file = $("importFile").files[0];
+  let data;
+  if (file) {
+    const formData = new FormData();
+    formData.append("file", file);
+    data = await api("/api/v1/knowledge/import/file-apply", { method: "POST", body: formData });
+  } else {
+    data = await api("/api/v1/knowledge/import/seed-apply", { method: "POST" });
+  }
+  toast(`导入完成：${data.created} 条进入待审核，跳过 ${data.skipped} 条。`);
   await previewImport();
-  await loadItems();
+  await Promise.all([loadItems(), loadReviewQueue(), loadImportBatches()]);
 }
 
 async function loadGaps() {
@@ -544,6 +737,22 @@ bind("deleteBtn", deleteItem);
 bind("previewImportBtn", previewImport);
 bind("applyImportBtn", applyImport);
 bind("refreshGapsBtn", loadGaps);
+bind("refreshReviewBtn", loadReviewQueue);
+bind("approveSelectedBtn", approveSelected);
+bind("publishSelectedBtn", publishSelected);
+bind("refreshBatchesBtn", loadImportBatches);
+
+$("importFile").addEventListener("change", () => {
+  state.importPreview = null;
+  const file = $("importFile").files[0];
+  if (file) toast(`已选择 ${file.name}，请先预览再导入。`);
+});
+
+$("reviewStatusFilter").addEventListener("change", () => loadReviewQueue().catch((error) => toast(error.message)));
+$("knowledgeReviewFilter").addEventListener("change", () => loadItems().catch((error) => toast(error.message)));
+$("closeReviewDialogBtn").addEventListener("click", closeReviewDialog);
+$("cancelReviewBtn").addEventListener("click", closeReviewDialog);
+$("reviewForm").addEventListener("submit", submitReviewDialog);
 
 ["keyword", "gradeFilter", "subjectFilter"].forEach((id) => {
   $(id).addEventListener("keydown", (event) => {
@@ -567,7 +776,7 @@ async function initializePage() {
     return;
   }
   showKnowledgePage();
-  await Promise.all([loadItems(), loadEffectiveness()]);
+  await Promise.all([loadItems(), loadEffectiveness(), loadReviewQueue(), loadImportBatches()]);
   if (new URLSearchParams(window.location.search).get("effect") === "cleanup") {
     $("knowledgeEffectivenessPanel").scrollIntoView({ block: "start" });
   }
