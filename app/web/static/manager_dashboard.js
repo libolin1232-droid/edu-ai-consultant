@@ -10,6 +10,9 @@ const state = {
   recoveryTracking: null,
   conversionHistory: null,
   conversionDays: 30,
+  knowledgePerformance: null,
+  knowledgeEffectiveness: null,
+  knowledgePeriod: "30d",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -256,6 +259,84 @@ function renderConversionHistory() {
       <tbody>${report.trend.map((item) => `<tr><td>${item.week_label}</td><td>${item.new_customers}</td><td>${item.invited}</td><td>${item.visited}</td><td>${item.trial}</td><td>${item.won}</td></tr>`).join("")}</tbody>
     </table>
   `;
+}
+
+function knowledgePerformanceLabel(label) {
+  const labels = {
+    no_activity: "暂无使用记录",
+    observe_more: "样本待积累",
+    low_adoption: "采纳偏少",
+    active: "正常使用",
+  };
+  return labels[label] || label;
+}
+
+function knowledgeValueLabel(label) {
+  const labels = {
+    high_value: "高价值",
+    high_adoption_low_conversion: "低效候选",
+    normal: "正常观察",
+    observe_more: "样本不足",
+  };
+  return labels[label] || label;
+}
+
+function renderKnowledgePerformance() {
+  const performance = state.knowledgePerformance;
+  const effectiveness = state.knowledgeEffectiveness;
+  const summary = $("knowledgePerformanceSummary");
+  const consultantList = $("consultantKnowledgePerformance");
+  const ranking = $("knowledgeValueRanking");
+  if (!performance || !effectiveness) {
+    summary.innerHTML = "";
+    consultantList.innerHTML = `<div class="empty-state">暂无知识使用数据。</div>`;
+    ranking.innerHTML = `<div class="empty-state">暂无知识效果数据。</div>`;
+    return;
+  }
+  summary.innerHTML = `
+    <div><span>使用动作</span><strong>${performance.total_events}</strong></div>
+    <div><span>复制</span><strong>${performance.copied_events}</strong></div>
+    <div><span>采纳</span><strong>${performance.adopted_events}</strong></div>
+    <div><span>团队采纳率</span><strong>${percent(performance.adoption_rate)}</strong></div>
+  `;
+  consultantList.innerHTML = performance.items.length
+    ? performance.items.map((item) => `
+        <article class="consultant-knowledge-row ${item.performance_label}">
+          <div><strong>${escapeHtml(item.consultant_name)}</strong><span>${knowledgePerformanceLabel(item.performance_label)}</span></div>
+          <div><b>${percent(item.adoption_rate)}</b><small>采纳 ${item.adopted_events} / 动作 ${item.total_events}</small></div>
+          <div><b>${item.outcome_customer_count ? percent(item.won_rate) : "待积累"}</b><small>关联结果 ${item.outcome_customer_count} 人</small></div>
+        </article>
+      `).join("")
+    : `<div class="empty-state">暂无咨询师知识使用记录。</div>`;
+  const rankedItems = effectiveness.items
+    .filter((item) => ["high_value", "high_adoption_low_conversion"].includes(item.performance_label))
+    .sort((a, b) => {
+      const rank = { high_value: 0, high_adoption_low_conversion: 1 };
+      return rank[a.performance_label] - rank[b.performance_label] || b.adopted_count - a.adopted_count;
+    });
+  ranking.innerHTML = rankedItems.length
+    ? rankedItems.slice(0, 8).map((item) => `
+        <article class="knowledge-ranking-item ${item.performance_label}">
+          <span>${knowledgeValueLabel(item.performance_label)} · 采纳 ${item.adopted_count} · 结果 ${item.outcome_customer_count}</span>
+          <strong>${escapeHtml(item.title)}</strong>
+          <small>${item.outcome_customer_count ? `成交率 ${percent(item.won_rate)}` : "暂无结果样本"} · ${escapeHtml(item.category)}</small>
+        </article>
+      `).join("")
+    : `<div class="empty-state">当前没有达到最低样本量的高价值或低效知识，继续积累使用与客户结果。</div>`;
+}
+
+async function loadKnowledgePerformance(period = state.knowledgePeriod) {
+  state.knowledgePeriod = period;
+  document.querySelectorAll("[data-knowledge-period]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.knowledgePeriod === period);
+  });
+  const [performance, effectiveness] = await Promise.all([
+    api(`/api/v1/knowledge/consultant-performance?period=${period}`),
+    api(`/api/v1/knowledge/effectiveness?period=${period}`),
+  ]);
+  state.knowledgePerformance = performance;
+  state.knowledgeEffectiveness = effectiveness;
+  renderKnowledgePerformance();
 }
 
 async function loadConversionHistory(days = state.conversionDays) {
@@ -538,7 +619,7 @@ async function loadData() {
     toast("请先从工作台登录。");
     return;
   }
-  const [dashboard, resolutions, manualTasks, dataQuality, recoveryTracking, conversionHistory, capabilityIssues] = await Promise.all([
+  const [dashboard, resolutions, manualTasks, dataQuality, recoveryTracking, conversionHistory, capabilityIssues, knowledgePerformance, knowledgeEffectiveness] = await Promise.all([
     api("/api/v1/dashboard/manager"),
     api("/api/v1/tasks/resolutions?limit=12"),
     api("/api/v1/tasks/manual?limit=200"),
@@ -546,6 +627,8 @@ async function loadData() {
     api("/api/v1/dashboard/appointment-recovery"),
     api(`/api/v1/dashboard/conversion-history?days=${state.conversionDays}`),
     api("/api/v1/dashboard/capability-issues"),
+    api(`/api/v1/knowledge/consultant-performance?period=${state.knowledgePeriod}`),
+    api(`/api/v1/knowledge/effectiveness?period=${state.knowledgePeriod}`),
   ]);
   state.data = dashboard;
   state.resolutions = resolutions;
@@ -554,6 +637,8 @@ async function loadData() {
   state.recoveryTracking = recoveryTracking;
   state.conversionHistory = conversionHistory;
   state.capabilityIssues = capabilityIssues;
+  state.knowledgePerformance = knowledgePerformance;
+  state.knowledgeEffectiveness = knowledgeEffectiveness;
   renderSummary();
   renderAssignmentOptions();
   renderManualTasks();
@@ -563,12 +648,17 @@ async function loadData() {
   renderRecoveryTracking();
   renderConversionHistory();
   renderCapabilityIssues();
+  renderKnowledgePerformance();
 }
 
 $("refreshBtn").addEventListener("click", () => loadData().catch((error) => toast(error.message)));
 
 document.querySelectorAll("[data-conversion-days]").forEach((button) => {
   button.addEventListener("click", () => loadConversionHistory(Number(button.dataset.conversionDays)).catch((error) => toast(error.message)));
+});
+
+document.querySelectorAll("[data-knowledge-period]").forEach((button) => {
+  button.addEventListener("click", () => loadKnowledgePerformance(button.dataset.knowledgePeriod).catch((error) => toast(error.message)));
 });
 
 $("manualTaskConsultantFilter").addEventListener("change", renderManualTasks);

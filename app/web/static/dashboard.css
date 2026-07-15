@@ -1270,6 +1270,47 @@ tbody tr.selected {
   background: #f8fbf8;
 }
 
+.personal-knowledge-panel {
+  margin-top: 18px;
+}
+
+.personal-knowledge-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.personal-knowledge-summary > div {
+  min-width: 0;
+  padding: 10px;
+  border-bottom: 2px solid #dfe9e2;
+  background: #f8fbf8;
+}
+
+.personal-knowledge-summary span,
+.personal-knowledge-summary strong {
+  display: block;
+}
+
+.personal-knowledge-summary span,
+.personal-knowledge-message {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.personal-knowledge-summary strong {
+  margin-top: 4px;
+  font-size: 20px;
+}
+
+.personal-knowledge-message {
+  border-left: 3px solid var(--green);
+  padding: 9px 11px;
+  background: #f4faf5;
+  line-height: 1.6;
+}
+
 .data-quality-panel {
   margin-top: 18px;
 }
@@ -1567,7 +1608,8 @@ tbody tr.selected {
     grid-template-columns: 96px minmax(0, 1fr) 44px;
   }
 
-  .data-quality-summary {
+  .data-quality-summary,
+  .personal-knowledge-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

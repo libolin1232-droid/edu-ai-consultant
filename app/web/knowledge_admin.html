@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>知识库维护</title>
     <link rel="stylesheet" href="/static/dashboard.css" />
-    <link rel="stylesheet" href="/static/knowledge_admin.css?v=filter-compact-20260712" />
+    <link rel="stylesheet" href="/static/knowledge_admin.css?v=effectiveness-cleanup-20260715" />
   </head>
   <body>
     <main class="knowledge-page access-checking">
@@ -50,6 +50,27 @@
           <strong id="psychologyItems">0</strong>
           <small>孩子状态、家长沟通、低压力话术</small>
         </article>
+      </section>
+
+      <section class="panel effectiveness-panel" id="knowledgeEffectivenessPanel">
+        <header>
+          <div><p class="eyebrow">Effectiveness</p><h2>知识价值与清理</h2></div>
+          <div class="effectiveness-period" aria-label="知识效果周期">
+            <button type="button" data-effect-period="30d" class="active">近30天</button>
+            <button type="button" data-effect-period="all">全部</button>
+          </div>
+        </header>
+        <div id="effectivenessSummary" class="effectiveness-summary"></div>
+        <div class="effectiveness-grid">
+          <div>
+            <h3>高价值知识</h3>
+            <div id="highValueKnowledgeList" class="effectiveness-list"></div>
+          </div>
+          <div>
+            <h3>低效清理候选</h3>
+            <div id="cleanupKnowledgeList" class="effectiveness-list"></div>
+          </div>
+        </div>
       </section>
 
       <section class="panel import-panel">
@@ -224,6 +245,6 @@
 
       <p class="toast" id="toast"></p>
     </main>
-    <script src="/static/knowledge_admin.js?v=role-access-20260713"></script>
+    <script src="/static/knowledge_admin.js?v=effectiveness-cleanup-20260715"></script>
   </body>
 </html>

@@ -1,5 +1,29 @@
 # 教培咨询师 AI 转化助手 API 接口清单 v1
 
+## 2026-07-15 当前已实现补充：知识采纳率与清理机制
+
+### 咨询师知识采纳表现
+- `GET /api/v1/knowledge/consultant-performance`
+
+查询参数：
+- `period`：`7d`、`30d`、`all`、`custom`。
+- `start_date`、`end_date`：自定义周期使用。
+- `consultant_id`：管理角色可指定咨询师；咨询师只能查看本人。
+- `min_sample_size`：最低知识使用动作样本量。
+
+统计口径：
+- 采纳率 = 采纳动作数 / 全部知识使用动作数，结果始终为 0% 至 100%。
+- 咨询师查看本人；主管、校长和管理员默认查看团队成员列表。
+- 成交率仅使用已采纳知识且已经登记最终结果的客户。
+- 返回 `no_activity`、`observe_more`、`low_adoption`、`active` 状态提示，不作为员工自动评分。
+
+### 知识价值与低效候选
+- `GET /api/v1/knowledge/effectiveness` 返回条目 `is_active` 状态。
+- `high_value`：达到最低结果样本量且成交率不低于 60%。
+- `high_adoption_low_conversion`：采纳客户达到最低样本量且成交率低于 30%。
+- 低效候选只能由管理角色人工确认后通过 `PATCH /api/v1/knowledge/{knowledge_id}` 停用。
+- 停用后 AI 不再推荐该条目，但历史使用和客户结果继续保留用于复盘。
+
 ## 2026-07-15 当前已实现补充：主管任务反馈与能力问题追踪
 
 ### 主管任务执行台账

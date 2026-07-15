@@ -24,6 +24,7 @@ from app.schemas.knowledge import (
     KnowledgeUsageEventResponse,
     KnowledgeUsageSummaryResponse,
     KnowledgeEffectivenessResponse,
+    ConsultantKnowledgePerformanceResponse,
 )
 from app.services.knowledge_import_service import apply_seed_import, preview_seed_import
 from app.services.knowledge_service import (
@@ -35,10 +36,38 @@ from app.services.knowledge_service import (
     soft_delete_knowledge_item,
     summarize_knowledge_usage,
     analyze_knowledge_effectiveness,
+    analyze_consultant_knowledge_performance,
     update_knowledge_item,
 )
 
 router = APIRouter()
+
+
+def _resolve_period(
+    period: Literal["7d", "30d", "all", "custom"],
+    start_date: date | None,
+    end_date: date | None,
+) -> tuple[datetime | None, datetime]:
+    end_at = datetime.now(timezone.utc)
+    start_at = None
+    if period == "7d":
+        start_at = end_at - timedelta(days=7)
+    elif period == "30d":
+        start_at = end_at - timedelta(days=30)
+    elif period == "custom":
+        if not start_date or not end_date:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Custom period requires start_date and end_date.",
+            )
+        if start_date > end_date:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="start_date must not be later than end_date.",
+            )
+        start_at = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
+        end_at = datetime.combine(end_date, time.max, tzinfo=timezone.utc)
+    return start_at, end_at
 
 
 @router.get("", response_model=list[KnowledgeItemResponse])
@@ -147,27 +176,39 @@ def get_knowledge_effectiveness(
         consultant = db.get(User, consultant_id)
         if not consultant or consultant.role != UserRole.CONSULTANT:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Consultant not found.")
-    end_at = datetime.now(timezone.utc)
-    start_at = None
-    if period == "7d":
-        start_at = end_at - timedelta(days=7)
-    elif period == "30d":
-        start_at = end_at - timedelta(days=30)
-    elif period == "custom":
-        if not start_date or not end_date:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Custom period requires start_date and end_date.",
-            )
-        if start_date > end_date:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="start_date must not be later than end_date.",
-            )
-        start_at = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
-        end_at = datetime.combine(end_date, time.max, tzinfo=timezone.utc)
+    start_at, end_at = _resolve_period(period, start_date, end_date)
     return KnowledgeEffectivenessResponse(
         **analyze_knowledge_effectiveness(
+            db=db,
+            recorded_by=recorded_by,
+            start_at=start_at,
+            end_at=end_at,
+            period_key=period,
+            min_sample_size=min_sample_size,
+        )
+    )
+
+
+@router.get("/consultant-performance", response_model=ConsultantKnowledgePerformanceResponse)
+def get_consultant_knowledge_performance(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    period: Literal["7d", "30d", "all", "custom"] = Query(default="30d"),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    consultant_id: UUID | None = Query(default=None),
+    min_sample_size: int = Query(default=3, ge=1, le=100),
+) -> ConsultantKnowledgePerformanceResponse:
+    recorded_by = current_user.user_id if current_user.role == UserRole.CONSULTANT else consultant_id
+    if current_user.role == UserRole.CONSULTANT and consultant_id and consultant_id != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Consultant filter access denied.")
+    if consultant_id and current_user.role != UserRole.CONSULTANT:
+        consultant = db.get(User, consultant_id)
+        if not consultant or consultant.role != UserRole.CONSULTANT:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Consultant not found.")
+    start_at, end_at = _resolve_period(period, start_date, end_date)
+    return ConsultantKnowledgePerformanceResponse(
+        **analyze_consultant_knowledge_performance(
             db=db,
             recorded_by=recorded_by,
             start_at=start_at,

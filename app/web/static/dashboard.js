@@ -6,6 +6,7 @@ const state = {
   taskCenter: null,
   overview: null,
   dataQuality: null,
+  knowledgePerformance: null,
   conversionHistory: null,
   conversionDays: 30,
   reviewPeriod: "week",
@@ -134,6 +135,7 @@ function showLoggedOut(message = "请重新登录后继续。") {
   state.taskCenter = null;
   state.overview = null;
   state.dataQuality = null;
+  state.knowledgePerformance = null;
   state.conversionHistory = null;
   state.selectedCustomerId = "";
   state.selectedFollowupId = "";
@@ -147,6 +149,7 @@ function showLoggedOut(message = "请重新登录后继续。") {
   renderMetrics();
   renderReview();
   renderDataQuality();
+  renderPersonalKnowledgePerformance();
   renderConversionHistory();
   renderCustomers();
   renderPriorities();
@@ -343,6 +346,54 @@ function renderReview() {
   `;
 }
 
+function renderPersonalKnowledgePerformance() {
+  const report = state.knowledgePerformance;
+  const summary = $("personalKnowledgeSummary");
+  const message = $("personalKnowledgeMessage");
+  const isManagerView = canViewManagerDashboard();
+  $("personalKnowledgeTitle").textContent = isManagerView ? "团队知识采纳摘要" : "我的知识采纳";
+  if (!report || !report.items?.length) {
+    summary.innerHTML = `
+      <div><span>使用动作</span><strong>0</strong></div>
+      <div><span>复制</span><strong>0</strong></div>
+      <div><span>采纳</span><strong>0</strong></div>
+      <div><span>采纳率</span><strong>0%</strong></div>
+    `;
+    message.textContent = "当前周期暂无知识使用记录。可在跟进工作台复制或采纳推荐知识。";
+    return;
+  }
+  if (isManagerView) {
+    summary.innerHTML = `
+      <div><span>使用动作</span><strong>${report.total_events}</strong></div>
+      <div><span>复制</span><strong>${report.copied_events}</strong></div>
+      <div><span>采纳</span><strong>${report.adopted_events}</strong></div>
+      <div><span>团队采纳率</span><strong>${percent(report.adoption_rate)}</strong></div>
+    `;
+    message.textContent = "当前为管理账号，这里显示团队摘要；咨询师对比和知识价值排行请进入主管看板。";
+    return;
+  }
+  const item = report.items[0];
+  summary.innerHTML = `
+    <div><span>使用动作</span><strong>${item.total_events}</strong></div>
+    <div><span>复制</span><strong>${item.copied_events}</strong></div>
+    <div><span>采纳</span><strong>${item.adopted_events}</strong></div>
+    <div><span>采纳率</span><strong>${percent(item.adoption_rate)}</strong></div>
+  `;
+  if (!item.sample_sufficient) {
+    message.textContent = "当前样本较少，先持续记录复制与采纳，不急于判断效果。";
+  } else if (item.performance_label === "low_adoption") {
+    message.textContent = "推荐知识已有使用，但采纳记录偏少。请确认实际用于沟通后及时点击采纳。";
+  } else {
+    message.textContent = `已关联 ${item.outcome_customer_count} 个有结果客户${item.outcome_customer_count ? `，成交率 ${percent(item.won_rate)}` : ""}。`;
+  }
+}
+
+async function loadPersonalKnowledgePerformance() {
+  const period = state.reviewPeriod === "month" ? "30d" : "7d";
+  state.knowledgePerformance = await api(`/api/v1/knowledge/consultant-performance?period=${period}`);
+  renderPersonalKnowledgePerformance();
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -409,6 +460,7 @@ function setReviewPeriod(period) {
   $("reviewWeekBtn").classList.toggle("active", period === "week");
   $("reviewMonthBtn").classList.toggle("active", period === "month");
   renderReview();
+  loadPersonalKnowledgePerformance().catch((error) => toast(error.message));
 }
 
 function priorityBuckets() {
@@ -851,6 +903,7 @@ async function refreshData() {
   state.taskCenter = await api("/api/v1/tasks");
   state.overview = await api("/api/v1/dashboard/overview");
   state.dataQuality = await api("/api/v1/dashboard/data-quality");
+  state.knowledgePerformance = await api(`/api/v1/knowledge/consultant-performance?period=${state.reviewPeriod === "month" ? "30d" : "7d"}`);
   await loadConversionHistory(state.conversionDays);
   const selectedTask = (state.taskCenter.items || []).find((item) => item.task_id === state.selectedTaskId) || state.taskCenter.items?.[0];
   if (selectedTask) {
@@ -870,6 +923,7 @@ async function refreshData() {
   renderMetrics();
   renderReview();
   renderDataQuality();
+  renderPersonalKnowledgePerformance();
   syncFlowState();
 }
 

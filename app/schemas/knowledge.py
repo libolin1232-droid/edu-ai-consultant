@@ -165,6 +165,7 @@ class KnowledgeEffectivenessItem(BaseModel):
     title: str
     item_type: KnowledgeItemType
     category: str
+    is_active: bool = True
     copied_count: int = 0
     adopted_count: int = 0
     usage_customer_count: int = 0
@@ -209,3 +210,30 @@ class KnowledgeEffectivenessSummary(BaseModel):
     won_customer_count: int = 0
     lost_customer_count: int = 0
     attributed_deal_amount: float = 0
+
+
+class ConsultantKnowledgePerformanceItem(BaseModel):
+    consultant_id: UUID
+    consultant_name: str
+    total_events: int = 0
+    copied_events: int = 0
+    adopted_events: int = 0
+    adoption_rate: float = 0
+    used_knowledge_count: int = 0
+    usage_customer_count: int = 0
+    outcome_customer_count: int = 0
+    won_customer_count: int = 0
+    won_rate: float = 0
+    sample_sufficient: bool = False
+    performance_label: str = "no_activity"
+
+
+class ConsultantKnowledgePerformanceResponse(BaseModel):
+    period_key: str
+    start_at: datetime | None = None
+    end_at: datetime
+    total_events: int
+    copied_events: int
+    adopted_events: int
+    adoption_rate: float
+    items: list[ConsultantKnowledgePerformanceItem]

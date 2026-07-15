@@ -90,6 +90,28 @@
         </div>
       </section>
 
+      <section class="panel knowledge-performance-panel">
+        <header>
+          <div><p class="eyebrow">Knowledge Performance</p><h2>团队知识采纳与效果</h2></div>
+          <div class="period-switch" aria-label="知识效果周期">
+            <button type="button" data-knowledge-period="7d">近7天</button>
+            <button class="active" type="button" data-knowledge-period="30d">近30天</button>
+            <button type="button" data-knowledge-period="all">全部</button>
+          </div>
+        </header>
+        <div id="knowledgePerformanceSummary" class="knowledge-performance-summary"></div>
+        <div class="knowledge-performance-grid">
+          <div>
+            <h3>咨询师采纳情况</h3>
+            <div id="consultantKnowledgePerformance" class="consultant-knowledge-list"></div>
+          </div>
+          <div>
+            <div class="knowledge-ranking-title"><h3>知识价值排行</h3><a href="/knowledge-admin?effect=cleanup">进入知识清理</a></div>
+            <div id="knowledgeValueRanking" class="knowledge-ranking-list"></div>
+          </div>
+        </div>
+      </section>
+
       <section class="panel data-quality-panel">
         <header>
           <div>
@@ -235,6 +257,6 @@
 
       <p class="toast" id="toast"></p>
     </main>
-    <script src="/static/manager_dashboard.js?v=capability-tracking-20260715"></script>
+    <script src="/static/manager_dashboard.js?v=knowledge-performance-20260715"></script>
   </body>
 </html>

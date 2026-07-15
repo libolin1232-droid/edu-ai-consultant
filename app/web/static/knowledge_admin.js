@@ -4,6 +4,8 @@ const state = {
   selectedId: "",
   importPreview: null,
   usageSummary: {},
+  effectiveness: null,
+  effectivenessPeriod: "30d",
   currentUser: null,
 };
 
@@ -81,6 +83,78 @@ function renderStats() {
   $("subjectItems").textContent = state.items.filter((item) => item.item_type === "subject").length;
   $("psychologyItems").textContent = state.items.filter((item) => item.item_type === "student_psychology").length;
   $("listCount").textContent = `${state.items.length} 条`;
+}
+
+function percent(value) {
+  return `${Math.round((value || 0) * 100)}%`;
+}
+
+function renderEffectiveness() {
+  const report = state.effectiveness;
+  const summary = $("effectivenessSummary");
+  const highValueList = $("highValueKnowledgeList");
+  const cleanupList = $("cleanupKnowledgeList");
+  if (!report) {
+    summary.innerHTML = "";
+    highValueList.innerHTML = `<div class="profile-empty">暂无知识效果数据。</div>`;
+    cleanupList.innerHTML = `<div class="profile-empty">暂无清理候选。</div>`;
+    return;
+  }
+  summary.innerHTML = `
+    <div><span>使用动作</span><strong>${report.total_events}</strong></div>
+    <div><span>有结果客户</span><strong>${report.outcome_customer_count}</strong></div>
+    <div><span>高价值</span><strong>${report.high_value_item_count}</strong></div>
+    <div><span>低效候选</span><strong>${report.low_conversion_item_count}</strong></div>
+    <div><span>样本不足</span><strong>${report.insufficient_sample_item_count}</strong></div>
+  `;
+  const highValue = report.items.filter((item) => item.performance_label === "high_value");
+  const cleanup = report.items.filter((item) => item.performance_label === "high_adoption_low_conversion");
+  highValueList.innerHTML = highValue.length
+    ? highValue.slice(0, 10).map((item) => `
+        <article class="effectiveness-item high-value">
+          <span>采纳 ${item.adopted_count} · 结果 ${item.outcome_customer_count} · 成交率 ${percent(item.won_rate)}</span>
+          <strong>${item.title}</strong>
+          <button type="button" class="ghost small-btn inspect-effect-item" data-id="${item.knowledge_id}">查看条目</button>
+        </article>
+      `).join("")
+    : `<div class="profile-empty">当前没有达到最低样本量的高价值知识。</div>`;
+  cleanupList.innerHTML = cleanup.length
+    ? cleanup.slice(0, 10).map((item) => `
+        <article class="effectiveness-item cleanup">
+          <span>采纳 ${item.adopted_count} · 结果 ${item.outcome_customer_count} · 成交率 ${percent(item.won_rate)}</span>
+          <strong>${item.title}</strong>
+          <div>
+            <button type="button" class="ghost small-btn inspect-effect-item" data-id="${item.knowledge_id}">先查看</button>
+            ${item.is_active ? `<button type="button" class="small-btn disable-candidate" data-id="${item.knowledge_id}">确认停用</button>` : `<span class="mini-badge off">已停用</span>`}
+          </div>
+        </article>
+      `).join("")
+    : `<div class="profile-empty">当前没有达到最低样本量的低效知识，系统不会自动停用条目。</div>`;
+  document.querySelectorAll(".inspect-effect-item").forEach((button) => {
+    button.addEventListener("click", () => {
+      selectItem(button.dataset.id);
+      document.querySelector(".knowledge-main").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+  document.querySelectorAll(".disable-candidate").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const item = report.items.find((entry) => entry.knowledge_id === button.dataset.id);
+      if (!item) return;
+      const confirmed = window.confirm(`确认停用“${item.title}”吗？停用后 AI 将不再推荐，历史使用数据仍会保留。`);
+      if (!confirmed) return;
+      await toggleItemStatus(item.knowledge_id, false);
+      await loadEffectiveness();
+    });
+  });
+}
+
+async function loadEffectiveness(period = state.effectivenessPeriod) {
+  state.effectivenessPeriod = period;
+  document.querySelectorAll("[data-effect-period]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.effectPeriod === period);
+  });
+  state.effectiveness = await api(`/api/v1/knowledge/effectiveness?period=${period}`);
+  renderEffectiveness();
 }
 
 function renderImportPreview(data) {
@@ -493,7 +567,14 @@ async function initializePage() {
     return;
   }
   showKnowledgePage();
-  await loadItems();
+  await Promise.all([loadItems(), loadEffectiveness()]);
+  if (new URLSearchParams(window.location.search).get("effect") === "cleanup") {
+    $("knowledgeEffectivenessPanel").scrollIntoView({ block: "start" });
+  }
 }
+
+document.querySelectorAll("[data-effect-period]").forEach((button) => {
+  button.addEventListener("click", () => loadEffectiveness(button.dataset.effectPeriod).catch((error) => toast(error.message)));
+});
 
 initializePage().catch((error) => showAccessDenied("无法确认访问权限", error.message));

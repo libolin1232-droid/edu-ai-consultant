@@ -9,6 +9,7 @@ from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOut
 from app.models.followup import CustomerFollowup, PrimaryObjection
 from app.models.knowledge import KnowledgeItem, KnowledgeItemType
 from app.models.knowledge_usage import KnowledgeUsageEvent, KnowledgeUsageEventType
+from app.models.user import User, UserRole
 from app.schemas.knowledge import KnowledgeItemCreate, KnowledgeItemUpdate, KnowledgeUsageEventCreate
 
 
@@ -156,6 +157,7 @@ def analyze_knowledge_effectiveness(
                 "title": knowledge.title,
                 "item_type": knowledge.item_type,
                 "category": knowledge.category,
+                "is_active": knowledge.is_active,
                 "copied_count": sum(event.event_type == KnowledgeUsageEventType.COPIED for event in item_events),
                 "adopted_count": sum(event.event_type == KnowledgeUsageEventType.ADOPTED for event in item_events),
                 "usage_customer_count": len(usage_customers),
@@ -217,6 +219,107 @@ def knowledge_effectiveness_summary(report: dict[str, object]) -> dict[str, int 
         "attributed_deal_amount",
     ]
     return {key: report[key] for key in keys}
+
+
+def analyze_consultant_knowledge_performance(
+    db: Session,
+    recorded_by: UUID | None = None,
+    start_at: datetime | None = None,
+    end_at: datetime | None = None,
+    period_key: str = "30d",
+    min_sample_size: int = 3,
+) -> dict[str, object]:
+    report_end_at = end_at or datetime.now(timezone.utc)
+    consultant_stmt = select(User).where(User.role == UserRole.CONSULTANT)
+    if recorded_by:
+        consultant_stmt = consultant_stmt.where(User.user_id == recorded_by)
+    consultants = list(db.scalars(consultant_stmt.order_by(User.created_at.asc())).all())
+
+    event_stmt = select(KnowledgeUsageEvent)
+    if recorded_by:
+        event_stmt = event_stmt.where(KnowledgeUsageEvent.recorded_by == recorded_by)
+    if start_at:
+        event_stmt = event_stmt.where(KnowledgeUsageEvent.created_at >= start_at)
+    event_stmt = event_stmt.where(KnowledgeUsageEvent.created_at <= report_end_at)
+    events = list(db.scalars(event_stmt).all())
+
+    adopted_customer_ids = {
+        event.customer_id
+        for event in events
+        if event.event_type == KnowledgeUsageEventType.ADOPTED and event.customer_id
+    }
+    outcome_map = {
+        outcome.customer_id: outcome
+        for outcome in db.scalars(
+            select(CustomerConversionOutcome).where(
+                CustomerConversionOutcome.customer_id.in_(adopted_customer_ids)
+            )
+        ).all()
+    } if adopted_customer_ids else {}
+
+    grouped: dict[UUID, list[KnowledgeUsageEvent]] = {}
+    for event in events:
+        grouped.setdefault(event.recorded_by, []).append(event)
+
+    items = []
+    for consultant in consultants:
+        consultant_events = grouped.get(consultant.user_id, [])
+        copied_events = sum(
+            event.event_type == KnowledgeUsageEventType.COPIED for event in consultant_events
+        )
+        adopted_events = sum(
+            event.event_type == KnowledgeUsageEventType.ADOPTED for event in consultant_events
+        )
+        total_events = len(consultant_events)
+        adopted_customers = {
+            event.customer_id
+            for event in consultant_events
+            if event.event_type == KnowledgeUsageEventType.ADOPTED and event.customer_id
+        }
+        outcomes = [outcome_map[customer_id] for customer_id in adopted_customers if customer_id in outcome_map]
+        won_count = sum(outcome.status == ConversionOutcomeStatus.WON for outcome in outcomes)
+        adoption_rate = round(adopted_events / total_events, 4) if total_events else 0
+        won_rate = round(won_count / len(outcomes), 4) if outcomes else 0
+        sample_sufficient = total_events >= min_sample_size
+        if total_events == 0:
+            performance_label = "no_activity"
+        elif not sample_sufficient:
+            performance_label = "observe_more"
+        elif adoption_rate < 0.25:
+            performance_label = "low_adoption"
+        else:
+            performance_label = "active"
+        items.append(
+            {
+                "consultant_id": consultant.user_id,
+                "consultant_name": consultant.name,
+                "total_events": total_events,
+                "copied_events": copied_events,
+                "adopted_events": adopted_events,
+                "adoption_rate": adoption_rate,
+                "used_knowledge_count": len({event.knowledge_id for event in consultant_events}),
+                "usage_customer_count": len({event.customer_id for event in consultant_events if event.customer_id}),
+                "outcome_customer_count": len(outcomes),
+                "won_customer_count": won_count,
+                "won_rate": won_rate,
+                "sample_sufficient": sample_sufficient,
+                "performance_label": performance_label,
+            }
+        )
+    items.sort(key=lambda item: (-int(item["adopted_events"]), -int(item["total_events"]), str(item["consultant_name"])))
+    copied_total = sum(item["copied_events"] for item in items)
+    adopted_total = sum(item["adopted_events"] for item in items)
+    event_total = copied_total + adopted_total
+    return {
+        "period_key": period_key,
+        "start_at": start_at,
+        "end_at": report_end_at,
+        "total_events": event_total,
+        "copied_events": copied_total,
+        "adopted_events": adopted_total,
+        "adoption_rate": round(adopted_total / event_total, 4) if event_total else 0,
+        "items": items,
+    }
 
 
 def list_knowledge_items(

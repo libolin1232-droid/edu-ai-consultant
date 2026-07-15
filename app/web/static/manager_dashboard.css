@@ -61,6 +61,104 @@
   margin-bottom: 18px;
 }
 
+.knowledge-performance-panel {
+  margin-bottom: 18px;
+}
+
+.knowledge-performance-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.knowledge-performance-summary > div {
+  padding: 10px 12px;
+  border-bottom: 2px solid #dfe9e2;
+  background: #f8fbf8;
+}
+
+.knowledge-performance-summary span,
+.knowledge-performance-summary strong {
+  display: block;
+}
+
+.knowledge-performance-summary span,
+.consultant-knowledge-row span,
+.consultant-knowledge-row small,
+.knowledge-ranking-item span,
+.knowledge-ranking-item small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.knowledge-performance-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.knowledge-performance-grid h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.consultant-knowledge-list,
+.knowledge-ranking-list {
+  display: grid;
+  gap: 8px;
+}
+
+.consultant-knowledge-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(120px, 0.7fr) minmax(120px, 0.7fr);
+  gap: 10px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 9px 0;
+}
+
+.consultant-knowledge-row > div {
+  display: grid;
+  gap: 3px;
+}
+
+.consultant-knowledge-row.low_adoption {
+  border-left: 3px solid var(--amber);
+  padding-left: 8px;
+}
+
+.knowledge-ranking-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+
+.knowledge-ranking-title a {
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.knowledge-ranking-item {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  border-radius: 8px;
+  padding: 10px;
+  background: #f4faf5;
+}
+
+.knowledge-ranking-item.high_adoption_low_conversion {
+  border-left-color: var(--amber);
+  background: #fff8eb;
+}
+
+.knowledge-ranking-item strong {
+  display: block;
+  margin: 5px 0;
+}
+
 .recovery-tracking-panel {
   margin-bottom: 18px;
 }
@@ -587,6 +685,11 @@
 
   .data-quality-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .knowledge-performance-grid,
+  .consultant-knowledge-row {
+    grid-template-columns: 1fr;
   }
 
   .data-quality-item {
