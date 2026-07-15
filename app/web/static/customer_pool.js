@@ -405,9 +405,13 @@ function renderImportMapping(report) {
   state.importHeaders = report.headers;
   state.importMapping = { ...report.detected_mapping };
   $("importMappingSection").classList.remove("hidden");
-  $("mappingSummary").textContent = report.unmapped_headers.length
+  const hasFollowupHistory = report.unmapped_headers.some((header) => /^跟进情况\d*$/.test(header));
+  const mappingMessage = report.unmapped_headers.length
     ? `${report.unmapped_headers.length} 列未使用，请核对后重新预览。`
     : "已识别全部列，请核对字段对应。";
+  $("mappingSummary").textContent = hasFollowupHistory
+    ? `${mappingMessage} 检测到横向跟进记录，本次只导入客户资料，不会写入跟进历史。`
+    : mappingMessage;
   const options = [
     `<option value="">不导入此列</option>`,
     ...importFieldOptions.map(([value, label]) => `<option value="${value}">${label}</option>`),

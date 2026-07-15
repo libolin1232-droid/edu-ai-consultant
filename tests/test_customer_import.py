@@ -224,6 +224,36 @@ class CustomerImportTestCase(unittest.TestCase):
         self.assertEqual(with_mapping.status_code, 200, with_mapping.text)
         self.assertEqual(with_mapping.json()["create_count"], 1)
 
+    def test_k12_legacy_sheet_maps_name_without_importing_horizontal_followups(self) -> None:
+        consultant_headers = self.headers("13870000000", "consultant-test")
+        content = self.xlsx_file(
+            ["客户等级", "姓名", "电话", "学校", "微信添加情况", "跟进情况1", "跟进情况2", ""],
+            [["A3", "测试学生", "13970000009", "测试小学", "是", "首次了解 5.26", "暂不考虑 6.3", "后续备注"]],
+        )
+        preview = self.client.post(
+            "/api/v1/customers/import/preview",
+            headers=consultant_headers,
+            files={
+                "file": (
+                    "legacy-followups.xlsx",
+                    content,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
+        self.assertEqual(preview.status_code, 200, preview.text)
+        report = preview.json()
+        self.assertEqual(report["create_count"], 1)
+        self.assertEqual(report["detected_mapping"]["姓名"], "student_name")
+        self.assertEqual(report["detected_mapping"]["电话"], "phone")
+        self.assertEqual(report["detected_mapping"]["学校"], "current_school")
+        self.assertNotIn("客户等级", report["detected_mapping"])
+        self.assertIn("跟进情况1", report["unmapped_headers"])
+        self.assertTrue(any("年级未填写" in warning for warning in report["items"][0]["warnings"]))
+
+        script = self.client.get("/static/customer_pool.js")
+        self.assertIn("本次只导入客户资料，不会写入跟进历史", script.text)
+
     def test_manager_assignment_permissions_and_active_customer_retention(self) -> None:
         manager_headers = self.headers("13870000001", "manager-test")
         consultant_headers = self.headers("13870000000", "consultant-test")
