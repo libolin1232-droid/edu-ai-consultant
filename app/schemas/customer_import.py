@@ -34,6 +34,24 @@ class CustomerImportPreviewResponse(BaseModel):
     items: list[CustomerImportPreviewItem]
 
 
+class CustomerImportLocalColumnProfile(BaseModel):
+    column_id: str
+    source_header: str
+    safe_header: str
+    inferred_kind: str
+    sensitivity: str
+
+
+class CustomerImportPrivacyPreviewResponse(BaseModel):
+    row_count: int
+    column_count: int
+    high_sensitivity_count: int
+    raw_values_included: bool
+    external_send_ready: bool
+    local_columns: list[CustomerImportLocalColumnProfile]
+    ai_payload: dict
+
+
 class CustomerImportApplyResponse(CustomerImportPreviewResponse):
     batch_id: UUID | None = None
 

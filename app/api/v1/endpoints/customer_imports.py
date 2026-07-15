@@ -12,6 +12,7 @@ from app.models.user import User, UserRole, UserStatus
 from app.schemas.customer_import import (
     CustomerImportApplyResponse,
     CustomerImportBatchResponse,
+    CustomerImportPrivacyPreviewResponse,
     CustomerImportPreviewResponse,
     CustomerImportRecordResponse,
     CustomerImportRevertResponse,
@@ -19,12 +20,27 @@ from app.schemas.customer_import import (
 from app.services.customer_import_service import (
     apply_customer_import,
     parse_column_mapping,
+    parse_customer_import_file,
     preview_customer_import,
     revert_customer_import_batch,
 )
+from app.services.customer_import_privacy_service import build_customer_import_privacy_preview
 from app.services.customer_import_template_service import build_customer_import_template
 
 router = APIRouter()
+
+
+@router.post("/import/privacy-preview", response_model=CustomerImportPrivacyPreviewResponse)
+async def preview_customer_file_privacy_package(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+) -> CustomerImportPrivacyPreviewResponse:
+    try:
+        table = parse_customer_import_file(file.filename or "customers.xlsx", await file.read())
+        report = build_customer_import_privacy_preview(table)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return CustomerImportPrivacyPreviewResponse(**report)
 
 
 def _resolve_import_owner(db: Session, current_user: User, owner_id: UUID | None) -> User:

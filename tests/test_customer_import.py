@@ -254,6 +254,55 @@ class CustomerImportTestCase(unittest.TestCase):
         script = self.client.get("/static/customer_pool.js")
         self.assertIn("本次只导入客户资料，不会写入跟进历史", script.text)
 
+    def test_privacy_preview_replaces_all_raw_customer_values_with_synthetic_profiles(self) -> None:
+        consultant_headers = self.headers("13870000000", "consultant-test")
+        raw_name = "敏感学生姓名"
+        raw_phone = "13971234567"
+        raw_school = "敏感学校全称"
+        raw_followup = "家长拒绝并约定下周再次联系 7.15"
+        content = self.xlsx_file(
+            ["姓名", "电话", "学校", "跟进情况1", "某公司自定义标签"],
+            [[raw_name, raw_phone, raw_school, raw_followup, "内部标签秘密值"]],
+        )
+        response = self.client.post(
+            "/api/v1/customers/import/privacy-preview",
+            headers=consultant_headers,
+            files={
+                "file": (
+                    "包含机构名称的敏感文件.xlsx",
+                    content,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        report = response.json()
+        self.assertFalse(report["raw_values_included"])
+        self.assertTrue(report["external_send_ready"])
+        self.assertEqual(report["row_count"], 1)
+        self.assertEqual(report["column_count"], 5)
+
+        external_payload = json.dumps(report["ai_payload"], ensure_ascii=False)
+        for sensitive_value in [
+            raw_name,
+            raw_phone,
+            raw_school,
+            raw_followup,
+            "内部标签秘密值",
+            "包含机构名称的敏感文件",
+            "某公司自定义标签",
+        ]:
+            self.assertNotIn(sensitive_value, external_payload)
+        self.assertIn("学生称呼列", external_payload)
+        self.assertIn("138****0001", external_payload)
+        self.assertIn("历史跟进列", external_payload)
+        self.assertIn("自定义业务列", external_payload)
+
+        page = self.client.get("/customer-pool")
+        script = self.client.get("/static/customer_pool.js")
+        self.assertIn(b"previewPrivacyPackageBtn", page.content)
+        self.assertIn("当前没有向外部模型发送任何内容", script.text)
+
     def test_manager_assignment_permissions_and_active_customer_retention(self) -> None:
         manager_headers = self.headers("13870000001", "manager-test")
         consultant_headers = self.headers("13870000000", "consultant-test")

@@ -353,11 +353,58 @@ function setImportStatus(message, type = "") {
 }
 
 function setImportBusy(isBusy) {
+  $("previewPrivacyPackageBtn").disabled = isBusy;
   $("previewCustomerImportBtn").disabled = isBusy;
   $("refreshImportPreviewBtn").disabled = isBusy;
   $("applyCustomerImportBtn").disabled = isBusy || !state.importPreviewValid;
   $("closeImportBtn").disabled = isBusy;
   $("cancelImportBtn").disabled = isBusy;
+}
+
+function privacyForm() {
+  const file = $("customerImportFile").files[0];
+  if (!file) throw new Error("请选择 Excel 或 CSV 客户文件。");
+  const form = new FormData();
+  form.append("file", file);
+  return form;
+}
+
+function renderPrivacyPackage(report) {
+  $("importPrivacySection").classList.remove("hidden");
+  $("privacySummary").textContent =
+    `本机已将 ${report.row_count} 行、${report.column_count} 列改写为安全结构；高敏感列 ${report.high_sensitivity_count} 个。` +
+    (report.raw_values_included ? " 检测到原始值，禁止发送。" : " 对外分析包不含原始单元格值和源文件名。");
+  $("privacyPreviewRows").innerHTML = report.local_columns.map((column) => `
+    <tr>
+      <td>${escapeHtml(column.column_id)}</td>
+      <td>${escapeHtml(column.source_header)}</td>
+      <td>${escapeHtml(column.safe_header)}</td>
+      <td>${escapeHtml(column.inferred_kind)}</td>
+      <td class="sensitivity-${escapeHtml(column.sensitivity)}">${escapeHtml(column.sensitivity)}</td>
+    </tr>`).join("");
+}
+
+async function previewPrivacyPackage() {
+  setImportBusy(true);
+  setImportStatus("正在本机检查敏感信息并生成合成分析包……");
+  try {
+    const report = await api("/api/v1/customers/import/privacy-preview", {
+      method: "POST",
+      body: privacyForm(),
+    });
+    renderPrivacyPackage(report);
+    setImportStatus(
+      report.external_send_ready && !report.raw_values_included
+        ? "脱敏分析包已生成，当前没有向外部模型发送任何内容。"
+        : "脱敏检查未通过，禁止发送给外部模型。",
+      report.external_send_ready && !report.raw_values_included ? "success" : "error",
+    );
+  } catch (error) {
+    $("importPrivacySection").classList.add("hidden");
+    setImportStatus(error.message, "error");
+  } finally {
+    setImportBusy(false);
+  }
 }
 
 function selectedImportOwnerId() {
@@ -640,6 +687,7 @@ $("openImportBtn").addEventListener("click", openImportDialog);
 $("closeImportBtn").addEventListener("click", closeImportDialog);
 $("cancelImportBtn").addEventListener("click", closeImportDialog);
 $("previewCustomerImportBtn").addEventListener("click", () => previewCustomerImport(false));
+$("previewPrivacyPackageBtn").addEventListener("click", previewPrivacyPackage);
 $("refreshImportPreviewBtn").addEventListener("click", () => previewCustomerImport(true));
 $("applyCustomerImportBtn").addEventListener("click", applyCustomerImport);
 $("refreshImportBatchesBtn").addEventListener("click", () =>
@@ -653,6 +701,7 @@ $("customerImportFile").addEventListener("change", () => {
   $("applyCustomerImportBtn").disabled = true;
   $("importMappingSection").classList.add("hidden");
   $("importPreviewSection").classList.add("hidden");
+  $("importPrivacySection").classList.add("hidden");
   setImportStatus($("customerImportFile").files[0] ? "文件已选择，请预览导入。" : "请选择客户文件。");
 });
 document.querySelectorAll(".customer-template-btn").forEach((button) => {

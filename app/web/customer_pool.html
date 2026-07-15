@@ -157,7 +157,23 @@
               <button type="button" class="ghost customer-template-btn" data-format="xlsx">Excel</button>
               <button type="button" class="ghost customer-template-btn" data-format="csv">CSV</button>
             </div>
+            <button id="previewPrivacyPackageBtn" class="ghost" type="button">生成脱敏分析包</button>
             <button id="previewCustomerImportBtn" type="button">预览导入</button>
+          </section>
+
+          <section id="importPrivacySection" class="import-section hidden" aria-labelledby="importPrivacyTitle">
+            <header>
+              <div>
+                <h3 id="importPrivacyTitle">AI 分析输入预览</h3>
+                <p id="privacySummary"></p>
+              </div>
+            </header>
+            <div class="table-wrap privacy-preview-table">
+              <table>
+                <thead><tr><th>列</th><th>原列名（仅本机）</th><th>对外安全描述</th><th>数据形态</th><th>敏感级别</th></tr></thead>
+                <tbody id="privacyPreviewRows"></tbody>
+              </table>
+            </div>
           </section>
 
           <section id="importMappingSection" class="import-section hidden" aria-labelledby="importMappingTitle">
@@ -206,6 +222,6 @@
     </main>
     <script src="/static/role_navigation.js?v=role-access-20260713"></script>
     <script src="/static/app_shared.js?v=shared-safety-20260715"></script>
-    <script src="/static/customer_pool.js?v=customer-import-20260715"></script>
+    <script src="/static/customer_pool.js?v=customer-privacy-20260715"></script>
   </body>
 </html>

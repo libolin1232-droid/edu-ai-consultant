@@ -234,7 +234,7 @@
 
 .import-source-grid {
   display: grid;
-  grid-template-columns: minmax(220px, 1.4fr) minmax(180px, 1fr) auto auto;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(180px, 1fr) auto auto auto;
   gap: 12px;
   align-items: end;
 }
@@ -304,6 +304,19 @@
 .import-preview-table {
   max-height: 300px;
 }
+
+.privacy-preview-table {
+  max-height: 260px;
+}
+
+.privacy-preview-table td {
+  vertical-align: top;
+  white-space: normal;
+}
+
+.sensitivity-high { color: #a43e31; }
+.sensitivity-medium { color: var(--amber); }
+.sensitivity-low { color: var(--green); }
 
 .import-preview-table td {
   vertical-align: top;
