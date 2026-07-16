@@ -216,6 +216,26 @@ MVP 建议至少包含以下 8 张核心表：
 - 一个客户只保留一份当前结果档案，可再次修改。
 - 每次结果状态变化同时更新 `customers.current_stage` 并写入阶段日志。
 
+#### `customer_conversion_outcome_history` 客户历史结果表
+
+用途：已流失客户重新激活时，保留原正式结果和重新激活依据，避免当前机会重新开启后丢失历史复盘数据。
+
+当前字段：
+- `history_id` UUID PK
+- `original_outcome_id` UUID NOT NULL INDEX
+- `customer_id` UUID NOT NULL FK -> customers.customer_id
+- 原结果字段：`status`、`course_name`、`deal_amount`、`lesson_hours`、`loss_reason`、`can_reactivate`、`pause_until`、`notes`、`recorded_by`
+- `outcome_created_at`、`outcome_updated_at` TIMESTAMP NOT NULL：保留原结果时间口径
+- `reactivated_by` UUID NOT NULL FK -> users.user_id
+- `reactivated_to_stage` VARCHAR NOT NULL
+- `reactivation_reason` VARCHAR NOT NULL
+- `reactivated_at` TIMESTAMP NOT NULL
+
+关键说明：
+- 历史表只追加，不作为客户当前结果；当前结果仍由 `customer_conversion_outcomes` 维护。
+- 重新激活后，周/月流失复盘继续按 `outcome_updated_at` 统计原流失结果。
+- 当前只归档明确执行“重新激活”的流失结果；普通结果纠错不会制造一条历史流失。
+
 ### 4.4 `customer_followups` 跟进记录表
 用途：存储每一次电话、微信、到店等跟进行为，是最核心的业务表。
 

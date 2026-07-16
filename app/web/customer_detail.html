@@ -54,7 +54,10 @@
               <p class="eyebrow">Result</p>
               <h2>成交/流失结果</h2>
             </div>
-            <button id="openOutcomeBtn" class="ghost" type="button">登记结果</button>
+            <div class="profile-header-actions">
+              <button id="openReactivationBtn" class="ghost hidden" type="button">重新激活</button>
+              <button id="openOutcomeBtn" class="ghost" type="button">登记结果</button>
+            </div>
           </header>
           <div id="outcomeBox" class="detail-card"></div>
         </article>
@@ -118,6 +121,32 @@
         </form>
       </dialog>
 
+      <dialog id="reactivationDialog" class="outcome-dialog">
+        <form id="reactivationForm" method="dialog">
+          <header>
+            <div>
+              <p class="eyebrow">Lost Customer Reactivation</p>
+              <h2 id="reactivationTitle">重新激活客户</h2>
+            </div>
+            <button id="closeReactivationBtn" class="icon-close ghost" type="button" aria-label="关闭">×</button>
+          </header>
+          <label>恢复到
+            <select id="reactivationStage">
+              <option value="first_contact">重新开始沟通</option>
+              <option value="contacted_wait_invite">已确认需求，待邀约</option>
+            </select>
+          </label>
+          <label>重新激活原因
+            <textarea id="reactivationReason" required maxlength="300" placeholder="例如：家长重新咨询暑期课程，希望再次了解方案"></textarea>
+          </label>
+          <p class="form-hint">原流失结果会保留在历史档案中，当前客户将重新进入转化流程。</p>
+          <div class="dialog-actions">
+            <button id="cancelReactivationBtn" class="ghost" type="button">取消</button>
+            <button id="saveReactivationBtn" type="submit">确认重新激活</button>
+          </div>
+        </form>
+      </dialog>
+
       <dialog id="profileDialog" class="outcome-dialog profile-dialog">
         <form id="profileForm" method="dialog">
           <header>
@@ -156,6 +185,6 @@
       <p class="toast" id="toast"></p>
     </main>
     <script src="/static/app_shared.js?v=20260715"></script>
-    <script src="/static/customer_detail.js?v=pause-reactivation-20260716"></script>
+    <script src="/static/customer_detail.js?v=lost-reactivation-20260716"></script>
   </body>
 </html>

@@ -292,6 +292,8 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertIn('id="customerSwitcher"', workbench_html)
         self.assertIn('id="editProfileLink"', workbench_html)
         self.assertIn('id="generateLatestSuggestionBtn"', workbench_html)
+        self.assertIn('id="openReactivationBtn"', detail_html)
+        self.assertIn('id="reactivationDialog"', detail_html)
         self.assertIn('id="appointmentResultActions"', calendar_html)
         self.assertIn("邀约日历", calendar_html)
         self.assertIn("仅统计正式邀约", calendar_html)

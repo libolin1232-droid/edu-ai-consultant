@@ -17,8 +17,18 @@ from app.schemas.customer import (
     CustomerStageTransitionRequest,
     CustomerUpdate,
 )
-from app.schemas.conversion import CustomerConversionOutcomeResponse, CustomerConversionOutcomeUpsert
-from app.services.conversion_service import get_conversion_outcome, upsert_conversion_outcome
+from app.schemas.conversion import (
+    CustomerConversionOutcomeHistoryResponse,
+    CustomerConversionOutcomeResponse,
+    CustomerConversionOutcomeUpsert,
+    CustomerLostReactivationRequest,
+)
+from app.services.conversion_service import (
+    get_conversion_outcome,
+    list_conversion_outcome_history,
+    reactivate_lost_customer,
+    upsert_conversion_outcome,
+)
 from app.services.customer_service import create_customer, transition_customer_stage, update_customer
 from app.services.customer_profile_service import analyze_customer_profile
 from app.services.customer_feature_readiness_service import analyze_customer_feature_readiness
@@ -120,6 +130,19 @@ def get_customer_outcome(
     return CustomerConversionOutcomeResponse.model_validate(outcome) if outcome else None
 
 
+@router.get("/{customer_id}/outcome-history", response_model=list[CustomerConversionOutcomeHistoryResponse])
+def get_customer_outcome_history(
+    customer_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[CustomerConversionOutcomeHistoryResponse]:
+    customer = _accessible_customer(customer_id, db, current_user)
+    return [
+        CustomerConversionOutcomeHistoryResponse.model_validate(item)
+        for item in list_conversion_outcome_history(db, customer.customer_id)
+    ]
+
+
 @router.put("/{customer_id}/outcome", response_model=CustomerConversionOutcomeResponse)
 def save_customer_outcome(
     customer_id: UUID,
@@ -135,6 +158,27 @@ def save_customer_outcome(
         recorded_by=current_user.user_id,
     )
     return CustomerConversionOutcomeResponse.model_validate(outcome)
+
+
+@router.post("/{customer_id}/reactivate", response_model=CustomerResponse)
+def reactivate_customer(
+    customer_id: UUID,
+    payload: CustomerLostReactivationRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> CustomerResponse:
+    customer = _accessible_customer(customer_id, db, current_user)
+    try:
+        customer = reactivate_lost_customer(
+            db=db,
+            customer=customer,
+            recorded_by=current_user.user_id,
+            to_stage=payload.to_stage,
+            reason=payload.reason,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return CustomerResponse.model_validate(customer)
 
 
 @router.patch("/{customer_id}", response_model=CustomerResponse)

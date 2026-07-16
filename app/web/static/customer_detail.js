@@ -6,6 +6,7 @@ const state = {
   importedFollowups: [],
   appointments: [],
   outcome: null,
+  outcomeHistory: [],
   profileCompleteness: null,
   outcomeActionHandled: false,
   profileActionHandled: false,
@@ -237,8 +238,29 @@ async function saveProfile(event) {
 function renderOutcome() {
   const box = $("outcomeBox");
   $("openOutcomeBtn").textContent = state.outcome ? "修改结果" : "登记结果";
+  $("openReactivationBtn").classList.toggle(
+    "hidden",
+    !(state.outcome?.status === "lost" && state.outcome?.can_reactivate === true),
+  );
+  const historyMarkup = state.outcomeHistory.length
+    ? `
+      <div class="note-box">
+        <span>历史结果</span>
+        ${state.outcomeHistory
+          .map(
+            (history) => `
+              <p>${formatDateTime(history.outcome_updated_at)}登记${outcomeStatusLabel(history.status)}：${escapeHtml(history.loss_reason || history.course_name || history.notes || "未记录详情")}；${formatDateTime(history.reactivated_at)}重新激活至${escapeHtml(stageLabel(history.reactivated_to_stage))}。</p>
+            `,
+          )
+          .join("")}
+      </div>
+    `
+    : "";
   if (!state.outcome) {
-    box.innerHTML = `<div class="empty-state">暂未登记成交、流失或暂缓结果。</div>`;
+    box.innerHTML = `
+      <div class="empty-state">${state.outcomeHistory.length ? "当前转化已重新开启，原结果已转入历史档案。" : "暂未登记成交、流失或暂缓结果。"}</div>
+      ${historyMarkup}
+    `;
     return;
   }
   const item = state.outcome;
@@ -263,7 +285,49 @@ function renderOutcome() {
     <div class="result-box"><span>结果</span><strong>${outcomeStatusLabel(item.status)}</strong></div>
     ${detailRows.join("")}
     <div class="note-box"><span>补充说明</span><p>${escapeHtml(item.notes || "暂无记录")}</p></div>
+    ${historyMarkup}
   `;
+}
+
+function openReactivation() {
+  $("reactivationTitle").textContent = `重新激活 · ${state.customer.parent_name}`;
+  $("reactivationStage").value = "first_contact";
+  $("reactivationReason").value = "";
+  $("reactivationDialog").showModal();
+}
+
+function closeReactivation() {
+  $("reactivationDialog").close();
+}
+
+async function saveReactivation(event) {
+  event.preventDefault();
+  const reason = $("reactivationReason").value.trim();
+  if (reason.length < 2) {
+    toast("请填写重新激活原因。");
+    $("reactivationReason").focus();
+    return;
+  }
+  const saveButton = $("saveReactivationBtn");
+  saveButton.disabled = true;
+  saveButton.textContent = "处理中...";
+  try {
+    await api(`/api/v1/customers/${customerId}/reactivate`, {
+      method: "POST",
+      body: JSON.stringify({
+        to_stage: $("reactivationStage").value,
+        reason,
+      }),
+    });
+    closeReactivation();
+    await loadPage();
+    toast("客户已重新激活，历史流失结果已保留，并已生成跟进任务。");
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    saveButton.disabled = false;
+    saveButton.textContent = "确认重新激活";
+  }
 }
 
 function syncOutcomeFields() {
@@ -413,6 +477,7 @@ async function loadPage() {
   state.importedFollowups = await api(`/api/v1/customers/${customerId}/imported-followups`);
   state.appointments = await api(`/api/v1/appointments?customer_id=${customerId}`);
   state.outcome = await api(`/api/v1/customers/${customerId}/outcome`);
+  state.outcomeHistory = await api(`/api/v1/customers/${customerId}/outcome-history`);
   renderProfile();
   renderCustomerNavigator($("customerSearch").value);
   renderOutcome();
@@ -436,6 +501,10 @@ async function loadPage() {
 
 $("refreshBtn").addEventListener("click", () => loadPage().catch((error) => toast(error.message)));
 $("openOutcomeBtn").addEventListener("click", openOutcome);
+$("openReactivationBtn").addEventListener("click", openReactivation);
+$("closeReactivationBtn").addEventListener("click", closeReactivation);
+$("cancelReactivationBtn").addEventListener("click", closeReactivation);
+$("reactivationForm").addEventListener("submit", saveReactivation);
 $("outcomeStatus").addEventListener("change", syncOutcomeFields);
 $("closeOutcomeBtn").addEventListener("click", closeOutcome);
 $("cancelOutcomeBtn").addEventListener("click", closeOutcome);

@@ -272,6 +272,102 @@ class ConversionJourneyTestCase(unittest.TestCase):
         self.assertEqual(corrected_overview.json()["weekly_review"]["lost_count"], 0)
         self.assertEqual(corrected_overview.json()["weekly_review"]["loss_reason_distribution"], [])
 
+    def test_lost_customer_reactivation_keeps_history_and_requires_new_valid_followup(self) -> None:
+        lost = self.client.put(
+            f"/api/v1/customers/{self.customer_id}/outcome",
+            headers=self.headers,
+            json={
+                "status": "lost",
+                "loss_reason": "暂时选择其他机构",
+                "can_reactivate": False,
+            },
+        )
+        self.assertEqual(lost.status_code, 200, lost.text)
+
+        blocked = self.client.post(
+            f"/api/v1/customers/{self.customer_id}/reactivate",
+            headers=self.headers,
+            json={"to_stage": "first_contact", "reason": "家长重新咨询"},
+        )
+        self.assertEqual(blocked.status_code, 422, blocked.text)
+        self.assertEqual(self.customer_stage(), "lost")
+
+        eligible = self.client.put(
+            f"/api/v1/customers/{self.customer_id}/outcome",
+            headers=self.headers,
+            json={
+                "status": "lost",
+                "loss_reason": "暂时选择其他机构",
+                "can_reactivate": True,
+            },
+        )
+        self.assertEqual(eligible.status_code, 200, eligible.text)
+        reactivated = self.client.post(
+            f"/api/v1/customers/{self.customer_id}/reactivate",
+            headers=self.headers,
+            json={"to_stage": "first_contact", "reason": "家长重新咨询暑期课程"},
+        )
+        self.assertEqual(reactivated.status_code, 200, reactivated.text)
+        self.assertEqual(reactivated.json()["current_stage"], "first_contact")
+
+        current_outcome = self.client.get(
+            f"/api/v1/customers/{self.customer_id}/outcome",
+            headers=self.headers,
+        )
+        self.assertEqual(current_outcome.status_code, 200, current_outcome.text)
+        self.assertIsNone(current_outcome.json())
+        history = self.client.get(
+            f"/api/v1/customers/{self.customer_id}/outcome-history",
+            headers=self.headers,
+        )
+        self.assertEqual(history.status_code, 200, history.text)
+        self.assertEqual(len(history.json()), 1)
+        self.assertEqual(history.json()[0]["status"], "lost")
+        self.assertEqual(history.json()[0]["loss_reason"], "暂时选择其他机构")
+        self.assertEqual(history.json()[0]["reactivated_to_stage"], "first_contact")
+
+        tasks = self.customer_tasks()
+        self.assertEqual([item["task_type"] for item in tasks], ["lost_reactivation"])
+        direct_resolve = self.client.post(
+            f"/api/v1/tasks/{tasks[0]['task_id']}/resolve",
+            headers=self.headers,
+            json={"status": "resolved", "notes": "直接标记完成"},
+        )
+        self.assertEqual(direct_resolve.status_code, 422, direct_resolve.text)
+        self.assertEqual([item["task_type"] for item in self.customer_tasks()], ["lost_reactivation"])
+
+        now = datetime.now(timezone.utc)
+        invalid = self.client.post(
+            "/api/v1/followups",
+            headers=self.headers,
+            json={
+                "customer_id": self.customer_id,
+                "followup_time": now.isoformat(),
+                "channel": "phone",
+                "is_valid_contact": False,
+                "invalid_reason": "not_answered",
+                "stage_at_followup": "first_contact",
+                "surface_feedback": "重新激活后首次电话未接通",
+                "primary_objection": "insufficient_information",
+                "next_action": "次日再次联系",
+                "next_followup_at": (now + timedelta(days=1)).isoformat(),
+            },
+        )
+        self.assertEqual(invalid.status_code, 201, invalid.text)
+        self.assertEqual([item["task_type"] for item in self.customer_tasks()], ["lost_reactivation"])
+
+        self.create_followup("contacted_wait_invite", now + timedelta(days=1))
+        self.assertEqual(self.customer_stage(), "contacted_wait_invite")
+        self.assertNotIn("lost_reactivation", {item["task_type"] for item in self.customer_tasks()})
+
+        overview = self.client.get("/api/v1/dashboard/overview", headers=self.headers)
+        self.assertEqual(overview.status_code, 200, overview.text)
+        self.assertEqual(overview.json()["weekly_review"]["lost_count"], 1)
+        self.assertEqual(
+            overview.json()["weekly_review"]["loss_reason_distribution"][0]["label"],
+            "暂时选择其他机构",
+        )
+
     def test_formal_appointment_and_no_show_create_only_one_correct_task(self) -> None:
         now = datetime.now(timezone.utc)
         self.create_followup("invited_wait_visit", now - timedelta(hours=2))

@@ -56,6 +56,7 @@ function typeLabel(type) {
     close_quote: "成交推进",
     weekly_maintenance: "成交后维护",
     pause_reactivation: "暂缓恢复",
+    lost_reactivation: "流失重新激活",
     manual_task: "杂项任务",
   };
   return labels[type] || type;
@@ -105,6 +106,9 @@ function renderTasks() {
             <a class="secondary" href="/customer-detail?customerId=${item.customer_id}">看详情</a>
           `
         : "";
+      const resolveAction = item.task_type === "lost_reactivation"
+        ? ""
+        : `<button class="resolve-btn" data-task-id="${item.task_id}" data-task-type="${item.task_type}" type="button">${item.task_type === "appointment_recovery" ? "完成挽回" : item.task_type === "pause_reactivation" ? "完成恢复" : ["manual_task", "weekly_maintenance"].includes(item.task_type) ? "提交执行结果" : "已处理"}</button>`;
       return `
         <article class="task-item ${item.priority} ${item.is_overdue ? "overdue" : ""} ${item.task_id === requestedTaskId ? "focused" : ""}" data-task-id="${item.task_id}">
           <div class="task-main">
@@ -115,7 +119,7 @@ function renderTasks() {
           </div>
           <div class="task-action">
             ${customerActions}
-            <button class="resolve-btn" data-task-id="${item.task_id}" data-task-type="${item.task_type}" type="button">${item.task_type === "appointment_recovery" ? "完成挽回" : item.task_type === "pause_reactivation" ? "完成恢复" : ["manual_task", "weekly_maintenance"].includes(item.task_type) ? "提交执行结果" : "已处理"}</button>
+            ${resolveAction}
             <button class="defer-btn ghost" data-task-id="${item.task_id}" type="button">${item.task_type === "appointment_recovery" ? "安排稍后" : "稍后"}</button>
           </div>
         </article>

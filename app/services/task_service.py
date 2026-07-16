@@ -5,7 +5,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
 from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
-from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
+from app.models.conversion import (
+    ConversionOutcomeStatus,
+    CustomerConversionOutcome,
+    CustomerConversionOutcomeHistory,
+)
 from app.models.customer import Customer, CustomerStage
 from app.models.followup import CustomerFollowup
 from app.models.manual_task import ManualTask, ManualTaskStatus
@@ -297,6 +301,17 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
             )
         ).all()
     } if customer_ids else {}
+    latest_reactivations: dict[UUID, CustomerConversionOutcomeHistory] = {}
+    if customer_ids:
+        for history in db.scalars(
+            select(CustomerConversionOutcomeHistory)
+            .where(CustomerConversionOutcomeHistory.customer_id.in_(customer_ids))
+            .order_by(
+                CustomerConversionOutcomeHistory.customer_id,
+                CustomerConversionOutcomeHistory.reactivated_at.desc(),
+            )
+        ).all():
+            latest_reactivations.setdefault(history.customer_id, history)
 
     followup_stmt = select(CustomerFollowup).order_by(
         CustomerFollowup.customer_id,
@@ -305,10 +320,13 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
     if current_user.role == UserRole.CONSULTANT:
         followup_stmt = followup_stmt.where(CustomerFollowup.consultant_id == current_user.user_id)
     latest_followups: dict[UUID, CustomerFollowup] = {}
+    latest_valid_followups: dict[UUID, CustomerFollowup] = {}
     latest_maintenance_followups: dict[UUID, CustomerFollowup] = {}
     for followup in db.scalars(followup_stmt).all():
         if followup.customer_id in customers_by_id:
             latest_followups.setdefault(followup.customer_id, followup)
+            if followup.is_valid_contact:
+                latest_valid_followups.setdefault(followup.customer_id, followup)
             if followup.is_valid_contact and followup.stage_at_followup == CustomerStage.WON:
                 latest_maintenance_followups.setdefault(followup.customer_id, followup)
 
@@ -410,6 +428,29 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
                         **base,
                     )
                 )
+            continue
+        reactivation = latest_reactivations.get(customer.customer_id)
+        latest_valid = latest_valid_followups.get(customer.customer_id)
+        if reactivation and (
+            not latest_valid
+            or _naive(latest_valid.followup_time) <= _naive(reactivation.reactivated_at)
+        ):
+            due_at = _naive(reactivation.reactivated_at) + timedelta(days=1)
+            items.append(
+                TaskItemResponse(
+                    task_id=f"lost-reactivation-{reactivation.history_id}",
+                    task_type="lost_reactivation",
+                    priority="high" if due_at < _naive(now) else "medium",
+                    title="重新激活客户待跟进",
+                    reason="该客户已从历史流失状态重新打开，需要在 24 小时内确认当前需求和下一步。",
+                    suggested_action="进入跟进页完成有效沟通；未接通不会关闭本任务。",
+                    due_at=due_at,
+                    source_id=reactivation.history_id,
+                    source_type="conversion_outcome_history",
+                    is_overdue=due_at < _naive(now),
+                    **base,
+                )
+            )
             continue
         if customer.customer_id in recovery_customer_ids:
             continue
@@ -569,6 +610,11 @@ def resolve_task(
             if task_type == "appointment_recovery"
             else "完成成交客户维护时请填写本周沟通结果。"
         )
+    if (
+        task_type == "lost_reactivation"
+        and payload.status == TaskResolutionStatus.RESOLVED
+    ):
+        raise ValueError("重新激活任务必须先保存一次有效跟进，不能直接标记完成。")
 
     resolution = db.scalar(
         select(CustomerTaskResolution).where(

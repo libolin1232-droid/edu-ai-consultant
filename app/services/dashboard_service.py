@@ -4,7 +4,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
-from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
+from app.models.conversion import (
+    ConversionOutcomeStatus,
+    CustomerConversionOutcome,
+    CustomerConversionOutcomeHistory,
+)
 from app.models.customer import Customer, CustomerStage, CustomerStageLog
 from app.models.followup import CustomerFollowup, FollowupResultStatus, PrimaryObjection
 from app.models.knowledge_usage import KnowledgeUsageEvent, KnowledgeUsageEventType
@@ -304,6 +308,14 @@ def _outcome_scope(stmt, current_user: User):
     return stmt
 
 
+def _outcome_history_scope(stmt, current_user: User):
+    if current_user.role == UserRole.CONSULTANT:
+        return stmt.join(Customer, Customer.customer_id == CustomerConversionOutcomeHistory.customer_id).where(
+            Customer.owner_id == current_user.user_id
+        )
+    return stmt
+
+
 def _appointment_scope(stmt, current_user: User):
     if current_user.role == UserRole.CONSULTANT:
         return stmt.where(CustomerAppointment.consultant_id == current_user.user_id)
@@ -458,7 +470,27 @@ def _loss_reason_distribution(
         stmt = stmt.where(CustomerConversionOutcome.updated_at >= start_at)
     stmt = _outcome_scope(stmt, current_user)
     rows = db.execute(stmt).all()
-    return [{"key": reason, "label": reason, "count": int(count)} for reason, count in rows]
+    counts = {reason: int(count) for reason, count in rows}
+
+    history_stmt = (
+        select(
+            CustomerConversionOutcomeHistory.loss_reason,
+            func.count(CustomerConversionOutcomeHistory.history_id),
+        )
+        .where(CustomerConversionOutcomeHistory.status == ConversionOutcomeStatus.LOST)
+        .where(CustomerConversionOutcomeHistory.loss_reason.is_not(None))
+        .where(CustomerConversionOutcomeHistory.loss_reason != "")
+        .group_by(CustomerConversionOutcomeHistory.loss_reason)
+    )
+    if start_at:
+        history_stmt = history_stmt.where(CustomerConversionOutcomeHistory.outcome_updated_at >= start_at)
+    history_rows = db.execute(_outcome_history_scope(history_stmt, current_user)).all()
+    for reason, count in history_rows:
+        counts[reason] = counts.get(reason, 0) + int(count)
+    return [
+        {"key": reason, "label": reason, "count": count}
+        for reason, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
 
 
 def _action_suggestions(
@@ -589,6 +621,12 @@ def _period_review(
         CustomerConversionOutcome.updated_at <= end_at,
     )
     lost_count = int(db.scalar(_outcome_scope(lost_stmt, current_user)) or 0)
+    lost_history_stmt = select(func.count(CustomerConversionOutcomeHistory.history_id)).where(
+        CustomerConversionOutcomeHistory.status == ConversionOutcomeStatus.LOST,
+        CustomerConversionOutcomeHistory.outcome_updated_at >= start_at,
+        CustomerConversionOutcomeHistory.outcome_updated_at <= end_at,
+    )
+    lost_count += int(db.scalar(_outcome_history_scope(lost_history_stmt, current_user)) or 0)
     trust_risk_count = count_where(
         CustomerFollowup.primary_objection == PrimaryObjection.CONSULTANT_NOT_TRUSTED
     )

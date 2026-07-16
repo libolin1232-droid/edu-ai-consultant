@@ -1,9 +1,10 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.conversion import ConversionOutcomeStatus
+from app.models.customer import CustomerStage
 
 
 class CustomerConversionOutcomeFields(BaseModel):
@@ -43,3 +44,37 @@ class CustomerConversionOutcomeResponse(CustomerConversionOutcomeFields):
     recorded_by: UUID
     created_at: datetime
     updated_at: datetime
+
+
+class CustomerLostReactivationRequest(BaseModel):
+    to_stage: CustomerStage = CustomerStage.FIRST_CONTACT
+    reason: str = Field(min_length=2, max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 2:
+            raise ValueError("请填写重新激活原因。")
+        return value
+
+    @model_validator(mode="after")
+    def validate_target_stage(self):
+        if self.to_stage not in {CustomerStage.FIRST_CONTACT, CustomerStage.CONTACTED_WAIT_INVITE}:
+            raise ValueError("重新激活只能恢复到首次接触或待邀约阶段。")
+        return self
+
+
+class CustomerConversionOutcomeHistoryResponse(CustomerConversionOutcomeFields):
+    model_config = ConfigDict(from_attributes=True)
+
+    history_id: UUID
+    original_outcome_id: UUID
+    customer_id: UUID
+    recorded_by: UUID
+    outcome_created_at: datetime
+    outcome_updated_at: datetime
+    reactivated_by: UUID
+    reactivated_to_stage: str
+    reactivation_reason: str
+    reactivated_at: datetime
