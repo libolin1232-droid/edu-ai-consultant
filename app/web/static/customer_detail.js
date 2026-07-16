@@ -97,8 +97,9 @@ function renderCustomerNavigator(query = "") {
           const active = item.customer_id === customerId;
           return `
             <a class="customer-switch-item ${active ? "active" : ""}" href="/customer-detail?customerId=${encodeURIComponent(item.customer_id)}" ${active ? 'aria-current="page"' : ""}>
-              <div><strong>${escapeHtml(item.parent_name)}</strong><span>${escapeHtml(item.student_name || "学生未填")}</span></div>
-              <small>${escapeHtml(item.student_grade || "年级未填")} · ${escapeHtml(item.intent_subject || "科目未填")} · ${escapeHtml(stageLabel(item.current_stage))}</small>
+              <div class="customer-switch-name"><strong>${escapeHtml(item.parent_name)}</strong><span>${escapeHtml(item.student_name || "学生未填")}</span></div>
+              <span class="customer-switch-stage">${active ? "当前 · " : ""}${escapeHtml(stageLabel(item.current_stage))}</span>
+              <small>${escapeHtml(item.student_grade || "年级未填")} · ${escapeHtml(item.intent_subject || "科目未填")}</small>
             </a>
           `;
         })
