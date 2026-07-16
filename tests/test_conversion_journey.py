@@ -228,6 +228,50 @@ class ConversionJourneyTestCase(unittest.TestCase):
         )
         self.assertEqual(overview.json()["weekly_review"]["overdue_followup_count"], 0)
 
+        invalid_reopen = self.client.post(
+            "/api/v1/followups",
+            headers=self.headers,
+            json={
+                "customer_id": self.customer_id,
+                "followup_time": datetime.now(timezone.utc).isoformat(),
+                "channel": "phone",
+                "is_valid_contact": True,
+                "invalid_reason": None,
+                "stage_at_followup": "first_contact",
+                "surface_feedback": "家长重新咨询",
+                "primary_objection": "need_consideration",
+                "communication_summary": "尝试通过普通跟进重新打开流失客户",
+                "next_action": "先核对正式结果",
+                "next_followup_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+            },
+        )
+        self.assertEqual(invalid_reopen.status_code, 422, invalid_reopen.text)
+        self.assertEqual(self.customer_stage(), "lost")
+
+        corrected = self.client.put(
+            f"/api/v1/customers/{self.customer_id}/outcome",
+            headers=self.headers,
+            json={
+                "status": "won",
+                "course_name": "初二数学班课",
+                "deal_amount": 9800,
+                "loss_reason": "不应保留的旧流失原因",
+                "can_reactivate": True,
+                "pause_until": "2026-08-01",
+            },
+        )
+        self.assertEqual(corrected.status_code, 200, corrected.text)
+        self.assertIsNone(corrected.json()["loss_reason"])
+        self.assertIsNone(corrected.json()["can_reactivate"])
+        self.assertIsNone(corrected.json()["pause_until"])
+        self.assertEqual(self.customer_stage(), "won")
+        self.assertEqual([item["task_type"] for item in self.customer_tasks()], ["weekly_maintenance"])
+
+        corrected_overview = self.client.get("/api/v1/dashboard/overview", headers=self.headers)
+        self.assertEqual(corrected_overview.status_code, 200, corrected_overview.text)
+        self.assertEqual(corrected_overview.json()["weekly_review"]["lost_count"], 0)
+        self.assertEqual(corrected_overview.json()["weekly_review"]["loss_reason_distribution"], [])
+
     def test_formal_appointment_and_no_show_create_only_one_correct_task(self) -> None:
         now = datetime.now(timezone.utc)
         self.create_followup("invited_wait_visit", now - timedelta(hours=2))

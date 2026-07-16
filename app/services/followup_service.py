@@ -14,6 +14,15 @@ def create_followup(
     consultant_id,
     customer: Customer,
 ) -> CustomerFollowup:
+    if (
+        payload.is_valid_contact
+        and customer.current_stage in {CustomerStage.WON, CustomerStage.LOST}
+        and payload.stage_at_followup != customer.current_stage
+    ):
+        current_label = "已成交" if customer.current_stage == CustomerStage.WON else "已流失"
+        raise ValueError(
+            f"客户当前为{current_label}，不能通过普通跟进改回其他阶段；请先在客户详情修改正式结果。"
+        )
     if payload.stage_at_followup == CustomerStage.WON and customer.current_stage != CustomerStage.WON:
         raise ValueError("成交必须先通过客户结果登记；只有已成交客户可以记录成交后维护。")
     was_paused = customer.current_stage == CustomerStage.PAUSED

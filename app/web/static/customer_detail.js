@@ -242,14 +242,26 @@ function renderOutcome() {
     return;
   }
   const item = state.outcome;
+  const detailRows = [];
+  if (item.status === "won") {
+    detailRows.push(
+      `<div class="result-box"><span>课程/产品</span><strong>${escapeHtml(item.course_name || "未填写")}</strong></div>`,
+      `<div class="result-box"><span>成交金额</span><strong>${item.deal_amount ?? "未填写"}</strong></div>`,
+      `<div class="result-box"><span>课时</span><strong>${item.lesson_hours ?? "未填写"}</strong></div>`,
+    );
+  } else if (item.status === "lost") {
+    detailRows.push(
+      `<div class="result-box"><span>流失原因</span><strong>${escapeHtml(item.loss_reason || "未填写")}</strong></div>`,
+      `<div class="result-box"><span>可重新激活</span><strong>${item.can_reactivate === true ? "是" : "否"}</strong></div>`,
+    );
+  } else if (item.status === "paused") {
+    detailRows.push(
+      `<div class="result-box"><span>建议恢复日期</span><strong>${escapeHtml(item.pause_until || "未填写")}</strong></div>`,
+    );
+  }
   box.innerHTML = `
     <div class="result-box"><span>结果</span><strong>${outcomeStatusLabel(item.status)}</strong></div>
-    <div class="result-box"><span>课程/产品</span><strong>${escapeHtml(item.course_name || "未填写")}</strong></div>
-    <div class="result-box"><span>成交金额</span><strong>${item.deal_amount ?? "未填写"}</strong></div>
-    <div class="result-box"><span>课时</span><strong>${item.lesson_hours ?? "未填写"}</strong></div>
-    <div class="result-box"><span>流失原因</span><strong>${escapeHtml(item.loss_reason || "未填写")}</strong></div>
-    <div class="result-box"><span>可重新激活</span><strong>${item.can_reactivate === true ? "是" : item.can_reactivate === false ? "否" : "未填写"}</strong></div>
-    <div class="result-box"><span>建议恢复日期</span><strong>${escapeHtml(item.pause_until || "未填写")}</strong></div>
+    ${detailRows.join("")}
     <div class="note-box"><span>补充说明</span><p>${escapeHtml(item.notes || "暂无记录")}</p></div>
   `;
 }
@@ -324,7 +336,7 @@ async function saveOutcome(event) {
     });
     closeOutcome();
     await loadPage();
-    toast("客户结果已保存，阶段已同步。");
+    toast("客户结果已保存，阶段、任务和经营复盘已同步。");
   } catch (error) {
     toast(error.message);
   } finally {
