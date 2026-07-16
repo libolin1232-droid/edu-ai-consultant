@@ -650,7 +650,7 @@ function renderManualTaskDetail(task) {
       <div class="task-contact"><span>${task.phone}</span><span>${formatDateTime(task.due_at)}</span></div>
       <div class="today-task-actions">
         <button id="completeTaskBtn" type="button">完成这项任务</button>
-        <a class="secondary" href="/followup-calendar">待办日历</a>
+        <a class="secondary" href="/task-center">任务中心</a>
       </div>
     </div>
   `;
@@ -1044,7 +1044,11 @@ async function createFollowup() {
     });
     state.selectedFollowupId = data.followup_id;
     const completedTask = await completeSelectedTaskAfterFollowup();
-    toast(completedTask ? "跟进已保存，当前任务已完成，已切到下一位。" : "跟进记录已提交，已同步到待办日历。");
+    const appointmentCreated = ["invited_wait_visit", "visited_wait_trial"].includes(stage);
+    const savedMessage = appointmentCreated
+      ? "跟进记录已提交，正式邀约已同步到邀约日历。"
+      : "跟进记录已提交，后续提醒进入今日任务和任务中心。";
+    toast(completedTask ? "跟进已保存，当前任务已完成，已切到下一位。" : savedMessage);
     await refreshData();
     syncFlowState();
   } finally {

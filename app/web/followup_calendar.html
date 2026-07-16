@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>待办日历</title>
+    <title>邀约日历</title>
     <link rel="stylesheet" href="/static/dashboard.css?v=responsive-home-final-20260713" />
     <link rel="stylesheet" href="/static/followup_calendar.css?v=responsive-calendar-final-20260713" />
   </head>
@@ -11,9 +11,9 @@
     <main class="calendar-page">
       <section class="calendar-header">
         <div>
-          <p class="eyebrow">Task Calendar</p>
-          <h1>待办日历</h1>
-          <p>按时间纵览电话回访、邀约到访、试听测评和后续待办。</p>
+          <p class="eyebrow">Appointment Calendar</p>
+          <h1>邀约日历</h1>
+          <p>集中查看正式到访和试听邀约，并登记实际到店结果。</p>
         </div>
         <div class="top-actions">
           <a class="back-link" href="/demo">返回工作台</a>
@@ -28,12 +28,12 @@
         <article class="metric">
           <span>本周安排</span>
           <strong id="weekTotal">0</strong>
-          <small>含回访、到访、试听</small>
+          <small>仅统计正式邀约</small>
         </article>
         <article class="metric">
-          <span>电话回访</span>
-          <strong id="phoneTotal">0</strong>
-          <small>需要按时联系家长</small>
+          <span>待到店</span>
+          <strong id="pendingTotal">0</strong>
+          <small>含已改期待确认邀约</small>
         </article>
         <article class="metric">
           <span>邀约到访</span>
@@ -58,7 +58,7 @@
             <p class="eyebrow" id="weekLabel">Week</p>
             <h2>周视图</h2>
           </div>
-          <span class="badge">正式邀约可登记结果；跟进提醒请进入跟进页处理</span>
+          <span class="badge">点击正式邀约可登记到访、试听、爽约、取消或改期</span>
         </header>
         <div id="calendarGrid" class="calendar-grid"></div>
       </section>
@@ -97,6 +97,6 @@
 
       <p class="toast" id="toast"></p>
     </main>
-    <script src="/static/followup_calendar.js?v=task-sync-20260716"></script>
+    <script src="/static/followup_calendar.js?v=appointments-only-20260716"></script>
   </body>
 </html>

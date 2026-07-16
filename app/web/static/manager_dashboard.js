@@ -718,7 +718,7 @@ async function assignTask(event) {
         customer_id: state.assignmentCustomerId,
       }),
     });
-    toast("任务已下发，会出现在咨询师今日任务和待办日历。");
+    toast("任务已下发，会出现在咨询师今日任务和任务中心。");
     $("taskTitle").value = "";
     $("taskDescription").value = "";
     $("taskPriority").value = "medium";
