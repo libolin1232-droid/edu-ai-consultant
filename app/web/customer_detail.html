@@ -16,9 +16,6 @@
           <p id="detailSubtitle">集中查看客户档案、跟进、邀约和最终结果。</p>
         </div>
         <div class="top-actions">
-          <label class="quick-customer-switcher">切换客户
-            <select id="customerSwitcher" aria-label="切换客户"></select>
-          </label>
           <a class="back-link" href="/customer-pool">返回客户池</a>
           <a id="workbenchLink" class="back-link">进入跟进</a>
           <a id="calendarLink" class="back-link">查看该客户日历</a>
@@ -27,7 +24,7 @@
       </section>
 
       <section class="detail-grid">
-        <article class="panel profile-panel">
+        <article class="panel customer-profile-panel">
           <header>
             <div>
               <p class="eyebrow">Profile</p>
@@ -38,6 +35,18 @@
           <div id="profileCompleteness" class="profile-completeness"></div>
           <div id="profileBox" class="detail-card"></div>
         </article>
+
+        <aside class="panel customer-navigator-panel">
+          <header>
+            <div>
+              <p class="eyebrow">Customers</p>
+              <h2>客户切换</h2>
+            </div>
+            <span id="customerCount" class="badge">0 位</span>
+          </header>
+          <input id="customerSearch" class="customer-search" type="search" aria-label="搜索客户" placeholder="搜索家长、学生或电话" />
+          <nav id="customerList" class="customer-switch-list" aria-label="客户列表"></nav>
+        </aside>
 
         <article class="panel outcome-panel">
           <header>
@@ -147,6 +156,6 @@
       <p class="toast" id="toast"></p>
     </main>
     <script src="/static/app_shared.js?v=20260715"></script>
-    <script src="/static/customer_detail.js?v=workflow-mainline-20260716"></script>
+    <script src="/static/customer_detail.js?v=customer-navigator-20260716"></script>
   </body>
 </html>

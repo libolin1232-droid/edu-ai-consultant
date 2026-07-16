@@ -23,22 +23,9 @@
   color: var(--muted);
 }
 
-.quick-customer-switcher {
-  display: grid;
-  gap: 4px;
-  min-width: 230px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.quick-customer-switcher select {
-  width: 100%;
-  min-height: 40px;
-}
-
 .detail-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(360px, 0.8fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.65fr) minmax(300px, 0.75fr);
   gap: 18px;
   margin-bottom: 18px;
 }
@@ -50,6 +37,69 @@
 .detail-card {
   display: grid;
   gap: 12px;
+}
+
+.customer-navigator-panel {
+  min-width: 0;
+}
+
+.customer-search {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.customer-switch-list {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  max-height: 390px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.customer-switch-item {
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-left: 3px solid transparent;
+  border-radius: 6px;
+  padding: 9px 10px;
+  color: var(--ink);
+  background: #fff;
+  text-decoration: none;
+}
+
+.customer-switch-item:hover,
+.customer-switch-item:focus-visible {
+  border-color: var(--green);
+  outline: none;
+  background: #f4faf6;
+}
+
+.customer-switch-item.active {
+  border-left-color: var(--green);
+  background: #eef7f1;
+}
+
+.customer-switch-item strong,
+.customer-switch-item span,
+.customer-switch-item small {
+  overflow-wrap: anywhere;
+}
+
+.customer-switch-item span,
+.customer-switch-item small {
+  color: var(--muted);
+}
+
+.customer-switch-item span {
+  margin-left: 5px;
+  font-size: 12px;
+}
+
+.customer-switch-item small {
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .profile-header-actions,
@@ -243,6 +293,16 @@
   justify-content: flex-end;
 }
 
+@media (max-width: 1180px) and (min-width: 981px) {
+  .detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .customer-profile-panel {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 980px) {
   .detail-header,
   .detail-grid,
@@ -260,8 +320,7 @@
     grid-template-columns: 1fr;
   }
 
-  .quick-customer-switcher {
-    min-width: 0;
-    width: 100%;
+  .customer-switch-list {
+    max-height: 320px;
   }
 }

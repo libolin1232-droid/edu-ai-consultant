@@ -77,13 +77,33 @@ function courseTypeLabel(value) {
   return { group_class: "班课", one_to_one: "一对一", undecided: "待评估" }[value] || "未确认";
 }
 
-function renderCustomerSwitcher() {
-  $("customerSwitcher").innerHTML = state.customers
-    .map(
-      (item) =>
-        `<option value="${item.customer_id}" ${item.customer_id === customerId ? "selected" : ""}>${escapeHtml(item.parent_name)} · ${escapeHtml(item.student_name || "学生未填")} · ${escapeHtml(stageLabel(item.current_stage))}</option>`,
-    )
-    .join("");
+function renderCustomerNavigator(query = "") {
+  const keyword = query.trim().toLowerCase();
+  const current = state.customers.find((item) => item.customer_id === customerId);
+  const ordered = current
+    ? [current, ...state.customers.filter((item) => item.customer_id !== customerId)]
+    : state.customers;
+  const visible = ordered.filter((item) =>
+    [item.parent_name, item.student_name, item.phone, item.student_grade, item.intent_subject]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase()
+      .includes(keyword),
+  );
+  $("customerCount").textContent = keyword ? `${visible.length}/${state.customers.length} 位` : `${state.customers.length} 位`;
+  $("customerList").innerHTML = visible.length
+    ? visible
+        .map((item) => {
+          const active = item.customer_id === customerId;
+          return `
+            <a class="customer-switch-item ${active ? "active" : ""}" href="/customer-detail?customerId=${encodeURIComponent(item.customer_id)}" ${active ? 'aria-current="page"' : ""}>
+              <div><strong>${escapeHtml(item.parent_name)}</strong><span>${escapeHtml(item.student_name || "学生未填")}</span></div>
+              <small>${escapeHtml(item.student_grade || "年级未填")} · ${escapeHtml(item.intent_subject || "科目未填")} · ${escapeHtml(stageLabel(item.current_stage))}</small>
+            </a>
+          `;
+        })
+        .join("")
+    : `<div class="empty-state">没有匹配的客户。</div>`;
 }
 
 function appointmentTypeLabel(type) {
@@ -374,7 +394,7 @@ async function loadPage() {
   state.appointments = await api(`/api/v1/appointments?customer_id=${customerId}`);
   state.outcome = await api(`/api/v1/customers/${customerId}/outcome`);
   renderProfile();
-  renderCustomerSwitcher();
+  renderCustomerNavigator($("customerSearch").value);
   renderOutcome();
   renderAppointments();
   renderFollowups();
@@ -404,8 +424,6 @@ $("openProfileBtn").addEventListener("click", openProfile);
 $("closeProfileBtn").addEventListener("click", closeProfile);
 $("cancelProfileBtn").addEventListener("click", closeProfile);
 $("profileForm").addEventListener("submit", saveProfile);
-$("customerSwitcher").addEventListener("change", (event) => {
-  window.location.href = `/customer-detail?customerId=${encodeURIComponent(event.target.value)}`;
-});
+$("customerSearch").addEventListener("input", (event) => renderCustomerNavigator(event.target.value));
 
 loadPage().catch((error) => toast(error.message));

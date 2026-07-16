@@ -178,7 +178,8 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         calendar_html = self.client.get("/followup-calendar").content.decode("utf-8")
         calendar_js = self.client.get("/static/followup_calendar.js").content.decode("utf-8")
 
-        self.assertIn('id="customerSwitcher"', detail_html)
+        self.assertIn('id="customerList"', detail_html)
+        self.assertIn('id="customerSearch"', detail_html)
         self.assertIn('id="profileCourseType"', detail_html)
         self.assertIn('id="customerSwitcher"', workbench_html)
         self.assertIn('id="editProfileLink"', workbench_html)

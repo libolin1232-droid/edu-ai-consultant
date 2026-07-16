@@ -171,9 +171,13 @@ class CustomerProfileTestCase(unittest.TestCase):
         dashboard_javascript = dashboard_script.content.decode("utf-8")
         self.assertIn('id="openProfileBtn"', html)
         self.assertIn('id="profileDialog"', html)
+        self.assertIn('id="customerSearch"', html)
+        self.assertIn('id="customerList"', html)
+        self.assertIn('class="panel customer-profile-panel"', html)
         self.assertIn('/static/app_shared.js', html)
         self.assertIn('escapeHtml', javascript)
         self.assertIn("/profile-completeness", javascript)
+        self.assertIn("renderCustomerNavigator", javascript)
         self.assertIn('requestedAction === "profile"', javascript)
         self.assertIn("action=profile", dashboard_javascript)
 
