@@ -532,6 +532,7 @@ function taskTypeLabel(type) {
     plan_after_trial: "试听后方案",
     close_quote: "成交推进",
     weekly_maintenance: "成交后维护",
+    pause_reactivation: "暂缓恢复",
     manual_task: "杂项任务",
   };
   return labels[type] || type;

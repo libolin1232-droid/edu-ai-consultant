@@ -38,6 +38,7 @@ def list_today_priorities(
         "close_quote",
         "appointment_recovery",
         "weekly_maintenance",
+        "pause_reactivation",
     }
     priorities: list[TodayPriorityResponse] = []
     for task in task_center.items:

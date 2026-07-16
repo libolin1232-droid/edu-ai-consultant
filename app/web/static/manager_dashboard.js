@@ -77,6 +77,7 @@ function taskTypeLabel(type) {
     appointment_recovery: "邀约挽回",
     plan_after_trial: "试听后方案",
     close_quote: "成交推进",
+    pause_reactivation: "暂缓恢复",
     manual_task: "杂项任务",
   };
   return labels[type] || type || "任务";

@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -11,6 +12,7 @@ from app.api.deps import get_db
 from app.core.security import hash_password
 from app.db.base_class import Base
 from app.main import app
+from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
 from app.models.customer import Customer, CustomerStage, LeadSource
 from app.models.user import User, UserRole, UserStatus
 
@@ -172,6 +174,112 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         customer = self.client.get(f"/api/v1/customers/{self.customer_id}", headers=self.headers)
         self.assertEqual(customer.json()["current_stage"], "won")
 
+    def test_future_pause_suppresses_old_tasks_and_requires_resume_date(self) -> None:
+        missing_date = self.client.put(
+            f"/api/v1/customers/{self.customer_id}/outcome",
+            headers=self.headers,
+            json={"status": "paused"},
+        )
+        self.assertEqual(missing_date.status_code, 422, missing_date.text)
+
+        resume_date = (datetime.now(timezone.utc) + timedelta(days=14)).date().isoformat()
+        paused = self.client.put(
+            f"/api/v1/customers/{self.customer_id}/outcome",
+            headers=self.headers,
+            json={"status": "paused", "pause_until": resume_date, "notes": "等待家长考试后再联系"},
+        )
+        self.assertEqual(paused.status_code, 200, paused.text)
+
+        tasks = self.client.get("/api/v1/tasks", headers=self.headers)
+        customer_tasks = [
+            item
+            for item in tasks.json()["items"]
+            if item.get("customer_id") == self.customer_id
+        ]
+        self.assertEqual(customer_tasks, [])
+        priorities = self.client.get("/api/v1/followups/today-priorities", headers=self.headers)
+        self.assertNotIn(self.customer_id, {item["customer_id"] for item in priorities.json()})
+
+    def test_legacy_pause_without_date_remains_readable_and_becomes_high_priority(self) -> None:
+        db = self.session_factory()
+        customer = db.get(Customer, UUID(self.customer_id))
+        customer.current_stage = CustomerStage.PAUSED
+        db.add(customer)
+        db.add(
+            CustomerConversionOutcome(
+                customer_id=customer.customer_id,
+                recorded_by=self.consultant_id,
+                status=ConversionOutcomeStatus.PAUSED,
+                pause_until=None,
+            )
+        )
+        db.commit()
+        db.close()
+
+        outcome = self.client.get(f"/api/v1/customers/{self.customer_id}/outcome", headers=self.headers)
+        self.assertEqual(outcome.status_code, 200, outcome.text)
+        self.assertIsNone(outcome.json()["pause_until"])
+        tasks = self.client.get("/api/v1/tasks", headers=self.headers).json()["items"]
+        pause_tasks = [item for item in tasks if item["task_type"] == "pause_reactivation"]
+        self.assertEqual(len(pause_tasks), 1)
+        self.assertEqual(pause_tasks[0]["priority"], "high")
+        self.assertTrue(pause_tasks[0]["is_overdue"])
+
+    def test_due_pause_waits_through_invalid_contact_and_closes_after_valid_contact(self) -> None:
+        resume_date = (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat()
+        paused = self.client.put(
+            f"/api/v1/customers/{self.customer_id}/outcome",
+            headers=self.headers,
+            json={"status": "paused", "pause_until": resume_date},
+        )
+        self.assertEqual(paused.status_code, 200, paused.text)
+
+        tasks = self.client.get("/api/v1/tasks", headers=self.headers).json()["items"]
+        pause_tasks = [item for item in tasks if item["task_type"] == "pause_reactivation"]
+        self.assertEqual(len(pause_tasks), 1)
+        pause_task_id = pause_tasks[0]["task_id"]
+        priorities = self.client.get("/api/v1/followups/today-priorities", headers=self.headers).json()
+        self.assertIn(pause_task_id, {item["task_id"] for item in priorities})
+
+        now = datetime.now(timezone.utc)
+        invalid = self.client.post(
+            "/api/v1/followups",
+            headers=self.headers,
+            json={
+                "customer_id": self.customer_id,
+                "followup_time": now.isoformat(),
+                "channel": "phone",
+                "is_valid_contact": False,
+                "invalid_reason": "not_answered",
+                "stage_at_followup": "paused",
+                "surface_feedback": "电话未接通",
+                "primary_objection": "insufficient_information",
+                "next_action": "明日再次联系",
+                "next_followup_at": (now + timedelta(days=1)).isoformat(),
+            },
+        )
+        self.assertEqual(invalid.status_code, 201, invalid.text)
+        still_paused = self.client.get(f"/api/v1/customers/{self.customer_id}", headers=self.headers)
+        self.assertEqual(still_paused.json()["current_stage"], "paused")
+        remaining = self.client.get("/api/v1/tasks", headers=self.headers).json()["items"]
+        self.assertIn(pause_task_id, {item["task_id"] for item in remaining})
+
+        self.create_valid_followup(stage="first_contact")
+        resumed = self.client.get(f"/api/v1/customers/{self.customer_id}", headers=self.headers)
+        self.assertEqual(resumed.json()["current_stage"], "first_contact")
+        outcome = self.client.get(f"/api/v1/customers/{self.customer_id}/outcome", headers=self.headers)
+        self.assertIsNone(outcome.json())
+        after = self.client.get("/api/v1/tasks", headers=self.headers).json()["items"]
+        self.assertNotIn(pause_task_id, {item["task_id"] for item in after})
+
+        resolved = self.client.post(
+            f"/api/v1/tasks/{pause_task_id}/resolve",
+            headers=self.headers,
+            json={"status": "resolved", "notes": "已恢复有效沟通"},
+        )
+        self.assertEqual(resolved.status_code, 200, resolved.text)
+        self.assertEqual(resolved.json()["task_type"], "pause_reactivation")
+
     def test_page_contracts_expose_switching_editing_and_correct_calendar_actions(self) -> None:
         detail_html = self.client.get("/customer-detail").content.decode("utf-8")
         workbench_html = self.client.get("/followup-workbench").content.decode("utf-8")
@@ -193,6 +301,16 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertNotIn("normalizeFollowup", calendar_js)
         self.assertNotIn("normalizeManualTask", calendar_js)
         self.assertNotIn("这是旧跟进日程", calendar_js)
+        detail_js = self.client.get("/static/customer_detail.js").content.decode("utf-8")
+        self.assertIn('$("pauseUntil").required = status === "paused"', detail_js)
+        self.assertIn("建议恢复日期", detail_js)
+        for script_path in [
+            "/static/dashboard.js",
+            "/static/task_center.js",
+            "/static/manager_dashboard.js",
+        ]:
+            task_script = self.client.get(script_path).content.decode("utf-8")
+            self.assertIn('pause_reactivation: "暂缓恢复"', task_script)
 
 
 if __name__ == "__main__":

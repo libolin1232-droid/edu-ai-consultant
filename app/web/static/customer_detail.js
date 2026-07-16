@@ -249,6 +249,7 @@ function renderOutcome() {
     <div class="result-box"><span>课时</span><strong>${item.lesson_hours ?? "未填写"}</strong></div>
     <div class="result-box"><span>流失原因</span><strong>${escapeHtml(item.loss_reason || "未填写")}</strong></div>
     <div class="result-box"><span>可重新激活</span><strong>${item.can_reactivate === true ? "是" : item.can_reactivate === false ? "否" : "未填写"}</strong></div>
+    <div class="result-box"><span>建议恢复日期</span><strong>${escapeHtml(item.pause_until || "未填写")}</strong></div>
     <div class="note-box"><span>补充说明</span><p>${escapeHtml(item.notes || "暂无记录")}</p></div>
   `;
 }
@@ -258,6 +259,7 @@ function syncOutcomeFields() {
   $("wonFields").classList.toggle("hidden", status !== "won");
   $("lostFields").classList.toggle("hidden", status !== "lost");
   $("pausedFields").classList.toggle("hidden", status !== "paused");
+  $("pauseUntil").required = status === "paused";
 }
 
 function fillOutcomeForm() {
@@ -295,6 +297,11 @@ async function saveOutcome(event) {
   if (status === "lost" && !$("lossReason").value.trim()) {
     toast("登记流失结果时，请填写流失原因。");
     $("lossReason").focus();
+    return;
+  }
+  if (status === "paused" && !$("pauseUntil").value) {
+    toast("登记暂缓结果时，请选择建议恢复日期。");
+    $("pauseUntil").focus();
     return;
   }
 

@@ -1,10 +1,11 @@
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
 from app.models.appointment import AppointmentStatus, CustomerAppointment
+from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
 from app.models.customer import Customer, CustomerStage
 from app.models.followup import CustomerFollowup
 from app.models.manual_task import ManualTask, ManualTaskStatus
@@ -21,7 +22,7 @@ from app.schemas.task import (
 )
 
 
-TERMINAL_STAGES = {CustomerStage.WON, CustomerStage.LOST}
+TERMINAL_STAGES = {CustomerStage.WON, CustomerStage.PAUSED, CustomerStage.LOST}
 RECOVERY_STATUSES = {
     AppointmentStatus.NO_SHOW,
     AppointmentStatus.CANCELLED,
@@ -33,6 +34,15 @@ def _naive(value: datetime | None) -> datetime | None:
     if not value:
         return None
     return value.replace(tzinfo=None)
+
+
+def _pause_resume_date(outcome: CustomerConversionOutcome | None) -> date | None:
+    if not outcome or not outcome.pause_until:
+        return None
+    try:
+        return date.fromisoformat(outcome.pause_until)
+    except ValueError:
+        return None
 
 
 def _customer_task_base(customer: Customer) -> dict:
@@ -177,6 +187,18 @@ def _recover_disappeared_task(
         if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
             return None
         return "weekly_maintenance", customer_id, None
+    if task_id.startswith("pause-reactivation-"):
+        raw_customer_id = task_id.removeprefix("pause-reactivation-")[:36]
+        try:
+            customer_id = UUID(raw_customer_id)
+        except ValueError:
+            return None
+        customer = db.get(Customer, customer_id)
+        if not customer or customer.is_deleted:
+            return None
+        if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
+            return None
+        return "pause_reactivation", customer_id, None
     for prefix, task_type in customer_prefixes.items():
         if task_id.startswith(prefix):
             try:
@@ -235,6 +257,20 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
         customer_stmt = customer_stmt.where(Customer.owner_id == current_user.user_id)
     customers = list(db.scalars(customer_stmt).all())
     customers_by_id = {customer.customer_id: customer for customer in customers}
+    paused_customer_ids = [
+        customer.customer_id
+        for customer in customers
+        if customer.current_stage == CustomerStage.PAUSED
+    ]
+    paused_outcomes = {
+        outcome.customer_id: outcome
+        for outcome in db.scalars(
+            select(CustomerConversionOutcome).where(
+                CustomerConversionOutcome.customer_id.in_(paused_customer_ids),
+                CustomerConversionOutcome.status == ConversionOutcomeStatus.PAUSED,
+            )
+        ).all()
+    } if paused_customer_ids else {}
 
     followup_stmt = select(CustomerFollowup).order_by(
         CustomerFollowup.customer_id,
@@ -251,6 +287,32 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
     for customer in customers:
         base = _customer_task_base(customer)
         latest = latest_followups.get(customer.customer_id)
+        if customer.current_stage == CustomerStage.PAUSED:
+            resume_date = _pause_resume_date(paused_outcomes.get(customer.customer_id))
+            if resume_date is not None and resume_date > today:
+                continue
+            due_date = resume_date or today
+            due_at = datetime.combine(due_date, time(hour=9))
+            resume_key = resume_date.isoformat() if resume_date else "unscheduled"
+            items.append(
+                TaskItemResponse(
+                    task_id=f"pause-reactivation-{customer.customer_id}-{resume_key}",
+                    task_type="pause_reactivation",
+                    priority="high" if resume_date is None or resume_date < today else "medium",
+                    title="暂缓客户待恢复跟进",
+                    reason=(
+                        "暂缓记录缺少有效恢复日期，需要核对后重新联系。"
+                        if resume_date is None
+                        else f"约定的恢复日期是 {resume_date.isoformat()}，现在可以重新联系家长。"
+                    ),
+                    suggested_action="进入跟进页，确认当前需求；有效沟通后选择恢复到的业务阶段。",
+                    due_at=due_at,
+                    source_type="conversion_outcome",
+                    is_overdue=resume_date is None or due_date < today,
+                    **base,
+                )
+            )
+            continue
         if customer.current_stage == CustomerStage.WON:
             week_start = start_of_day - timedelta(days=start_of_day.weekday())
             latest_time = _naive(latest.followup_time) if latest else None

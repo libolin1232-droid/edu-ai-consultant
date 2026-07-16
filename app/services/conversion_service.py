@@ -23,6 +23,29 @@ def get_conversion_outcome(db: Session, customer_id: UUID) -> CustomerConversion
     )
 
 
+def clear_paused_conversion_outcome(
+    db: Session,
+    customer: Customer,
+    recorded_by: UUID,
+    resumed_stage: CustomerStage,
+) -> bool:
+    outcome = get_conversion_outcome(db, customer.customer_id)
+    if not outcome or outcome.status != ConversionOutcomeStatus.PAUSED:
+        return False
+    pause_until = outcome.pause_until
+    db.delete(outcome)
+    add_audit_log(
+        db,
+        action="customer.resume_paused_outcome",
+        entity_type="customer",
+        entity_id=customer.customer_id,
+        actor_id=recorded_by,
+        summary="有效沟通后恢复暂缓客户",
+        details={"previous_pause_until": pause_until, "resumed_stage": resumed_stage.value},
+    )
+    return True
+
+
 def upsert_conversion_outcome(
     db: Session,
     customer: Customer,
