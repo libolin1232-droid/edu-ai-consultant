@@ -184,6 +184,7 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertIn('id="editProfileLink"', workbench_html)
         self.assertIn('id="generateLatestSuggestionBtn"', workbench_html)
         self.assertIn('id="appointmentResultActions"', calendar_html)
+        self.assertIn("正式邀约可登记结果；跟进提醒请进入跟进页处理", calendar_html)
         self.assertIn('item.source !== "appointment"', calendar_js)
         self.assertNotIn("这是旧跟进日程", calendar_js)
 
