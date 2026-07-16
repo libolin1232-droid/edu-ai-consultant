@@ -317,8 +317,7 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
         CustomerFollowup.customer_id,
         CustomerFollowup.followup_time.desc(),
     )
-    if current_user.role == UserRole.CONSULTANT:
-        followup_stmt = followup_stmt.where(CustomerFollowup.consultant_id == current_user.user_id)
+    followup_stmt = followup_stmt.where(CustomerFollowup.customer_id.in_(customer_ids))
     latest_followups: dict[UUID, CustomerFollowup] = {}
     latest_valid_followups: dict[UUID, CustomerFollowup] = {}
     latest_maintenance_followups: dict[UUID, CustomerFollowup] = {}
@@ -331,8 +330,7 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
                 latest_maintenance_followups.setdefault(followup.customer_id, followup)
 
     appointment_stmt = select(CustomerAppointment)
-    if current_user.role == UserRole.CONSULTANT:
-        appointment_stmt = appointment_stmt.where(CustomerAppointment.consultant_id == current_user.user_id)
+    appointment_stmt = appointment_stmt.where(CustomerAppointment.customer_id.in_(customer_ids))
     appointments = list(db.scalars(appointment_stmt.order_by(CustomerAppointment.scheduled_at.desc())).all())
     formal_followup_ids = {
         appointment.source_followup_id

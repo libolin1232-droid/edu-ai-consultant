@@ -7,6 +7,8 @@ const state = {
   appointments: [],
   outcome: null,
   outcomeHistory: [],
+  currentUser: null,
+  users: [],
   profileCompleteness: null,
   outcomeActionHandled: false,
   profileActionHandled: false,
@@ -140,6 +142,9 @@ function formatDateTime(value) {
 
 function renderProfile() {
   const customer = state.customer;
+  const owner = state.users.find((item) => item.user_id === customer.owner_id);
+  const canTransfer = ["consultant_manager", "principal", "admin"].includes(state.currentUser?.role);
+  $("openTransferBtn").classList.toggle("hidden", !canTransfer);
   $("detailTitle").textContent = `${customer.parent_name} · ${customer.student_grade}${customer.intent_subject}`;
   $("detailSubtitle").textContent = `${customer.current_school || "学校未填写"} · ${customer.phone}`;
   $("stageBadge").textContent = stageLabel(customer.current_stage);
@@ -155,6 +160,7 @@ function renderProfile() {
     <div class="detail-facts">
       <div class="fact"><span>学生</span><strong>${escapeHtml(customer.student_name || "未填写")}</strong></div>
       <div class="fact"><span>电话</span><strong>${escapeHtml(customer.phone)}</strong></div>
+      <div class="fact"><span>负责人</span><strong>${escapeHtml(owner?.name || state.currentUser?.name || "未识别")}</strong></div>
       <div class="fact"><span>学校</span><strong>${escapeHtml(customer.current_school || "未填写")}</strong></div>
       <div class="fact"><span>年级</span><strong>${escapeHtml(customer.student_grade)}</strong></div>
       <div class="fact"><span>意向科目</span><strong>${escapeHtml(customer.intent_subject)}</strong></div>
@@ -169,6 +175,53 @@ function renderProfile() {
       <p>${escapeHtml(customer.current_learning_status || "暂无记录")}</p>
     </div>
   `;
+}
+
+function openTransfer() {
+  const candidates = state.users.filter(
+    (item) => item.role === "consultant" && item.status === "active" && item.user_id !== state.customer.owner_id,
+  );
+  if (!candidates.length) {
+    toast("没有其他启用中的咨询师，请先在员工账号管理中创建或启用账号。");
+    return;
+  }
+  $("transferTitle").textContent = `转交客户 · ${state.customer.parent_name}`;
+  $("transferOwner").innerHTML = candidates
+    .map((item) => `<option value="${item.user_id}">${escapeHtml(item.name)} · ${escapeHtml(item.mobile || "未填手机号")}</option>`)
+    .join("");
+  $("transferReason").value = "";
+  $("transferDialog").showModal();
+}
+
+function closeTransfer() {
+  $("transferDialog").close();
+}
+
+async function saveTransfer(event) {
+  event.preventDefault();
+  const reason = $("transferReason").value.trim();
+  if (reason.length < 2) {
+    toast("请填写客户转交原因。");
+    $("transferReason").focus();
+    return;
+  }
+  const button = $("saveTransferBtn");
+  button.disabled = true;
+  button.textContent = "转交中...";
+  try {
+    await api(`/api/v1/customers/${customerId}/transfer-owner`, {
+      method: "POST",
+      body: JSON.stringify({to_owner_id: $("transferOwner").value, reason}),
+    });
+    closeTransfer();
+    await loadPage();
+    toast("客户已转交，未来邀约和未完成任务已同步给新负责人。");
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "确认转交";
+  }
 }
 
 function fillProfileForm() {
@@ -470,6 +523,12 @@ async function loadPage() {
     toast("缺少客户 ID，请从客户池进入。");
     return;
   }
+  state.currentUser = await api("/api/v1/users/me");
+  if (["consultant_manager", "principal", "admin"].includes(state.currentUser.role)) {
+    state.users = await api("/api/v1/users");
+  } else {
+    state.users = [state.currentUser];
+  }
   state.customers = await api("/api/v1/customers");
   state.customer = await api(`/api/v1/customers/${customerId}`);
   state.profileCompleteness = await api(`/api/v1/customers/${customerId}/profile-completeness`);
@@ -501,6 +560,10 @@ async function loadPage() {
 
 $("refreshBtn").addEventListener("click", () => loadPage().catch((error) => toast(error.message)));
 $("openOutcomeBtn").addEventListener("click", openOutcome);
+$("openTransferBtn").addEventListener("click", openTransfer);
+$("closeTransferBtn").addEventListener("click", closeTransfer);
+$("cancelTransferBtn").addEventListener("click", closeTransfer);
+$("transferForm").addEventListener("submit", saveTransfer);
 $("openReactivationBtn").addEventListener("click", openReactivation);
 $("closeReactivationBtn").addEventListener("click", closeReactivation);
 $("cancelReactivationBtn").addEventListener("click", closeReactivation);

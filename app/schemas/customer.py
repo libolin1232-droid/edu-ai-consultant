@@ -54,6 +54,23 @@ class CustomerStageTransitionRequest(BaseModel):
     reason: str | None = None
 
 
+class CustomerOwnerTransferRequest(BaseModel):
+    to_owner_id: UUID
+    reason: str = Field(min_length=2, max_length=300)
+
+
+class CustomerOwnerTransferResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    transfer_id: UUID
+    customer_id: UUID
+    from_owner_id: UUID
+    to_owner_id: UUID
+    changed_by: UUID
+    reason: str
+    transferred_at: datetime
+
+
 class CustomerListItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

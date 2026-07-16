@@ -30,7 +30,7 @@
               <p class="eyebrow">Profile</p>
               <h2>客户档案</h2>
             </div>
-            <div class="profile-header-actions"><span id="stageBadge" class="badge">阶段</span><button id="openProfileBtn" class="ghost" type="button">补充资料</button></div>
+            <div class="profile-header-actions"><span id="stageBadge" class="badge">阶段</span><button id="openTransferBtn" class="ghost hidden" type="button">转交客户</button><button id="openProfileBtn" class="ghost" type="button">补充资料</button></div>
           </header>
           <div id="profileCompleteness" class="profile-completeness"></div>
           <div id="profileBox" class="detail-card"></div>
@@ -147,6 +147,19 @@
         </form>
       </dialog>
 
+      <dialog id="transferDialog" class="outcome-dialog">
+        <form id="transferForm" method="dialog">
+          <header>
+            <div><p class="eyebrow">Customer Handoff</p><h2 id="transferTitle">转交客户</h2></div>
+            <button id="closeTransferBtn" class="icon-close ghost" type="button" aria-label="关闭">×</button>
+          </header>
+          <label>新负责人<select id="transferOwner" required></select></label>
+          <label>转交原因<textarea id="transferReason" required maxlength="300" placeholder="例如：校区调整、排班变化或客户分配优化"></textarea></label>
+          <p class="form-hint">历史跟进保留原记录人；未来邀约和未完成客户任务将交给新负责人。</p>
+          <div class="dialog-actions"><button id="cancelTransferBtn" class="ghost" type="button">取消</button><button id="saveTransferBtn" type="submit">确认转交</button></div>
+        </form>
+      </dialog>
+
       <dialog id="profileDialog" class="outcome-dialog profile-dialog">
         <form id="profileForm" method="dialog">
           <header>
@@ -185,6 +198,6 @@
       <p class="toast" id="toast"></p>
     </main>
     <script src="/static/app_shared.js?v=20260715"></script>
-    <script src="/static/customer_detail.js?v=lost-reactivation-20260716"></script>
+    <script src="/static/customer_detail.js?v=customer-transfer-20260716"></script>
   </body>
 </html>

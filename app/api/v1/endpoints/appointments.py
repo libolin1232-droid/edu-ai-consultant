@@ -27,8 +27,14 @@ def _accessible_appointment(appointment_id: UUID, db: Session, current_user: Use
     appointment = db.get(CustomerAppointment, appointment_id)
     if not appointment:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Appointment not found.")
-    if current_user.role == UserRole.CONSULTANT and appointment.consultant_id != current_user.user_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Appointment access denied.")
+    if current_user.role == UserRole.CONSULTANT:
+        customer = db.get(Customer, appointment.customer_id)
+        if (
+            not customer
+            or customer.owner_id != current_user.user_id
+            or appointment.consultant_id != current_user.user_id
+        ):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Appointment access denied.")
     return appointment
 
 
@@ -41,10 +47,10 @@ def list_appointment_endpoint(
 ) -> list[AppointmentResponse]:
     if customer_id:
         _accessible_customer(customer_id, db, current_user)
-    consultant_id = current_user.user_id if current_user.role == UserRole.CONSULTANT else None
+    owner_id = current_user.user_id if current_user.role == UserRole.CONSULTANT else None
     appointments = list_appointments(
         db=db,
-        consultant_id=consultant_id,
+        owner_id=owner_id,
         customer_id=customer_id,
         status=status_filter,
     )
@@ -62,8 +68,6 @@ def create_appointment_endpoint(
         followup = db.get(CustomerFollowup, payload.source_followup_id)
         if not followup or followup.customer_id != payload.customer_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source followup not found.")
-        if current_user.role == UserRole.CONSULTANT and followup.consultant_id != current_user.user_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Followup access denied.")
     appointment = create_appointment(db=db, payload=payload, consultant_id=current_user.user_id)
     return AppointmentResponse.model_validate(appointment)
 

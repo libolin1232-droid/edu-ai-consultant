@@ -25,11 +25,13 @@ def generate_suggestion_endpoint(
     followup = db.get(CustomerFollowup, followup_id)
     if not followup:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Followup not found.")
-    if current_user.role == UserRole.CONSULTANT and followup.consultant_id != current_user.user_id:
+    customer = db.get(Customer, followup.customer_id)
+    if current_user.role == UserRole.CONSULTANT and (
+        not customer or customer.owner_id != current_user.user_id
+    ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Followup access denied.")
     if not followup.is_valid_contact:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="请先完成一次有效沟通。")
-    customer = db.get(Customer, followup.customer_id)
     if not customer:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found.")
     readiness = analyze_customer_feature_readiness(db, customer)
@@ -48,7 +50,10 @@ def list_suggestions(
     followup = db.get(CustomerFollowup, followup_id)
     if not followup:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Followup not found.")
-    if current_user.role == UserRole.CONSULTANT and followup.consultant_id != current_user.user_id:
+    customer = db.get(Customer, followup.customer_id)
+    if current_user.role == UserRole.CONSULTANT and (
+        not customer or customer.owner_id != current_user.user_id
+    ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Followup access denied.")
     stmt = select(AISuggestion).where(AISuggestion.followup_id == followup_id).order_by(AISuggestion.created_at.desc())
     suggestions = db.scalars(stmt).all()

@@ -129,7 +129,9 @@ def list_followups(
 ) -> list[FollowupResponse]:
     stmt = select(CustomerFollowup)
     if current_user.role == UserRole.CONSULTANT:
-        stmt = stmt.where(CustomerFollowup.consultant_id == current_user.user_id)
+        stmt = stmt.join(Customer, Customer.customer_id == CustomerFollowup.customer_id).where(
+            Customer.owner_id == current_user.user_id
+        )
     if customer_id:
         stmt = stmt.where(CustomerFollowup.customer_id == customer_id)
     followups = db.scalars(stmt.order_by(CustomerFollowup.followup_time.desc())).all()
@@ -145,8 +147,10 @@ def get_followup(
     followup = db.get(CustomerFollowup, followup_id)
     if not followup:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Followup not found.")
-    if current_user.role == UserRole.CONSULTANT and followup.consultant_id != current_user.user_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Followup access denied.")
+    if current_user.role == UserRole.CONSULTANT:
+        customer = db.get(Customer, followup.customer_id)
+        if not customer or customer.owner_id != current_user.user_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Followup access denied.")
     return FollowupResponse.model_validate(followup)
 
 

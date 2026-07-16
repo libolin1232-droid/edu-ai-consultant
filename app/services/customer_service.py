@@ -1,10 +1,15 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.customer import Customer, CustomerStage, CustomerStageLog
+from app.models.appointment import AppointmentStatus, CustomerAppointment
+from app.models.customer import Customer, CustomerOwnerTransfer, CustomerStage, CustomerStageLog
+from app.models.manual_task import ManualTask, ManualTaskStatus
+from app.models.user import User, UserRole, UserStatus
 from app.schemas.customer import CustomerCreate, CustomerUpdate
+from app.services.system_service import add_audit_log
 
 
 def create_customer(db: Session, payload: CustomerCreate, owner_id: UUID) -> Customer:
@@ -62,3 +67,70 @@ def transition_customer_stage(
     db.commit()
     db.refresh(customer)
     return customer
+
+
+def transfer_customer_owner(
+    db: Session,
+    customer: Customer,
+    to_owner: User,
+    changed_by: UUID,
+    reason: str,
+) -> CustomerOwnerTransfer:
+    if to_owner.role != UserRole.CONSULTANT or to_owner.status != UserStatus.ACTIVE:
+        raise ValueError("新负责人必须是启用中的咨询师账号。")
+    if customer.owner_id == to_owner.user_id:
+        raise ValueError("新负责人不能与当前负责人相同。")
+    reason = reason.strip()
+    if len(reason) < 2:
+        raise ValueError("请填写客户转交原因。")
+
+    previous_owner_id = customer.owner_id
+    transfer = CustomerOwnerTransfer(
+        customer_id=customer.customer_id,
+        from_owner_id=previous_owner_id,
+        to_owner_id=to_owner.user_id,
+        changed_by=changed_by,
+        reason=reason,
+    )
+    active_appointments = db.scalars(
+        select(CustomerAppointment).where(
+            CustomerAppointment.customer_id == customer.customer_id,
+            CustomerAppointment.status.in_([AppointmentStatus.SCHEDULED, AppointmentStatus.RESCHEDULED]),
+        )
+    ).all()
+    for appointment in active_appointments:
+        appointment.consultant_id = to_owner.user_id
+        db.add(appointment)
+
+    pending_tasks = db.scalars(
+        select(ManualTask).where(
+            ManualTask.customer_id == customer.customer_id,
+            ManualTask.assigned_to == previous_owner_id,
+            ManualTask.status.in_([ManualTaskStatus.PENDING, ManualTaskStatus.DEFERRED]),
+        )
+    ).all()
+    for task in pending_tasks:
+        task.assigned_to = to_owner.user_id
+        db.add(task)
+
+    customer.owner_id = to_owner.user_id
+    db.add(customer)
+    db.add(transfer)
+    db.flush()
+    add_audit_log(
+        db,
+        action="customer.transfer_owner",
+        entity_type="customer",
+        entity_id=customer.customer_id,
+        actor_id=changed_by,
+        summary="转交客户负责人",
+        details={
+            "from_owner_id": str(previous_owner_id),
+            "to_owner_id": str(to_owner.user_id),
+            "active_appointments_moved": len(active_appointments),
+            "pending_tasks_moved": len(pending_tasks),
+        },
+    )
+    db.commit()
+    db.refresh(transfer)
+    return transfer

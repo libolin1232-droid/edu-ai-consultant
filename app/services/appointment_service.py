@@ -38,13 +38,15 @@ def create_appointment(db: Session, payload: AppointmentCreate, consultant_id: U
 
 def list_appointments(
     db: Session,
-    consultant_id: UUID | None = None,
+    owner_id: UUID | None = None,
     customer_id: UUID | None = None,
     status: AppointmentStatus | None = None,
 ) -> list[CustomerAppointment]:
     stmt = select(CustomerAppointment)
-    if consultant_id:
-        stmt = stmt.where(CustomerAppointment.consultant_id == consultant_id)
+    if owner_id:
+        stmt = stmt.join(Customer, Customer.customer_id == CustomerAppointment.customer_id).where(
+            Customer.owner_id == owner_id
+        )
     if customer_id:
         stmt = stmt.where(CustomerAppointment.customer_id == customer_id)
     if status:

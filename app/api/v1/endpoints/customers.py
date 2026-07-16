@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db, require_manager_or_admin
 from app.models.customer import Customer
 from app.models.followup import CustomerFollowup
-from app.models.user import User, UserRole
+from app.models.user import User, UserRole, UserStatus
 from app.schemas.customer import (
     CustomerCreate,
     CustomerFeatureReadinessResponse,
     CustomerListItem,
+    CustomerOwnerTransferRequest,
+    CustomerOwnerTransferResponse,
     CustomerProfileCompletenessResponse,
     CustomerResponse,
     CustomerStageTransitionRequest,
@@ -29,7 +31,12 @@ from app.services.conversion_service import (
     reactivate_lost_customer,
     upsert_conversion_outcome,
 )
-from app.services.customer_service import create_customer, transition_customer_stage, update_customer
+from app.services.customer_service import (
+    create_customer,
+    transfer_customer_owner,
+    transition_customer_stage,
+    update_customer,
+)
 from app.services.customer_profile_service import analyze_customer_profile
 from app.services.customer_feature_readiness_service import analyze_customer_feature_readiness
 
@@ -158,6 +165,30 @@ def save_customer_outcome(
         recorded_by=current_user.user_id,
     )
     return CustomerConversionOutcomeResponse.model_validate(outcome)
+
+
+@router.post("/{customer_id}/transfer-owner", response_model=CustomerOwnerTransferResponse)
+def transfer_customer_owner_endpoint(
+    customer_id: UUID,
+    payload: CustomerOwnerTransferRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> CustomerOwnerTransferResponse:
+    customer = _accessible_customer(customer_id, db, current_user)
+    to_owner = db.get(User, payload.to_owner_id)
+    if not to_owner or to_owner.role != UserRole.CONSULTANT or to_owner.status != UserStatus.ACTIVE:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="新负责人必须是启用中的咨询师账号。")
+    try:
+        transfer = transfer_customer_owner(
+            db=db,
+            customer=customer,
+            to_owner=to_owner,
+            changed_by=current_user.user_id,
+            reason=payload.reason,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return CustomerOwnerTransferResponse.model_validate(transfer)
 
 
 @router.post("/{customer_id}/reactivate", response_model=CustomerResponse)
