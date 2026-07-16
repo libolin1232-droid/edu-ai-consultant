@@ -101,6 +101,32 @@ class NotificationFlowTestCase(unittest.TestCase):
                 ),
             ]
         )
+        overdue_customer = Customer(
+            parent_name="Overdue Parent",
+            student_name="Overdue Student",
+            student_grade="Grade 8",
+            intent_subject="Math",
+            lead_source=LeadSource.AD_LEAD,
+            phone="13920000001",
+            current_stage=CustomerStage.CONTACTED_WAIT_INVITE,
+            owner_id=consultant.user_id,
+        )
+        db.add(overdue_customer)
+        db.flush()
+        db.add(
+            CustomerFollowup(
+                customer_id=overdue_customer.customer_id,
+                consultant_id=consultant.user_id,
+                followup_time=now - timedelta(days=3),
+                channel=FollowupChannel.PHONE,
+                is_valid_contact=True,
+                stage_at_followup=CustomerStage.CONTACTED_WAIT_INVITE,
+                surface_feedback="Needs follow-up",
+                primary_objection=PrimaryObjection.NEED_CONSIDERATION,
+                next_action="Call again",
+                next_followup_at=now - timedelta(days=1),
+            )
+        )
         db.commit()
         db.close()
 

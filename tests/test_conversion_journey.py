@@ -1,0 +1,205 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.db.base  # noqa: F401
+from app.api.deps import get_db
+from app.core.security import hash_password
+from app.db.base_class import Base
+from app.main import app
+from app.models.customer import Customer, CustomerStage, LeadSource
+from app.models.user import User, UserRole, UserStatus
+
+
+class ConversionJourneyTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        self.session_factory = sessionmaker(
+            bind=self.engine,
+            autoflush=False,
+            autocommit=False,
+            future=True,
+        )
+        Base.metadata.create_all(self.engine)
+
+        db = self.session_factory()
+        consultant = User(
+            name="Journey Consultant",
+            mobile="13860000000",
+            role=UserRole.CONSULTANT,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("journey-test"),
+        )
+        db.add(consultant)
+        db.commit()
+        db.refresh(consultant)
+        customer = Customer(
+            parent_name="Journey Parent",
+            student_name="Journey Student",
+            student_grade="初二",
+            intent_subject="数学",
+            target_course_type="group_class",
+            lead_source=LeadSource.AD_LEAD,
+            phone="13960000000",
+            current_stage=CustomerStage.FIRST_CONTACT,
+            owner_id=consultant.user_id,
+        )
+        db.add(customer)
+        db.commit()
+        db.refresh(customer)
+        self.customer_id = str(customer.customer_id)
+        db.close()
+
+        session_factory = self.session_factory
+
+        def override_get_db():
+            test_db = session_factory()
+            try:
+                yield test_db
+            finally:
+                test_db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        self.client = TestClient(app)
+        login = self.client.post(
+            "/api/v1/auth/login",
+            json={"mobile": "13860000000", "password": "journey-test"},
+        )
+        self.assertEqual(login.status_code, 200, login.text)
+        self.headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    def tearDown(self) -> None:
+        self.client.close()
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(self.engine)
+        self.engine.dispose()
+
+    def create_followup(self, stage: str, next_at: datetime) -> dict:
+        response = self.client.post(
+            "/api/v1/followups",
+            headers=self.headers,
+            json={
+                "customer_id": self.customer_id,
+                "followup_time": datetime.now(timezone.utc).isoformat(),
+                "channel": "phone",
+                "is_valid_contact": True,
+                "invalid_reason": None,
+                "stage_at_followup": stage,
+                "surface_feedback": "家长同意继续推进。",
+                "primary_objection": "need_consideration",
+                "communication_summary": "已确认本次推进安排。",
+                "next_action": "按约定完成下一步",
+                "next_followup_at": next_at.isoformat(),
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def customer_tasks(self) -> list[dict]:
+        response = self.client.get("/api/v1/tasks", headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        return [item for item in response.json()["items"] if item.get("customer_id") == self.customer_id]
+
+    def customer_stage(self) -> str:
+        response = self.client.get(f"/api/v1/customers/{self.customer_id}", headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["current_stage"]
+
+    def appointments(self) -> list[dict]:
+        response = self.client.get(
+            f"/api/v1/appointments?customer_id={self.customer_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def test_visit_trial_plan_and_quote_progress_without_duplicate_tasks_or_regression(self) -> None:
+        now = datetime.now(timezone.utc)
+        self.create_followup("invited_wait_visit", now + timedelta(hours=2))
+        visit = next(item for item in self.appointments() if item["appointment_type"] == "visit")
+        self.assertEqual(self.customer_tasks(), [])
+
+        arrived = self.client.patch(
+            f"/api/v1/appointments/{visit['appointment_id']}",
+            headers=self.headers,
+            json={"status": "arrived", "result_notes": "家长和学生已到访"},
+        )
+        self.assertEqual(arrived.status_code, 200, arrived.text)
+        self.assertEqual(self.customer_stage(), "visited_wait_trial")
+        self.assertEqual([item["task_type"] for item in self.customer_tasks()], ["schedule_trial"])
+
+        self.create_followup("visited_wait_trial", now + timedelta(days=1))
+        trial = next(item for item in self.appointments() if item["appointment_type"] == "trial")
+        self.assertEqual(self.customer_tasks(), [])
+
+        completed = self.client.patch(
+            f"/api/v1/appointments/{trial['appointment_id']}",
+            headers=self.headers,
+            json={"status": "completed", "result_notes": "试听完成，等待方案"},
+        )
+        self.assertEqual(completed.status_code, 200, completed.text)
+        self.assertEqual(self.customer_stage(), "trial_wait_plan")
+        self.assertEqual([item["task_type"] for item in self.customer_tasks()], ["plan_after_trial"])
+
+        self.create_followup("quoted_wait_close", now - timedelta(days=1))
+        self.assertEqual(self.customer_stage(), "quoted_wait_close")
+        self.assertEqual([item["task_type"] for item in self.customer_tasks()], ["close_quote"])
+
+        old_visit_update = self.client.patch(
+            f"/api/v1/appointments/{visit['appointment_id']}",
+            headers=self.headers,
+            json={"status": "completed", "result_notes": "补录旧到访结果"},
+        )
+        self.assertEqual(old_visit_update.status_code, 200, old_visit_update.text)
+        self.assertEqual(self.customer_stage(), "quoted_wait_close")
+
+    def test_formal_appointment_and_no_show_create_only_one_correct_task(self) -> None:
+        now = datetime.now(timezone.utc)
+        self.create_followup("invited_wait_visit", now - timedelta(hours=2))
+        visit = next(item for item in self.appointments() if item["appointment_type"] == "visit")
+        self.assertEqual(self.customer_tasks(), [])
+
+        no_show = self.client.patch(
+            f"/api/v1/appointments/{visit['appointment_id']}",
+            headers=self.headers,
+            json={"status": "no_show", "result_notes": "家长临时未到"},
+        )
+        self.assertEqual(no_show.status_code, 200, no_show.text)
+        tasks = self.customer_tasks()
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0]["task_type"], "appointment_recovery")
+        self.assertNotIn("overdue_followup", {item["task_type"] for item in tasks})
+
+    def test_resolved_trial_recovery_reveals_schedule_trial_task(self) -> None:
+        now = datetime.now(timezone.utc)
+        self.create_followup("visited_wait_trial", now + timedelta(hours=2))
+        trial = next(item for item in self.appointments() if item["appointment_type"] == "trial")
+
+        no_show = self.client.patch(
+            f"/api/v1/appointments/{trial['appointment_id']}",
+            headers=self.headers,
+            json={"status": "no_show", "result_notes": "学生临时请假"},
+        )
+        self.assertEqual(no_show.status_code, 200, no_show.text)
+        tasks = self.customer_tasks()
+        self.assertEqual([item["task_type"] for item in tasks], ["appointment_recovery"])
+
+        resolved = self.client.post(
+            f"/api/v1/tasks/{tasks[0]['task_id']}/resolve",
+            headers=self.headers,
+            json={"status": "resolved", "notes": "已确认原因，等待重新安排"},
+        )
+        self.assertEqual(resolved.status_code, 200, resolved.text)
+        self.assertEqual([item["task_type"] for item in self.customer_tasks()], ["schedule_trial"])
+
+
+if __name__ == "__main__":
+    unittest.main()

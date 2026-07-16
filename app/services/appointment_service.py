@@ -10,6 +10,17 @@ from app.models.followup import CustomerFollowup
 from app.schemas.appointment import AppointmentCreate, AppointmentUpdate
 
 
+ACTIVE_STAGE_RANK = {
+    CustomerStage.NEW_LEAD: 0,
+    CustomerStage.FIRST_CONTACT: 1,
+    CustomerStage.CONTACTED_WAIT_INVITE: 2,
+    CustomerStage.INVITED_WAIT_VISIT: 3,
+    CustomerStage.VISITED_WAIT_TRIAL: 4,
+    CustomerStage.TRIAL_WAIT_PLAN: 5,
+    CustomerStage.QUOTED_WAIT_CLOSE: 6,
+}
+
+
 def create_appointment(db: Session, payload: AppointmentCreate, consultant_id: UUID) -> CustomerAppointment:
     appointment = CustomerAppointment(
         customer_id=payload.customer_id,
@@ -82,6 +93,12 @@ def _target_stage(appointment: CustomerAppointment, status: AppointmentStatus | 
     return None
 
 
+def _can_advance_to(current_stage: CustomerStage, target_stage: CustomerStage) -> bool:
+    current_rank = ACTIVE_STAGE_RANK.get(current_stage)
+    target_rank = ACTIVE_STAGE_RANK.get(target_stage)
+    return current_rank is not None and target_rank is not None and target_rank > current_rank
+
+
 def update_appointment(
     db: Session,
     appointment: CustomerAppointment,
@@ -104,7 +121,7 @@ def update_appointment(
         setattr(appointment, field, value)
 
     target_stage = _target_stage(appointment, new_status)
-    if target_stage and customer.current_stage != target_stage:
+    if target_stage and _can_advance_to(customer.current_stage, target_stage):
         db.add(
             CustomerStageLog(
                 customer_id=customer.customer_id,

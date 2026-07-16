@@ -51,6 +51,7 @@ function typeLabel(type) {
     overdue_followup: "超期跟进",
     today_followup: "今日跟进",
     appointment_recovery: "邀约挽回",
+    schedule_trial: "安排试听",
     plan_after_trial: "试听后方案",
     close_quote: "成交推进",
     weekly_maintenance: "成交后维护",

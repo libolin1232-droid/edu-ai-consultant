@@ -87,6 +87,7 @@
 - `arrived` 会把客户推进到 `visited_wait_trial`。
 - `completed` 且邀约类型为 `trial` 时，会把客户推进到 `trial_wait_plan`。
 - `rescheduled` 需要提供 `rescheduled_to` 或新的 `scheduled_at`。
+- 邀约结果只允许把客户推进到更后的正常业务阶段；补录或修改旧邀约不会让已进入方案、报价或结果阶段的客户倒退。
 
 ## 2026-07-10 当前已实现补充：任务中心接口
 
@@ -111,6 +112,7 @@
 - `today_followup`：今日应跟进
 - `overdue_followup`：超期未跟进
 - `appointment_recovery`：爽约/取消/改期后待挽回
+- `schedule_trial`：客户已到访但尚未形成正式试听/测评邀约
 - `plan_after_trial`：试听后待出方案
 - `close_quote`：报价后待成交
 - `pause_reactivation`：暂缓客户到达建议恢复日期后待重新联系
@@ -123,6 +125,12 @@
 - 到达恢复日期后只生成一条 `pause_reactivation`，并同步进入今日任务。
 - 无效沟通不结束暂缓；保存有效沟通并选择正常业务阶段后，系统结束当前暂缓状态。
 - 兼容历史缺少恢复日期的暂缓记录，这类记录会生成高优先级补救任务。
+
+正式邀约去重规则：
+- 已由跟进生成正式邀约时，不再按同一条跟进生成普通今日或逾期跟进任务，正式安排由邀约日历承载。
+- 爽约、取消或改期时只生成 `appointment_recovery`；挽回任务未处理前不重复生成阶段任务。
+- 挽回处理完成后，如客户仍处于到访待试听且没有新的正式试听邀约，生成 `schedule_trial`。
+- `schedule_trial`、`plan_after_trial`、`close_quote` 等阶段任务优先于旧跟进时间，不重复生成普通逾期提醒。
 
 ### 手动/下发任务
 - `POST /api/v1/tasks/manual`

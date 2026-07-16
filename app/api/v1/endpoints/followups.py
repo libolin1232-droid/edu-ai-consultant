@@ -35,6 +35,7 @@ def list_today_priorities(
         "today_followup",
         "overdue_followup",
         "plan_after_trial",
+        "schedule_trial",
         "close_quote",
         "appointment_recovery",
         "weekly_maintenance",

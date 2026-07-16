@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
-from app.models.appointment import AppointmentStatus, CustomerAppointment
+from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
 from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
 from app.models.customer import Customer, CustomerStage
 from app.models.followup import CustomerFollowup
@@ -90,8 +90,35 @@ def _manual_task_to_item(task: ManualTask, customer: Customer | None, now: datet
     )
 
 
-def _append_stage_tasks(items: list[TaskItemResponse], customer: Customer) -> None:
+STAGE_TASK_STAGES = {
+    CustomerStage.VISITED_WAIT_TRIAL,
+    CustomerStage.TRIAL_WAIT_PLAN,
+    CustomerStage.QUOTED_WAIT_CLOSE,
+}
+
+
+def _append_stage_tasks(
+    items: list[TaskItemResponse],
+    customer: Customer,
+    active_appointment_types: set[AppointmentType],
+) -> bool:
     base = _customer_task_base(customer)
+    if customer.current_stage == CustomerStage.VISITED_WAIT_TRIAL:
+        if AppointmentType.TRIAL in active_appointment_types:
+            return False
+        items.append(
+            TaskItemResponse(
+                task_id=f"stage-trial-{customer.customer_id}",
+                task_type="schedule_trial",
+                priority="medium",
+                title="到访后待安排试听",
+                reason="客户已经到访，但还没有形成正式试听或测评邀约。",
+                suggested_action="进入跟进页，补充到访反馈并确认试听或测评时间。",
+                source_type="customer_stage",
+                **base,
+            )
+        )
+        return True
     if customer.current_stage == CustomerStage.TRIAL_WAIT_PLAN:
         items.append(
             TaskItemResponse(
@@ -105,6 +132,7 @@ def _append_stage_tasks(items: list[TaskItemResponse], customer: Customer) -> No
                 **base,
             )
         )
+        return True
     if customer.current_stage == CustomerStage.QUOTED_WAIT_CLOSE:
         items.append(
             TaskItemResponse(
@@ -118,6 +146,8 @@ def _append_stage_tasks(items: list[TaskItemResponse], customer: Customer) -> No
                 **base,
             )
         )
+        return True
+    return False
 
 
 def _is_resolution_active(resolution: CustomerTaskResolution, now: datetime) -> bool:
@@ -172,6 +202,7 @@ def _recover_disappeared_task(
 ) -> tuple[str, UUID, UUID | None] | None:
     customer_prefixes = {
         "first-touch-": "first_touch",
+        "stage-trial-": "schedule_trial",
         "stage-plan-": "plan_after_trial",
         "stage-close-": "close_quote",
     }
@@ -283,6 +314,43 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
         if followup.customer_id in customers_by_id:
             latest_followups.setdefault(followup.customer_id, followup)
 
+    appointment_stmt = select(CustomerAppointment)
+    if current_user.role == UserRole.CONSULTANT:
+        appointment_stmt = appointment_stmt.where(CustomerAppointment.consultant_id == current_user.user_id)
+    appointments = list(db.scalars(appointment_stmt.order_by(CustomerAppointment.scheduled_at.desc())).all())
+    formal_followup_ids = {
+        appointment.source_followup_id
+        for appointment in appointments
+        if appointment.source_followup_id is not None
+    }
+    active_appointment_types_by_customer: dict[UUID, set[AppointmentType]] = {}
+    for appointment in appointments:
+        if appointment.status in {AppointmentStatus.SCHEDULED, AppointmentStatus.RESCHEDULED}:
+            active_appointment_types_by_customer.setdefault(appointment.customer_id, set()).add(
+                appointment.appointment_type
+            )
+    recovery_appointments = [item for item in appointments if item.status in RECOVERY_STATUSES]
+    recovery_task_ids = [f"appointment-recovery-{item.appointment_id}" for item in recovery_appointments]
+    active_recovery_task_ids: set[str] = set()
+    if recovery_task_ids:
+        recovery_resolutions = db.scalars(
+            select(CustomerTaskResolution).where(
+                CustomerTaskResolution.task_id.in_(recovery_task_ids),
+                CustomerTaskResolution.resolved_by == current_user.user_id,
+            )
+        ).all()
+        active_recovery_task_ids = {
+            resolution.task_id
+            for resolution in recovery_resolutions
+            if _is_resolution_active(resolution, now)
+        }
+    pending_recovery_appointments = [
+        appointment
+        for appointment in recovery_appointments
+        if f"appointment-recovery-{appointment.appointment_id}" not in active_recovery_task_ids
+    ]
+    recovery_customer_ids = {item.customer_id for item in pending_recovery_appointments}
+
     items: list[TaskItemResponse] = []
     for customer in customers:
         base = _customer_task_base(customer)
@@ -332,7 +400,15 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
                     )
                 )
             continue
-        _append_stage_tasks(items, customer)
+        if customer.customer_id in recovery_customer_ids:
+            continue
+        has_stage_task = _append_stage_tasks(
+            items,
+            customer,
+            active_appointment_types_by_customer.get(customer.customer_id, set()),
+        )
+        if has_stage_task or customer.current_stage in STAGE_TASK_STAGES:
+            continue
         if not latest:
             items.append(
                 TaskItemResponse(
@@ -346,6 +422,9 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
                     **base,
                 )
             )
+            continue
+
+        if latest.followup_id in formal_followup_ids:
             continue
 
         due_at = _naive(latest.next_followup_at)
@@ -381,11 +460,7 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
                 )
             )
 
-    appointment_stmt = select(CustomerAppointment).where(CustomerAppointment.status.in_(RECOVERY_STATUSES))
-    if current_user.role == UserRole.CONSULTANT:
-        appointment_stmt = appointment_stmt.where(CustomerAppointment.consultant_id == current_user.user_id)
-    appointments = db.scalars(appointment_stmt.order_by(CustomerAppointment.scheduled_at.desc())).all()
-    for appointment in appointments:
+    for appointment in pending_recovery_appointments:
         customer = customers_by_id.get(appointment.customer_id)
         if not customer or customer.current_stage in TERMINAL_STAGES:
             continue

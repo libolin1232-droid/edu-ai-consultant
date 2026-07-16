@@ -311,6 +311,7 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         ]:
             task_script = self.client.get(script_path).content.decode("utf-8")
             self.assertIn('pause_reactivation: "暂缓恢复"', task_script)
+            self.assertIn('schedule_trial: "安排试听"', task_script)
 
 
 if __name__ == "__main__":
