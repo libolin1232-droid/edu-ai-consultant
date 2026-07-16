@@ -1,9 +1,12 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.customer import CustomerStage, LeadSource
+
+TargetCourseType = Literal["group_class", "one_to_one", "undecided"]
 
 
 class CustomerBase(BaseModel):
@@ -11,6 +14,7 @@ class CustomerBase(BaseModel):
     student_name: str | None = None
     student_grade: str
     intent_subject: str
+    target_course_type: TargetCourseType | None = None
     lead_source: LeadSource
     phone: str
     wechat_id: str | None = None
@@ -32,6 +36,7 @@ class CustomerUpdate(BaseModel):
     student_name: str | None = None
     student_grade: str | None = None
     intent_subject: str | None = None
+    target_course_type: TargetCourseType | None = None
     phone: str | None = None
     wechat_id: str | None = None
     campus_name: str | None = None
@@ -57,6 +62,7 @@ class CustomerListItem(BaseModel):
     student_name: str | None = None
     student_grade: str
     intent_subject: str
+    target_course_type: TargetCourseType | None = None
     lead_source: LeadSource
     phone: str
     current_school: str | None = None

@@ -16,6 +16,9 @@
           <p id="callSubtitle">打电话时参照客户画像、历史沟通和本次目标。</p>
         </div>
         <div class="top-actions">
+          <label class="quick-customer-switcher">切换客户
+            <select id="customerSwitcher" aria-label="切换客户"></select>
+          </label>
           <a class="back-link" href="/demo">返回工作台</a>
           <a id="customerDetailLink" class="back-link">客户详情</a>
           <a class="back-link manager-only hidden" href="/knowledge-admin">知识库维护</a>
@@ -37,6 +40,7 @@
               <h2>客户画像</h2>
             </div>
           </header>
+          <a id="editProfileLink" class="back-link profile-edit-link">补充或修改客户资料</a>
           <div id="profileBox" class="profile-empty">等待加载客户画像。</div>
         </aside>
 
@@ -76,6 +80,7 @@
                 <option value="visited_wait_trial">已到访待试听</option>
                 <option value="trial_wait_plan">已试听待方案</option>
                 <option value="quoted_wait_close">已报价待成交</option>
+                <option value="won">成交后维护（保持成交）</option>
               </select>
             </label>
             <label id="objectionField" class="valid-only">主抗拒点
@@ -135,6 +140,7 @@
             <strong>等待本次跟进建议</strong>
             <p>保存跟进后，这里会展示攻单方向、参考话术和信心反馈。</p>
           </div>
+          <button id="generateLatestSuggestionBtn" class="ghost" type="button">根据最新资料生成通话建议</button>
         </aside>
       </section>
 
@@ -152,6 +158,6 @@
     </main>
     <script src="/static/role_navigation.js?v=role-access-20260713"></script>
     <script src="/static/app_shared.js?v=20260715"></script>
-    <script src="/static/followup_workbench.js?v=readiness-history-20260715"></script>
+    <script src="/static/followup_workbench.js?v=workflow-mainline-20260716"></script>
   </body>
 </html>

@@ -28,6 +28,30 @@
   text-decoration: none;
 }
 
+.quick-customer-switcher {
+  display: grid;
+  gap: 4px;
+  min-width: 230px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.quick-customer-switcher select {
+  width: 100%;
+  min-height: 40px;
+}
+
+.profile-edit-link {
+  display: inline-block;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+#generateLatestSuggestionBtn {
+  width: 100%;
+  margin-top: 10px;
+}
+
 .call-goal {
   display: flex;
   justify-content: space-between;
@@ -201,6 +225,11 @@
   .call-header,
   .call-goal {
     display: grid;
+  }
+
+  .quick-customer-switcher {
+    min-width: 0;
+    width: 100%;
   }
 }
 .ai-source {

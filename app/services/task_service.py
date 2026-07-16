@@ -1,4 +1,4 @@
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import select
@@ -165,6 +165,18 @@ def _recover_disappeared_task(
         "stage-plan-": "plan_after_trial",
         "stage-close-": "close_quote",
     }
+    if task_id.startswith("weekly-maintenance-"):
+        raw_customer_id = task_id.removeprefix("weekly-maintenance-")[:36]
+        try:
+            customer_id = UUID(raw_customer_id)
+        except ValueError:
+            return None
+        customer = db.get(Customer, customer_id)
+        if not customer or customer.is_deleted or customer.current_stage != CustomerStage.WON:
+            return None
+        if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
+            return None
+        return "weekly_maintenance", customer_id, None
     for prefix, task_type in customer_prefixes.items():
         if task_id.startswith(prefix):
             try:
@@ -217,7 +229,7 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
 
     customer_stmt = select(Customer).where(
         Customer.is_deleted.is_(False),
-        Customer.current_stage.notin_([CustomerStage.WON, CustomerStage.LOST]),
+        Customer.current_stage != CustomerStage.LOST,
     )
     if current_user.role == UserRole.CONSULTANT:
         customer_stmt = customer_stmt.where(Customer.owner_id == current_user.user_id)
@@ -239,6 +251,25 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
     for customer in customers:
         base = _customer_task_base(customer)
         latest = latest_followups.get(customer.customer_id)
+        if customer.current_stage == CustomerStage.WON:
+            week_start = start_of_day - timedelta(days=start_of_day.weekday())
+            latest_time = _naive(latest.followup_time) if latest else None
+            if latest_time is None or latest_time < week_start:
+                iso_year, iso_week, _ = today.isocalendar()
+                items.append(
+                    TaskItemResponse(
+                        task_id=f"weekly-maintenance-{customer.customer_id}-{iso_year}-W{iso_week:02d}",
+                        task_type="weekly_maintenance",
+                        priority="medium",
+                        title="成交客户本周维护",
+                        reason="成交客户本周还没有维护记录，可了解学习反馈并发现其他科目需求。",
+                        suggested_action="联系家长，记录本周学习反馈、服务问题和其他科目需求。",
+                        due_at=week_start + timedelta(days=4, hours=18),
+                        source_type="customer",
+                        **base,
+                    )
+                )
+            continue
         _append_stage_tasks(items, customer)
         if not latest:
             items.append(
@@ -381,11 +412,15 @@ def resolve_task(
     if not task_type and task_id.startswith("appointment-recovery-"):
         task_type = "appointment_recovery"
     if (
-        task_type == "appointment_recovery"
+        task_type in {"appointment_recovery", "weekly_maintenance"}
         and payload.status == TaskResolutionStatus.RESOLVED
         and not (payload.notes or "").strip()
     ):
-        raise ValueError("完成邀约挽回时请填写处理结果。")
+        raise ValueError(
+            "完成邀约挽回时请填写处理结果。"
+            if task_type == "appointment_recovery"
+            else "完成成交客户维护时请填写本周沟通结果。"
+        )
 
     resolution = db.scalar(
         select(CustomerTaskResolution).where(

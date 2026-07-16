@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from app.models.customer import Customer, CustomerStageLog
+from app.models.customer import Customer, CustomerStage, CustomerStageLog
 from app.models.followup import CustomerFollowup
 from app.schemas.followup import FollowupCreate, FollowupParseResponse, FollowupUpdate
 
@@ -13,6 +13,8 @@ def create_followup(
     consultant_id,
     customer: Customer,
 ) -> CustomerFollowup:
+    if payload.stage_at_followup == CustomerStage.WON and customer.current_stage != CustomerStage.WON:
+        raise ValueError("成交必须先通过客户结果登记；只有已成交客户可以记录成交后维护。")
     followup = CustomerFollowup(
         consultant_id=consultant_id,
         **payload.model_dump(),

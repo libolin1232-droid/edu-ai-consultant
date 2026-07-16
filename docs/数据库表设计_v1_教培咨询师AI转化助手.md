@@ -150,6 +150,10 @@ MVP 建议至少包含以下 8 张核心表：
 - `student_name` VARCHAR(50) NULL
 - `student_grade` VARCHAR(20) NOT NULL
 - `intent_subject` VARCHAR(50) NOT NULL
+- `target_course_type` VARCHAR(30) NULL
+  - `group_class`：班课
+  - `one_to_one`：一对一
+  - `undecided`：待评估班型
 - `lead_source` ENUM NOT NULL
   - `ad_lead`
   - `walk_in`

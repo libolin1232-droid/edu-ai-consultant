@@ -64,12 +64,15 @@ function customerById(customerId) {
 
 function appointmentTypeLabel(type) {
   if (type === "manual") return "杂项待办";
+  if (type === "followup") return "跟进提醒";
   return type === "trial" ? "试听/测评" : "到访";
 }
 
 function statusLabel(status) {
   const labels = {
     scheduled: "待到店",
+    followup_scheduled: "待跟进",
+    followup_overdue: "跟进已超期",
     arrived: "已到访",
     completed: "试听完成",
     no_show: "爽约",
@@ -99,13 +102,14 @@ function normalizeAppointment(item) {
 }
 
 function normalizeFollowup(item) {
+  const isOverdue = new Date(item.next_followup_at).getTime() < Date.now();
   return {
     id: item.followup_id,
     source: "followup",
     customer_id: item.customer_id,
-    appointment_type: item.stage_at_followup === "visited_wait_trial" ? "trial" : "visit",
+    appointment_type: "followup",
     scheduled_at: item.next_followup_at,
-    status: "scheduled",
+    status: isOverdue ? "followup_overdue" : "followup_scheduled",
     notes: item.communication_summary || item.surface_feedback || "",
     title: item.next_action,
     source_followup_id: item.followup_id,
@@ -128,9 +132,19 @@ function normalizeManualTask(item) {
 
 function scheduledEvents() {
   const linkedFollowups = new Set(state.appointments.map((item) => item.source_followup_id).filter(Boolean));
+  const activeFollowupTaskIds = new Set(
+    (state.tasks?.items || [])
+      .filter((item) => ["today_followup", "overdue_followup"].includes(item.task_type) && item.source_id)
+      .map((item) => item.source_id),
+  );
   const appointmentEvents = state.appointments.map(normalizeAppointment);
   const legacyFollowupEvents = state.followups
-    .filter((item) => item.next_followup_at && !linkedFollowups.has(item.followup_id))
+    .filter(
+      (item) =>
+        item.next_followup_at &&
+        !linkedFollowups.has(item.followup_id) &&
+        (new Date(item.next_followup_at).getTime() > Date.now() || activeFollowupTaskIds.has(item.followup_id)),
+    )
     .map(normalizeFollowup);
   const manualTaskEvents = (state.tasks?.items || [])
     .filter((item) => item.task_type === "manual_task" && item.due_at && (!focusCustomerId || item.customer_id === focusCustomerId))
@@ -146,7 +160,7 @@ function conflictsFor(item) {
   const target = new Date(item.scheduled_at).getTime();
   return scheduledEvents().filter((other) => {
     if (other.id === item.id) return false;
-    if (!["scheduled", "rescheduled"].includes(other.status)) return false;
+    if (!["scheduled", "rescheduled", "followup_scheduled", "followup_overdue"].includes(other.status)) return false;
     const otherTime = new Date(other.scheduled_at).getTime();
     return Math.abs(otherTime - target) < 60 * 60 * 1000;
   });
@@ -257,7 +271,9 @@ function openModal(eventId) {
   $("modalBody").innerHTML = `
     <div><span>客户电话</span><strong>${customer?.phone || "未填写"}</strong></div>
     <div><span>当前状态</span><strong>${statusLabel(item.status)}</strong></div>
+    <div><span>记录类型</span><strong>${item.source === "appointment" ? "正式邀约" : item.source === "followup" ? "下次跟进提醒" : "手工待办"}</strong></div>
     <div><span>安排说明</span><p>${item.notes || item.title || "暂无备注"}</p></div>
+    ${item.source === "followup" ? "<div><span>处理说明</span><p>这不是到访邀约，因此不提供到访、爽约等结果按钮。完成每日任务后，该提醒会同步消失。</p></div>" : ""}
   `;
   $("modalTime").value = toDatetimeLocalValue(new Date(item.scheduled_at));
   $("modalNotes").value = item.notes || "";
@@ -273,10 +289,7 @@ function openModal(eventId) {
     const taskId = `appointment-recovery-${item.id}`;
     $("openRecoveryLink").href = `/task-center?filter=appointment_recovery&taskId=${encodeURIComponent(taskId)}`;
   }
-  const isManual = item.source === "manual_task";
-  ["arrivedBtn", "completedBtn", "noShowBtn", "cancelBtn", "rescheduleBtn"].forEach((id) => {
-    $(id).classList.toggle("hidden", isManual);
-  });
+  $("appointmentResultActions").classList.toggle("hidden", item.source !== "appointment");
   $("eventModal").classList.remove("hidden");
 }
 
@@ -289,20 +302,13 @@ function selectedTimeIso() {
   return new Date($("modalTime").value).toISOString();
 }
 
-function assertAppointmentEvent() {
-  if (!state.selectedEvent) return false;
-  if (state.selectedEvent.source === "appointment") return true;
-  toast("这是旧跟进日程，请先在跟进页重新保存为正式邀约。");
-  return false;
-}
-
 async function saveEventTime() {
   if (!state.selectedEvent) return;
   const nextTime = selectedTimeIso();
   const target = new Date(nextTime).getTime();
   const conflicts = scheduledEvents().filter((item) => {
     if (item.id === state.selectedEvent.id) return false;
-    if (!["scheduled", "rescheduled"].includes(item.status)) return false;
+    if (!["scheduled", "rescheduled", "followup_scheduled", "followup_overdue"].includes(item.status)) return false;
     return Math.abs(new Date(item.scheduled_at).getTime() - target) < 60 * 60 * 1000;
   });
   if (conflicts.length && !window.confirm("该时间段已有其他邀约安排，仍然保存吗？")) return;
@@ -329,7 +335,7 @@ async function saveEventTime() {
 }
 
 async function updateAppointmentResult(status) {
-  if (!assertAppointmentEvent()) return;
+  if (!state.selectedEvent || state.selectedEvent.source !== "appointment") return;
   const payload = {
     status,
     result_notes: $("modalNotes").value,

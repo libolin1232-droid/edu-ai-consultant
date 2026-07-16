@@ -9,7 +9,8 @@ from app.services.ai_model_service import (
     merge_model_enhancement,
     request_model_enhancement,
 )
-from app.services.ai_service import build_model_suggestion_input
+from app.services.ai_service import _enforce_course_type_guardrail, build_model_suggestion_input
+from app.services.knowledge_service import knowledge_item_matches_course_type
 
 
 class SuccessGateway:
@@ -148,6 +149,40 @@ class AIModelServiceTestCase(unittest.TestCase):
         self.assertNotIn("13912345678", payload.followup_summary)
         self.assertNotIn("parent@example.com", payload.followup_summary)
         self.assertIn("[手机号已隐藏]", payload.followup_summary)
+
+    def test_course_type_guardrail_reverts_unconfirmed_one_to_one_claim(self) -> None:
+        result = _enforce_course_type_guardrail(
+            {
+                "strategy_direction": "建议直接推一对一课程",
+                "recommended_script": "我们的一对一方案更适合孩子。",
+                "confidence_feedback": "继续推进",
+                "rule_fallback": {
+                    "strategy_direction": "先确认课程类型",
+                    "recommended_script": "先做测评，再判断适合的课程安排。",
+                    "confidence_feedback": "继续推进",
+                },
+            },
+            {"course_type_code": "undecided"},
+        )
+        self.assertEqual(result["strategy_direction"], "先确认课程类型")
+        self.assertNotIn("一对一", result["recommended_script"])
+        self.assertEqual(
+            set(result["course_type_guardrail_applied"]),
+            {"strategy_direction", "recommended_script"},
+        )
+
+    def test_knowledge_course_type_filter_uses_customer_choice(self) -> None:
+        item = SimpleNamespace(
+            title="初二数学一对一方案",
+            content="",
+            script="适合一对一辅导",
+            talking_points="",
+            strategy="",
+        )
+        self.assertFalse(knowledge_item_matches_course_type(item, None))
+        self.assertFalse(knowledge_item_matches_course_type(item, "undecided"))
+        self.assertFalse(knowledge_item_matches_course_type(item, "group_class"))
+        self.assertTrue(knowledge_item_matches_course_type(item, "one_to_one"))
 
 
 if __name__ == "__main__":

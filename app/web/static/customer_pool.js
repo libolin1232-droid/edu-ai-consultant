@@ -251,13 +251,19 @@ function renderPriorities() {
     .map((item) => {
       const isNewToday = !item.followup_id && isToday(item.created_at);
       const levelClass = item.is_overdue ? "overdue" : isNewToday ? "new-today" : "today";
-      const levelText = item.is_overdue ? "已超时" : isNewToday ? "今日新增" : "今日待跟进";
+      const levelText = item.task_type === "weekly_maintenance"
+        ? "本周成交维护"
+        : item.is_overdue
+          ? "已超时"
+          : isNewToday
+            ? "今日新增"
+            : "今日待跟进";
       return `
         <article class="priority-mini ${levelClass}">
           <span>${levelText} · ${stageLabel(item.current_stage)}</span>
           <strong>${item.parent_name} · ${item.student_grade}${item.intent_subject}</strong>
           <small>卡点：${objectionLabel(item.last_objection)}</small>
-          <a href="/followup-workbench?customerId=${item.customer_id}">进入跟进</a>
+          <a href="/followup-workbench?customerId=${item.customer_id}&taskId=${encodeURIComponent(item.task_id)}">进入跟进</a>
         </article>
       `;
     })

@@ -40,6 +40,7 @@ class Customer(Base, TimestampMixin):
     student_name: Mapped[str | None] = mapped_column(String(50), nullable=True)
     student_grade: Mapped[str] = mapped_column(String(20), nullable=False)
     intent_subject: Mapped[str] = mapped_column(String(50), nullable=False)
+    target_course_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
     lead_source: Mapped[LeadSource] = mapped_column(SAEnum(LeadSource, name="lead_source"), nullable=False)
     phone: Mapped[str] = mapped_column(String(30), nullable=False)
     wechat_id: Mapped[str | None] = mapped_column(String(100), nullable=True)

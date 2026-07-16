@@ -7,9 +7,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.models.ai_suggestion import AISuggestion
 from app.models.followup import CustomerFollowup
+from app.models.customer import Customer
 from app.models.user import User, UserRole
 from app.schemas.ai_suggestion import AISuggestionResponse
 from app.services.ai_service import generate_followup_suggestion
+from app.services.customer_feature_readiness_service import analyze_customer_feature_readiness
 
 router = APIRouter()
 
@@ -25,6 +27,14 @@ def generate_suggestion_endpoint(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Followup not found.")
     if current_user.role == UserRole.CONSULTANT and followup.consultant_id != current_user.user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Followup access denied.")
+    if not followup.is_valid_contact:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="请先完成一次有效沟通。")
+    customer = db.get(Customer, followup.customer_id)
+    if not customer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found.")
+    readiness = analyze_customer_feature_readiness(db, customer)
+    if not readiness["knowledge_ready"]:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=readiness["message"])
     suggestion = generate_followup_suggestion(db=db, followup=followup)
     return AISuggestionResponse.model_validate(suggestion)
 

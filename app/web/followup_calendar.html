@@ -79,7 +79,7 @@
           <label>结果备注
             <textarea id="modalNotes" rows="3" placeholder="例如：已到校测评，家长关注数学提分；或爽约原因、下次联系时间"></textarea>
           </label>
-          <div class="result-actions">
+          <div id="appointmentResultActions" class="result-actions">
             <button id="arrivedBtn" type="button">已到访</button>
             <button id="completedBtn" type="button">试听完成</button>
             <button id="noShowBtn" type="button" class="ghost">爽约</button>
@@ -88,8 +88,8 @@
           </div>
           <div class="modal-actions">
             <button id="saveTimeBtn">保存时间</button>
-            <a id="openWorkbenchLink" class="workbench-link" target="_blank">进入跟进页</a>
-            <a id="openCustomerLink" class="workbench-link" target="_blank">查看客户详情</a>
+            <a id="openWorkbenchLink" class="workbench-link">进入跟进页</a>
+            <a id="openCustomerLink" class="workbench-link">查看客户详情</a>
             <a id="openRecoveryLink" class="workbench-link hidden">查看挽回任务</a>
           </div>
         </div>
@@ -97,6 +97,6 @@
 
       <p class="toast" id="toast"></p>
     </main>
-    <script src="/static/followup_calendar.js?v=recovery-tracking-20260714"></script>
+    <script src="/static/followup_calendar.js?v=task-sync-20260716"></script>
   </body>
 </html>

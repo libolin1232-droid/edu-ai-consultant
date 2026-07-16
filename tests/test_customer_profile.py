@@ -100,8 +100,8 @@ class CustomerProfileTestCase(unittest.TestCase):
 
         initial = self.client.get(profile_url, headers=owner_headers)
         self.assertEqual(initial.status_code, 200, initial.text)
-        self.assertEqual(initial.json()["required_count"], 4)
-        self.assertEqual(initial.json()["missing_count"], 4)
+        self.assertEqual(initial.json()["required_count"], 5)
+        self.assertEqual(initial.json()["missing_count"], 5)
         self.assertEqual(initial.json()["profile_status"], "needs_attention")
 
         before = self.client.get("/api/v1/dashboard/data-quality", headers=owner_headers)
@@ -117,6 +117,7 @@ class CustomerProfileTestCase(unittest.TestCase):
                 "current_school": "City Middle School",
                 "current_score_level": "B",
                 "current_learning_status": "Needs support with algebra foundations.",
+                "target_course_type": "undecided",
             },
         )
         self.assertEqual(updated.status_code, 200, updated.text)
@@ -135,6 +136,7 @@ class CustomerProfileTestCase(unittest.TestCase):
         customer.current_school = "City Middle School"
         customer.current_score_level = "B"
         customer.current_learning_status = "Needs support with algebra foundations."
+        customer.target_course_type = "undecided"
         db.commit()
         db.close()
 
@@ -142,7 +144,7 @@ class CustomerProfileTestCase(unittest.TestCase):
         profile_url = f"/api/v1/customers/{self.customer_id}/profile-completeness"
         response = self.client.get(profile_url, headers=owner_headers)
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["required_count"], 6)
+        self.assertEqual(response.json()["required_count"], 7)
         self.assertEqual(
             {item["field"] for item in response.json()["missing_fields"]},
             {"campus_name", "distance_km"},

@@ -1,6 +1,7 @@
 const state = {
   token: localStorage.getItem("eduAiToken") || "",
   customer: null,
+  customers: [],
   followups: [],
   importedFollowups: [],
   featureReadiness: null,
@@ -93,6 +94,19 @@ function stageLabel(stage) {
     lost: "已流失",
   };
   return labels[stage] || stage;
+}
+
+function courseTypeLabel(value) {
+  return { group_class: "班课", one_to_one: "一对一", undecided: "待评估班型" }[value] || "课程类型未确认";
+}
+
+function renderCustomerSwitcher() {
+  $("customerSwitcher").innerHTML = state.customers
+    .map(
+      (item) =>
+        `<option value="${item.customer_id}" ${item.customer_id === customerId ? "selected" : ""}>${escapeHtml(item.parent_name)} · ${escapeHtml(item.student_name || "学生未填")} · ${escapeHtml(stageLabel(item.current_stage))}</option>`,
+    )
+    .join("");
 }
 
 function objectionLabel(objection) {
@@ -236,6 +250,7 @@ function renderProfile() {
       <div><span>在读学校</span><strong>${escapeHtml(customer.current_school || "未填写")}</strong></div>
       <div><span>成绩层级</span><strong>${escapeHtml(customer.current_score_level || "未填写")}</strong></div>
       <div><span>距离校区</span><strong>${escapeHtml(customer.distance_km ?? "未填")} km</strong></div>
+      <div><span>目标课程</span><strong>${escapeHtml(courseTypeLabel(customer.target_course_type))}</strong></div>
     </div>
     <div class="strategy-box">
       <span>学习现状</span>
@@ -455,6 +470,66 @@ async function loadKnowledgeRecommendations() {
   renderKnowledgeItems();
 }
 
+function latestValidFollowup() {
+  return state.followups.find((item) => item.is_valid_contact) || null;
+}
+
+function suggestionMatchesCurrentProfile(suggestion) {
+  const context = suggestion.raw_json?.customer_context || {};
+  return (
+    context.grade === state.customer.student_grade &&
+    context.subject === state.customer.intent_subject &&
+    context.school === (state.customer.current_school || "在读学校未填写") &&
+    context.score_level === (state.customer.current_score_level || "成绩层级未填写") &&
+    context.course_type === courseTypeLabel(state.customer.target_course_type)
+  );
+}
+
+function updateLatestSuggestionButton() {
+  const button = $("generateLatestSuggestionBtn");
+  const latest = latestValidFollowup();
+  button.disabled = !state.featureReadiness?.knowledge_ready || !latest;
+  button.title = !state.featureReadiness?.knowledge_ready
+    ? "请先补充学生年级和意向科目"
+    : !latest
+      ? "请先保存一次有效沟通"
+      : "使用最新客户资料和最近一次有效沟通重新生成，不会新增跟进记录";
+}
+
+async function loadLatestExistingSuggestion() {
+  const latest = latestValidFollowup();
+  updateLatestSuggestionButton();
+  if (!latest || !state.featureReadiness?.knowledge_ready) return;
+  const suggestions = await api(`/api/v1/ai/followups/${latest.followup_id}/suggestions`);
+  const current = suggestions.find(suggestionMatchesCurrentProfile);
+  if (current) {
+    renderSuggestion(current);
+    return;
+  }
+  if (suggestions.length) {
+    $("aiOutput").innerHTML = `
+      <strong>客户资料已更新，旧建议未继续展示</strong>
+      <p>点击下方按钮，系统会结合最新资料和最近一次有效沟通重新生成，不会新增跟进记录。</p>
+    `;
+  }
+}
+
+async function generateLatestSuggestion() {
+  const latest = latestValidFollowup();
+  if (!latest) throw new Error("请先保存一次有效沟通，再生成通话建议。");
+  if (!state.featureReadiness?.knowledge_ready) throw new Error(state.featureReadiness?.message || "请先补充客户资料。");
+  const button = $("generateLatestSuggestionBtn");
+  setButtonLoading(button, "正在生成...");
+  try {
+    const suggestion = await api(`/api/v1/ai/followups/${latest.followup_id}/suggestions`, { method: "POST" });
+    renderSuggestion(suggestion);
+    toast("已根据最新资料生成建议，没有新增跟进记录。");
+  } finally {
+    clearButtonLoading(button);
+    updateLatestSuggestionButton();
+  }
+}
+
 async function loadPage() {
   if (!state.token) {
     toast("请先从 /demo 登录演示账号。");
@@ -464,6 +539,7 @@ async function loadPage() {
     toast("缺少客户 ID，请从客户池进入。");
     return;
   }
+  state.customers = await api("/api/v1/customers");
   state.customer = await api(`/api/v1/customers/${customerId}`);
   state.featureReadiness = await api(`/api/v1/customers/${customerId}/feature-readiness`);
   state.followups = await api(`/api/v1/followups?customer_id=${customerId}`);
@@ -471,6 +547,8 @@ async function loadPage() {
   state.allFollowups = await api("/api/v1/followups");
   state.appointments = await api("/api/v1/appointments");
   $("customerDetailLink").href = `/customer-detail?customerId=${state.customer.customer_id}`;
+  const returnTo = `/followup-workbench?customerId=${encodeURIComponent(state.customer.customer_id)}`;
+  $("editProfileLink").href = `/customer-detail?customerId=${state.customer.customer_id}&action=profile&returnTo=${encodeURIComponent(returnTo)}`;
   if (!state.savedFollowupId && [...$("stage").options].some((option) => option.value === state.customer.current_stage)) {
     $("stage").value = state.customer.current_stage;
   }
@@ -478,10 +556,12 @@ async function loadPage() {
     $("nextFollowupAt").value = toDatetimeLocalValue(new Date(tomorrowIso()));
   }
   renderProfile();
+  renderCustomerSwitcher();
   renderHistory();
   renderGoal();
   updateStageFields();
   await loadKnowledgeRecommendations();
+  await loadLatestExistingSuggestion();
 }
 
 function renderSaveStatus({ needsAttention = false, detail, retrySuggestion = false, retryTask = false }) {
@@ -637,6 +717,7 @@ async function saveFollowup() {
 
 $("refreshBtn").addEventListener("click", () => loadPage().catch((error) => toast(error.message)));
 $("refreshKnowledgeBtn").addEventListener("click", () => loadKnowledgeRecommendations().catch((error) => toast(error.message)));
+$("generateLatestSuggestionBtn").addEventListener("click", () => generateLatestSuggestion().catch((error) => toast(error.message)));
 $("saveFollowupBtn").addEventListener("click", () => saveFollowup().catch((error) => toast(error.message)));
 $("retrySuggestionBtn").addEventListener("click", () => {
   setButtonLoading($("retrySuggestionBtn"), "正在重试...");
@@ -658,4 +739,7 @@ $("stage").addEventListener("change", () => {
   loadKnowledgeRecommendations().catch((error) => toast(error.message));
 });
 $("objection").addEventListener("change", () => loadKnowledgeRecommendations().catch((error) => toast(error.message)));
+$("customerSwitcher").addEventListener("change", (event) => {
+  window.location.href = `/followup-workbench?customerId=${encodeURIComponent(event.target.value)}`;
+});
 loadPage().catch((error) => toast(error.message));

@@ -13,6 +13,7 @@ def create_customer(db: Session, payload: CustomerCreate, owner_id: UUID) -> Cus
         student_name=payload.student_name,
         student_grade=payload.student_grade,
         intent_subject=payload.intent_subject,
+        target_course_type=payload.target_course_type,
         lead_source=payload.lead_source,
         phone=payload.phone,
         wechat_id=payload.wechat_id,

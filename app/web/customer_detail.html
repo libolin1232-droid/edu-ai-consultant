@@ -16,6 +16,9 @@
           <p id="detailSubtitle">集中查看客户档案、跟进、邀约和最终结果。</p>
         </div>
         <div class="top-actions">
+          <label class="quick-customer-switcher">切换客户
+            <select id="customerSwitcher" aria-label="切换客户"></select>
+          </label>
           <a class="back-link" href="/customer-pool">返回客户池</a>
           <a id="workbenchLink" class="back-link">进入跟进</a>
           <a id="calendarLink" class="back-link">查看该客户日历</a>
@@ -119,6 +122,14 @@
             <label>微信号<input id="profileWechat" maxlength="100" /></label>
             <label>学生年级<input id="profileGrade" required maxlength="20" /></label>
             <label>意向科目<input id="profileSubject" required maxlength="50" /></label>
+            <label>目标课程类型
+              <select id="profileCourseType">
+                <option value="">未确认</option>
+                <option value="undecided">待评估</option>
+                <option value="group_class">班课</option>
+                <option value="one_to_one">一对一</option>
+              </select>
+            </label>
             <label>当前学校<input id="profileSchool" maxlength="100" /></label>
             <label>成绩层级<input id="profileScore" maxlength="50" placeholder="例如：班级中游、80 分左右" /></label>
             <label>目标校区<input id="profileCampus" maxlength="100" /></label>
@@ -136,6 +147,6 @@
       <p class="toast" id="toast"></p>
     </main>
     <script src="/static/app_shared.js?v=20260715"></script>
-    <script src="/static/customer_detail.js?v=import-history-20260715"></script>
+    <script src="/static/customer_detail.js?v=workflow-mainline-20260716"></script>
   </body>
 </html>

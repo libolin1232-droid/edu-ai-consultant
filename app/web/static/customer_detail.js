@@ -1,6 +1,7 @@
 const state = {
   token: localStorage.getItem("eduAiToken") || "",
   customer: null,
+  customers: [],
   followups: [],
   importedFollowups: [],
   appointments: [],
@@ -15,6 +16,8 @@ const { escapeHtml } = window.AppShared;
 const params = new URLSearchParams(window.location.search);
 const customerId = params.get("customerId");
 const requestedAction = params.get("action");
+const requestedReturnTo = params.get("returnTo");
+const safeReturnTo = requestedReturnTo?.startsWith("/") && !requestedReturnTo.startsWith("//") ? requestedReturnTo : "";
 
 function toast(message) {
   const node = $("toast");
@@ -70,6 +73,19 @@ function objectionLabel(objection) {
   return labels[objection] || objection || "未判断";
 }
 
+function courseTypeLabel(value) {
+  return { group_class: "班课", one_to_one: "一对一", undecided: "待评估" }[value] || "未确认";
+}
+
+function renderCustomerSwitcher() {
+  $("customerSwitcher").innerHTML = state.customers
+    .map(
+      (item) =>
+        `<option value="${item.customer_id}" ${item.customer_id === customerId ? "selected" : ""}>${escapeHtml(item.parent_name)} · ${escapeHtml(item.student_name || "学生未填")} · ${escapeHtml(stageLabel(item.current_stage))}</option>`,
+    )
+    .join("");
+}
+
 function appointmentTypeLabel(type) {
   return type === "trial" ? "试听/测评" : "到访";
 }
@@ -120,6 +136,7 @@ function renderProfile() {
       <div class="fact"><span>学校</span><strong>${escapeHtml(customer.current_school || "未填写")}</strong></div>
       <div class="fact"><span>年级</span><strong>${escapeHtml(customer.student_grade)}</strong></div>
       <div class="fact"><span>意向科目</span><strong>${escapeHtml(customer.intent_subject)}</strong></div>
+      <div class="fact"><span>目标课程</span><strong>${escapeHtml(courseTypeLabel(customer.target_course_type))}</strong></div>
       <div class="fact"><span>成绩层级</span><strong>${escapeHtml(customer.current_score_level || "未填写")}</strong></div>
       <div class="fact"><span>距离校区</span><strong>${escapeHtml(customer.distance_km ?? "未填写")} km</strong></div>
       <div class="fact"><span>曾补习</span><strong>${customer.has_previous_tutoring ? "是" : "否"}</strong></div>
@@ -140,6 +157,7 @@ function fillProfileForm() {
   $("profileWechat").value = customer.wechat_id || "";
   $("profileGrade").value = customer.student_grade || "";
   $("profileSubject").value = customer.intent_subject || "";
+  $("profileCourseType").value = customer.target_course_type || "";
   $("profileSchool").value = customer.current_school || "";
   $("profileScore").value = customer.current_score_level || "";
   $("profileCampus").value = customer.campus_name || "";
@@ -173,6 +191,7 @@ async function saveProfile(event) {
         wechat_id: $("profileWechat").value.trim() || null,
         student_grade: $("profileGrade").value.trim(),
         intent_subject: $("profileSubject").value.trim(),
+        target_course_type: $("profileCourseType").value || null,
         current_school: $("profileSchool").value.trim() || null,
         current_score_level: $("profileScore").value.trim() || null,
         campus_name: $("profileCampus").value.trim() || null,
@@ -185,6 +204,7 @@ async function saveProfile(event) {
     closeProfile();
     await loadPage();
     toast("客户资料已保存，完整度和问题清单已更新。");
+    if (safeReturnTo) window.location.href = safeReturnTo;
   } catch (error) {
     toast(error.message);
   } finally {
@@ -346,6 +366,7 @@ async function loadPage() {
     toast("缺少客户 ID，请从客户池进入。");
     return;
   }
+  state.customers = await api("/api/v1/customers");
   state.customer = await api(`/api/v1/customers/${customerId}`);
   state.profileCompleteness = await api(`/api/v1/customers/${customerId}/profile-completeness`);
   state.followups = await api(`/api/v1/followups?customer_id=${customerId}`);
@@ -353,6 +374,7 @@ async function loadPage() {
   state.appointments = await api(`/api/v1/appointments?customer_id=${customerId}`);
   state.outcome = await api(`/api/v1/customers/${customerId}/outcome`);
   renderProfile();
+  renderCustomerSwitcher();
   renderOutcome();
   renderAppointments();
   renderFollowups();
@@ -382,5 +404,8 @@ $("openProfileBtn").addEventListener("click", openProfile);
 $("closeProfileBtn").addEventListener("click", closeProfile);
 $("cancelProfileBtn").addEventListener("click", closeProfile);
 $("profileForm").addEventListener("submit", saveProfile);
+$("customerSwitcher").addEventListener("change", (event) => {
+  window.location.href = `/customer-detail?customerId=${encodeURIComponent(event.target.value)}`;
+});
 
 loadPage().catch((error) => toast(error.message));

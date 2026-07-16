@@ -531,6 +531,7 @@ function taskTypeLabel(type) {
     appointment_recovery: "邀约挽回",
     plan_after_trial: "试听后方案",
     close_quote: "成交推进",
+    weekly_maintenance: "成交后维护",
     manual_task: "杂项任务",
   };
   return labels[type] || type;
@@ -589,6 +590,9 @@ function renderPriorities() {
   board.querySelectorAll(".today-task-card").forEach((button) => {
     button.addEventListener("click", () => selectTask(button.dataset.taskId));
   });
+  if ($("taskStage") && [...$("taskStage").options].some((option) => option.value === selectedTask.current_stage)) {
+    $("taskStage").value = selectedTask.current_stage;
+  }
   const saveButton = $("saveTaskFollowupBtn");
   if (saveButton) saveButton.addEventListener("click", () => createTaskFollowup().catch((error) => toast(error.message)));
   const completeButton = $("completeTaskBtn");
@@ -617,6 +621,7 @@ function renderTaskFollowupEditor(task, customerLine, stageText) {
             <option value="visited_wait_trial">已到访待试听</option>
             <option value="trial_wait_plan">试听后待方案</option>
             <option value="quoted_wait_close">报价后待成交</option>
+            <option value="won">成交后维护（保持成交）</option>
           </select>
         </label>
         <label>主抗拒点

@@ -16,11 +16,16 @@ from app.services.ai_model_service import (
     merge_model_enhancement,
     request_model_enhancement,
 )
-from app.services.knowledge_service import recommend_knowledge_items
+from app.services.knowledge_service import COURSE_TYPE_TERMS, recommend_knowledge_items
 
 
 PHONE_PATTERN = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 EMAIL_PATTERN = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
+COURSE_TYPE_LABELS = {
+    "group_class": "班课",
+    "one_to_one": "一对一",
+    "undecided": "待评估班型",
+}
 
 
 def _redact_free_text(value: str) -> str:
@@ -36,6 +41,8 @@ def _customer_context(db: Session, followup: CustomerFollowup) -> dict[str, str]
             "subject": "目标科目",
             "school": "在读学校",
             "score_level": "当前成绩层级",
+            "course_type": "课程类型未确认",
+            "course_type_code": "",
         }
 
     return {
@@ -43,6 +50,8 @@ def _customer_context(db: Session, followup: CustomerFollowup) -> dict[str, str]
         "subject": customer.intent_subject,
         "school": customer.current_school or "在读学校未填写",
         "score_level": customer.current_score_level or "成绩层级未填写",
+        "course_type": COURSE_TYPE_LABELS.get(customer.target_course_type, "课程类型未确认"),
+        "course_type_code": customer.target_course_type or "",
     }
 
 
@@ -169,14 +178,35 @@ def _apply_knowledge_context(
         school_name=context["school"],
         objection=objection.value,
         keyword=context["score_level"],
+        course_type=context.get("course_type_code"),
         limit=5,
     )
+    selected_course_type = context.get("course_type_code") or ""
     if not matched_items:
         raw_json["knowledge_tip"] = raw_json.get("knowledge_tip")
         raw_json["matched_knowledge"] = []
         return raw_json
 
-    sales_item = next((item for item in matched_items if item.objection == objection.value and item.script), None)
+    def course_script_allowed(script: str) -> bool:
+        selected = selected_course_type
+        if not selected or selected == "undecided":
+            return not any(term in script for terms in COURSE_TYPE_TERMS.values() for term in terms)
+        conflicting_terms = [
+            term
+            for course_type, terms in COURSE_TYPE_TERMS.items()
+            if course_type != selected
+            for term in terms
+        ]
+        return not any(term in script for term in conflicting_terms)
+
+    sales_item = next(
+        (
+            item
+            for item in matched_items
+            if item.objection == objection.value and item.script and course_script_allowed(item.script)
+        ),
+        None,
+    )
     if sales_item:
         raw_json["recommended_script"] = sales_item.script
         raw_json["confidence_feedback"] = sales_item.confidence_feedback or raw_json.get("confidence_feedback")
@@ -219,6 +249,7 @@ def build_model_suggestion_input(
             "grade": context["grade"],
             "subject": context["subject"],
             "score_level": context["score_level"],
+            "course_type": context.get("course_type", "课程类型未确认"),
         },
         rule_suggestion={
             "conflict_warning": rule_result.get("conflict_warning"),
@@ -232,8 +263,33 @@ def build_model_suggestion_input(
             "只提供咨询建议，不修改客户阶段、任务、邀约或成交结果。",
             "不承诺提分、录取或其他无法保证的结果。",
             "输出必须是结构化建议，不补造客户未提供的事实。",
+            "客户未确认课程类型时，不得擅自声称是一对一、班课、小班或大班。",
         ],
     )
+
+
+def _enforce_course_type_guardrail(raw_json: dict[str, Any], context: dict[str, str]) -> dict[str, Any]:
+    selected_course_type = context.get("course_type_code") or ""
+    if not selected_course_type or selected_course_type == "undecided":
+        blocked_terms = [term for terms in COURSE_TYPE_TERMS.values() for term in terms]
+    else:
+        blocked_terms = [
+            term
+            for course_type, terms in COURSE_TYPE_TERMS.items()
+            if course_type != selected_course_type
+            for term in terms
+        ]
+
+    fallback = raw_json.get("rule_fallback") or {}
+    guarded_fields: list[str] = []
+    for field in ("strategy_direction", "recommended_script", "confidence_feedback"):
+        value = raw_json.get(field)
+        if isinstance(value, str) and any(term in value for term in blocked_terms):
+            raw_json[field] = fallback.get(field)
+            guarded_fields.append(field)
+    if guarded_fields:
+        raw_json["course_type_guardrail_applied"] = guarded_fields
+    return raw_json
 
 
 def generate_followup_suggestion(
@@ -273,6 +329,7 @@ def generate_followup_suggestion(
             prompt_version=settings.ai_prompt_version,
         )
         raw_json = merge_model_enhancement(raw_json, enhancement)
+        raw_json = _enforce_course_type_guardrail(raw_json, context)
         suggestion = AISuggestion(
             followup_id=followup.followup_id,
             customer_id=followup.customer_id,

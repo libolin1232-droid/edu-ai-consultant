@@ -48,11 +48,10 @@ class FollowupBase(BaseModel):
         if not self.is_valid_contact and self.invalid_reason is None:
             raise ValueError("无效沟通必须填写无效原因。")
         if self.is_valid_contact and self.stage_at_followup in {
-            CustomerStage.WON,
             CustomerStage.LOST,
             CustomerStage.PAUSED,
         }:
-            raise ValueError("成交、流失或暂缓请通过客户结果登记完成。")
+            raise ValueError("流失或暂缓请通过客户结果登记完成。")
         return self
 
 
@@ -140,6 +139,8 @@ class FollowupParseResponse(BaseModel):
 
 
 class TodayPriorityResponse(BaseModel):
+    task_id: str
+    task_type: str
     customer_id: UUID
     parent_name: str
     student_name: str | None = None

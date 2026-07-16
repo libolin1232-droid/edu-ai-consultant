@@ -440,6 +440,27 @@ def _score_item(
     return score
 
 
+COURSE_TYPE_TERMS = {
+    "group_class": ("班课", "小班", "大班"),
+    "one_to_one": ("一对一", "1对1", "一对 1", "1 对 1"),
+}
+
+
+def knowledge_item_matches_course_type(item: KnowledgeItem, course_type: str | None) -> bool:
+    text = " ".join(
+        value or ""
+        for value in [item.title, item.content, item.script, item.talking_points, item.strategy]
+    )
+    if not course_type or course_type == "undecided":
+        return not any(term in text for terms in COURSE_TYPE_TERMS.values() for term in terms)
+    return not any(
+        term in text
+        for candidate_type, terms in COURSE_TYPE_TERMS.items()
+        if candidate_type != course_type
+        for term in terms
+    )
+
+
 def recommend_knowledge_items(
     db: Session,
     grade: str | None = None,
@@ -447,6 +468,7 @@ def recommend_knowledge_items(
     school_name: str | None = None,
     objection: str | None = None,
     keyword: str | None = None,
+    course_type: str | None = None,
     limit: int = 6,
 ) -> list[KnowledgeItem]:
     candidates = list_knowledge_items(
@@ -459,7 +481,11 @@ def recommend_knowledge_items(
         (_score_item(item, grade, subject, school_name, objection, keyword), item)
         for item in candidates
     ]
-    matched = [(score, item) for score, item in scored if score > 0]
+    matched = [
+        (score, item)
+        for score, item in scored
+        if score > 0 and knowledge_item_matches_course_type(item, course_type)
+    ]
     matched.sort(key=lambda pair: (-pair[0], pair[1].priority, pair[1].title))
     return [item for _, item in matched[:limit]]
 
@@ -475,6 +501,7 @@ def recommend_for_customer(
     keyword: str | None = None,
     limit: int = 6,
 ) -> list[KnowledgeItem]:
+    course_type: str | None = None
     if followup_id:
         followup = db.get(CustomerFollowup, followup_id)
         if followup:
@@ -486,6 +513,7 @@ def recommend_for_customer(
             grade = grade or customer.student_grade
             subject = subject or customer.intent_subject
             school_name = school_name or customer.current_school
+            course_type = customer.target_course_type
     return recommend_knowledge_items(
         db=db,
         grade=grade,
@@ -493,6 +521,7 @@ def recommend_for_customer(
         school_name=school_name,
         objection=objection,
         keyword=keyword,
+        course_type=course_type,
         limit=limit,
     )
 
