@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
+from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
 from app.models.customer import Customer, CustomerStage, CustomerStageLog
 from app.models.followup import CustomerFollowup, FollowupResultStatus, PrimaryObjection
 from app.models.knowledge_usage import KnowledgeUsageEvent, KnowledgeUsageEventType
@@ -295,6 +296,14 @@ def _followup_scope(stmt, current_user: User):
     return stmt
 
 
+def _outcome_scope(stmt, current_user: User):
+    if current_user.role == UserRole.CONSULTANT:
+        return stmt.join(Customer, Customer.customer_id == CustomerConversionOutcome.customer_id).where(
+            Customer.owner_id == current_user.user_id
+        )
+    return stmt
+
+
 def _appointment_scope(stmt, current_user: User):
     if current_user.role == UserRole.CONSULTANT:
         return stmt.where(CustomerAppointment.consultant_id == current_user.user_id)
@@ -438,15 +447,16 @@ def _loss_reason_distribution(
     start_at: datetime | None = None,
 ) -> list[dict[str, int | str]]:
     stmt = (
-        select(CustomerFollowup.loss_reason, func.count(CustomerFollowup.followup_id))
-        .where(CustomerFollowup.loss_reason.is_not(None))
-        .where(CustomerFollowup.loss_reason != "")
-        .group_by(CustomerFollowup.loss_reason)
-        .order_by(func.count(CustomerFollowup.followup_id).desc())
+        select(CustomerConversionOutcome.loss_reason, func.count(CustomerConversionOutcome.outcome_id))
+        .where(CustomerConversionOutcome.status == ConversionOutcomeStatus.LOST)
+        .where(CustomerConversionOutcome.loss_reason.is_not(None))
+        .where(CustomerConversionOutcome.loss_reason != "")
+        .group_by(CustomerConversionOutcome.loss_reason)
+        .order_by(func.count(CustomerConversionOutcome.outcome_id).desc())
     )
     if start_at:
-        stmt = stmt.where(CustomerFollowup.followup_time >= start_at)
-    stmt = _followup_scope(stmt, current_user)
+        stmt = stmt.where(CustomerConversionOutcome.updated_at >= start_at)
+    stmt = _outcome_scope(stmt, current_user)
     rows = db.execute(stmt).all()
     return [{"key": reason, "label": reason, "count": int(count)} for reason, count in rows]
 
@@ -483,7 +493,10 @@ def _period_action_suggestions(
     top_objection: dict[str, int | str] | None,
 ) -> list[str]:
     if not total_followups:
-        return [f"{period_label}暂无跟进记录，先按待办完成重点客户触达，数据形成后再判断转化问题。"]
+        suggestions = [f"{period_label}暂无跟进记录，先按待办完成重点客户触达，数据形成后再判断转化问题。"]
+        if lost_count:
+            suggestions.append(f"该周期登记了 {lost_count} 个流失结果，建议核对流失原因和是否可重新激活。")
+        return suggestions
 
     suggestions = []
     if valid_contact_rate < 0.6:
@@ -512,6 +525,9 @@ def _overdue_latest_followups(
     stmt = select(CustomerFollowup).order_by(
         CustomerFollowup.customer_id,
         CustomerFollowup.followup_time.desc(),
+    ).join(Customer, Customer.customer_id == CustomerFollowup.customer_id).where(
+        Customer.is_deleted.is_(False),
+        Customer.current_stage.notin_([CustomerStage.WON, CustomerStage.PAUSED, CustomerStage.LOST]),
     )
     rows = db.scalars(_followup_scope(stmt, current_user)).all()
     latest_by_customer = {}
@@ -567,7 +583,12 @@ def _period_review(
         start_at=start_at,
         end_at=end_at,
     )
-    lost_count = count_where(CustomerFollowup.result_status == FollowupResultStatus.LOST)
+    lost_stmt = select(func.count(CustomerConversionOutcome.outcome_id)).where(
+        CustomerConversionOutcome.status == ConversionOutcomeStatus.LOST,
+        CustomerConversionOutcome.updated_at >= start_at,
+        CustomerConversionOutcome.updated_at <= end_at,
+    )
+    lost_count = int(db.scalar(_outcome_scope(lost_stmt, current_user)) or 0)
     trust_risk_count = count_where(
         CustomerFollowup.primary_objection == PrimaryObjection.CONSULTANT_NOT_TRUSTED
     )

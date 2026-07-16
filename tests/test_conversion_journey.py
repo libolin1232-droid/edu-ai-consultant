@@ -161,6 +161,73 @@ class ConversionJourneyTestCase(unittest.TestCase):
         self.assertEqual(old_visit_update.status_code, 200, old_visit_update.text)
         self.assertEqual(self.customer_stage(), "quoted_wait_close")
 
+        won = self.client.put(
+            f"/api/v1/customers/{self.customer_id}/outcome",
+            headers=self.headers,
+            json={"status": "won", "course_name": "初二数学班课", "deal_amount": 9800},
+        )
+        self.assertEqual(won.status_code, 200, won.text)
+        self.assertEqual(self.customer_stage(), "won")
+        maintenance_tasks = self.customer_tasks()
+        self.assertEqual([item["task_type"] for item in maintenance_tasks], ["weekly_maintenance"])
+        self.assertEqual(maintenance_tasks[0]["title"], "成交客户首次维护")
+        self.assertFalse(maintenance_tasks[0]["is_overdue"])
+
+        invalid = self.client.post(
+            "/api/v1/followups",
+            headers=self.headers,
+            json={
+                "customer_id": self.customer_id,
+                "followup_time": datetime.now(timezone.utc).isoformat(),
+                "channel": "phone",
+                "is_valid_contact": False,
+                "invalid_reason": "not_answered",
+                "stage_at_followup": "won",
+                "surface_feedback": "成交后首次维护电话未接通",
+                "primary_objection": "insufficient_information",
+                "next_action": "稍后再次联系",
+                "next_followup_at": (now + timedelta(days=1)).isoformat(),
+            },
+        )
+        self.assertEqual(invalid.status_code, 201, invalid.text)
+        self.assertEqual([item["task_type"] for item in self.customer_tasks()], ["weekly_maintenance"])
+
+        self.create_followup("won", now + timedelta(days=7))
+        self.assertEqual(self.customer_tasks(), [])
+
+    def test_lost_outcome_closes_tasks_and_keeps_data_quality_consistent(self) -> None:
+        lost = self.client.put(
+            f"/api/v1/customers/{self.customer_id}/outcome",
+            headers=self.headers,
+            json={
+                "status": "lost",
+                "loss_reason": "家长选择其他机构",
+                "can_reactivate": True,
+            },
+        )
+        self.assertEqual(lost.status_code, 200, lost.text)
+        self.assertEqual(self.customer_stage(), "lost")
+        self.assertEqual(self.customer_tasks(), [])
+
+        quality = self.client.get("/api/v1/dashboard/data-quality", headers=self.headers)
+        self.assertEqual(quality.status_code, 200, quality.text)
+        customer_issues = [
+            item
+            for item in quality.json()["issues"]
+            if item["customer_id"] == self.customer_id
+            and item["issue_type"] in {"missing_outcome", "outcome_stage_mismatch"}
+        ]
+        self.assertEqual(customer_issues, [])
+
+        overview = self.client.get("/api/v1/dashboard/overview", headers=self.headers)
+        self.assertEqual(overview.status_code, 200, overview.text)
+        self.assertEqual(overview.json()["weekly_review"]["lost_count"], 1)
+        self.assertEqual(
+            overview.json()["weekly_review"]["loss_reason_distribution"][0]["label"],
+            "家长选择其他机构",
+        )
+        self.assertEqual(overview.json()["weekly_review"]["overdue_followup_count"], 0)
+
     def test_formal_appointment_and_no_show_create_only_one_correct_task(self) -> None:
         now = datetime.now(timezone.utc)
         self.create_followup("invited_wait_visit", now - timedelta(hours=2))

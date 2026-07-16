@@ -288,20 +288,15 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
         customer_stmt = customer_stmt.where(Customer.owner_id == current_user.user_id)
     customers = list(db.scalars(customer_stmt).all())
     customers_by_id = {customer.customer_id: customer for customer in customers}
-    paused_customer_ids = [
-        customer.customer_id
-        for customer in customers
-        if customer.current_stage == CustomerStage.PAUSED
-    ]
-    paused_outcomes = {
+    customer_ids = list(customers_by_id)
+    outcomes_by_customer = {
         outcome.customer_id: outcome
         for outcome in db.scalars(
             select(CustomerConversionOutcome).where(
-                CustomerConversionOutcome.customer_id.in_(paused_customer_ids),
-                CustomerConversionOutcome.status == ConversionOutcomeStatus.PAUSED,
+                CustomerConversionOutcome.customer_id.in_(customer_ids),
             )
         ).all()
-    } if paused_customer_ids else {}
+    } if customer_ids else {}
 
     followup_stmt = select(CustomerFollowup).order_by(
         CustomerFollowup.customer_id,
@@ -310,9 +305,12 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
     if current_user.role == UserRole.CONSULTANT:
         followup_stmt = followup_stmt.where(CustomerFollowup.consultant_id == current_user.user_id)
     latest_followups: dict[UUID, CustomerFollowup] = {}
+    latest_maintenance_followups: dict[UUID, CustomerFollowup] = {}
     for followup in db.scalars(followup_stmt).all():
         if followup.customer_id in customers_by_id:
             latest_followups.setdefault(followup.customer_id, followup)
+            if followup.is_valid_contact and followup.stage_at_followup == CustomerStage.WON:
+                latest_maintenance_followups.setdefault(followup.customer_id, followup)
 
     appointment_stmt = select(CustomerAppointment)
     if current_user.role == UserRole.CONSULTANT:
@@ -356,7 +354,7 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
         base = _customer_task_base(customer)
         latest = latest_followups.get(customer.customer_id)
         if customer.current_stage == CustomerStage.PAUSED:
-            resume_date = _pause_resume_date(paused_outcomes.get(customer.customer_id))
+            resume_date = _pause_resume_date(outcomes_by_customer.get(customer.customer_id))
             if resume_date is not None and resume_date > today:
                 continue
             due_date = resume_date or today
@@ -383,19 +381,32 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
             continue
         if customer.current_stage == CustomerStage.WON:
             week_start = start_of_day - timedelta(days=start_of_day.weekday())
-            latest_time = _naive(latest.followup_time) if latest else None
-            if latest_time is None or latest_time < week_start:
+            latest_maintenance = latest_maintenance_followups.get(customer.customer_id)
+            latest_maintenance_time = _naive(latest_maintenance.followup_time) if latest_maintenance else None
+            if latest_maintenance_time is None or latest_maintenance_time < week_start:
+                outcome = outcomes_by_customer.get(customer.customer_id)
+                first_due_at = (
+                    _naive(outcome.updated_at or outcome.created_at) + timedelta(days=7)
+                    if outcome and latest_maintenance_time is None
+                    else None
+                )
+                due_at = first_due_at or (week_start + timedelta(days=4, hours=18))
                 iso_year, iso_week, _ = today.isocalendar()
                 items.append(
                     TaskItemResponse(
                         task_id=f"weekly-maintenance-{customer.customer_id}-{iso_year}-W{iso_week:02d}",
                         task_type="weekly_maintenance",
                         priority="medium",
-                        title="成交客户本周维护",
-                        reason="成交客户本周还没有维护记录，可了解学习反馈并发现其他科目需求。",
+                        title="成交客户首次维护" if latest_maintenance_time is None else "成交客户本周维护",
+                        reason=(
+                            "客户已经成交，需要在成交后一周内完成首次维护并确认服务衔接。"
+                            if latest_maintenance_time is None
+                            else "成交客户本周还没有维护记录，可了解学习反馈并发现其他科目需求。"
+                        ),
                         suggested_action="联系家长，记录本周学习反馈、服务问题和其他科目需求。",
-                        due_at=week_start + timedelta(days=4, hours=18),
+                        due_at=due_at,
                         source_type="customer",
+                        is_overdue=due_at < _naive(now),
                         **base,
                     )
                 )

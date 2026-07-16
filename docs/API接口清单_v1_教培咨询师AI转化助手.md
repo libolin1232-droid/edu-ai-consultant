@@ -116,7 +116,7 @@
 - `plan_after_trial`：试听后待出方案
 - `close_quote`：报价后待成交
 - `pause_reactivation`：暂缓客户到达建议恢复日期后待重新联系
-- `weekly_maintenance`：成交客户本周维护
+- `weekly_maintenance`：成交客户首次或本周维护；只认可有效的已成交阶段维护跟进
 - `manual_task`：杂项任务或主管/校长下发任务
 
 暂缓任务规则：
@@ -1049,6 +1049,14 @@
 - 返回的 `task_id`、`task_type` 与 `GET /api/v1/tasks` 使用同一来源。
 - 任务被完成或延期后，相同任务不再作为客户池重点提醒重复出现。
 - 成交客户使用 `weekly_maintenance` 周维护任务；本周已有维护跟进后不再生成。
+- 成交前的报价/收单沟通不计为成交后维护；成交后的未接通、拒接等无效触达也不会关闭维护任务。
+- 首次维护截止时间按正式成交结果登记后一周计算，后续按自然周生成。
+
+### 正式结果与周/月复盘同步
+
+- `weekly_review` 和 `monthly_review` 的 `lost_count`、`loss_reason_distribution` 读取 `customer_conversion_outcomes` 正式结果档案。
+- 普通跟进中的旧结果字段只保留历史兼容，不再作为当前流失统计的主数据源。
+- 当前阶段为成交、流失或暂缓的客户不会因结束前遗留的下次跟进时间被计入超期未跟进。
 
 ## 2026-07-15 飞书通知中心接口
 
