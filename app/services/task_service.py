@@ -32,6 +32,17 @@ RECOVERY_STATUSES = {
     AppointmentStatus.CANCELLED,
     AppointmentStatus.RESCHEDULED,
 }
+EVIDENCE_REQUIRED_TASK_TYPES = {
+    "first_touch",
+    "overdue_followup",
+    "today_followup",
+    "schedule_trial",
+    "plan_after_trial",
+    "close_quote",
+    "weekly_maintenance",
+    "pause_reactivation",
+    "lost_reactivation",
+}
 
 
 def _naive(value: datetime | None) -> datetime | None:
@@ -234,6 +245,20 @@ def _recover_disappeared_task(
         if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
             return None
         return "pause_reactivation", customer_id, None
+    if task_id.startswith("lost-reactivation-"):
+        try:
+            history_id = UUID(task_id.removeprefix("lost-reactivation-"))
+        except ValueError:
+            return None
+        history = db.get(CustomerConversionOutcomeHistory, history_id)
+        if not history:
+            return None
+        customer = db.get(Customer, history.customer_id)
+        if not customer or customer.is_deleted:
+            return None
+        if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
+            return None
+        return "lost_reactivation", customer.customer_id, history.history_id
     for prefix, task_type in customer_prefixes.items():
         if task_id.startswith(prefix):
             try:
@@ -465,8 +490,8 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
                     task_id=f"first-touch-{customer.customer_id}",
                     task_type="first_touch",
                     priority="medium",
-                    title="新客户待首次有效触达",
-                    reason="客户还没有跟进记录，需要先确认需求、年级科目和到访可能性。",
+                    title="新客户待首次联系",
+                    reason="客户还没有跟进记录，需要先完成首次联系尝试；接通后确认需求、年级科目和到访可能性。",
                     suggested_action="进入跟进页，完成首次沟通记录。",
                     source_type="customer",
                     **base,
@@ -561,7 +586,7 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
         overdue_count=sum(1 for item in items if item.is_overdue),
         appointment_recovery_count=sum(1 for item in items if item.task_type == "appointment_recovery"),
         close_action_count=sum(1 for item in items if item.task_type in {"plan_after_trial", "close_quote"}),
-        items=items[:80],
+        items=items if include_resolved else items[:80],
     )
 
 
@@ -599,20 +624,25 @@ def resolve_task(
     if not task_type and task_id.startswith("appointment-recovery-"):
         task_type = "appointment_recovery"
     if (
-        task_type in {"appointment_recovery", "weekly_maintenance"}
+        task
+        and task_type in EVIDENCE_REQUIRED_TASK_TYPES
+        and payload.status == TaskResolutionStatus.RESOLVED
+    ):
+        action_hint = {
+            "schedule_trial": "请先进入跟进页保存正式试听安排，任务会在邀约建立后自动完成。",
+            "plan_after_trial": "请先保存方案沟通记录并推进客户阶段，任务会自动完成。",
+            "close_quote": "请先在客户详情登记成交、流失或暂缓结果，不能直接关闭成交推进任务。",
+            "weekly_maintenance": "请先保存本周客户维护跟进，不能只填写备注完成维护任务。",
+            "pause_reactivation": "请先完成一次有效跟进并恢复客户阶段，不能直接关闭暂缓恢复任务。",
+            "lost_reactivation": "请先完成一次有效跟进，不能直接关闭重新激活任务。",
+        }.get(task_type, "请先保存对应客户跟进，任务会在业务记录生效后自动完成。")
+        raise ValueError(action_hint)
+    if (
+        task_type == "appointment_recovery"
         and payload.status == TaskResolutionStatus.RESOLVED
         and not (payload.notes or "").strip()
     ):
-        raise ValueError(
-            "完成邀约挽回时请填写处理结果。"
-            if task_type == "appointment_recovery"
-            else "完成成交客户维护时请填写本周沟通结果。"
-        )
-    if (
-        task_type == "lost_reactivation"
-        and payload.status == TaskResolutionStatus.RESOLVED
-    ):
-        raise ValueError("重新激活任务必须先保存一次有效跟进，不能直接标记完成。")
+        raise ValueError("完成邀约挽回时请填写处理结果。")
 
     resolution = db.scalar(
         select(CustomerTaskResolution).where(

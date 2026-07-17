@@ -570,7 +570,11 @@ function renderPriorities() {
     ? `${selectedTask.parent_name} · ${selectedTask.student_grade}${selectedTask.intent_subject}`
     : selectedTask.parent_name;
   const stageText = selectedTask.current_stage ? stageLabel(selectedTask.current_stage) : "独立待办";
-  const taskEditor = selectedTask.customer_id ? renderTaskFollowupEditor(selectedTask, customerLine, stageText) : renderManualTaskDetail(selectedTask);
+  const taskEditor = selectedTask.task_type === "manual_task"
+    ? renderManualTaskDetail(selectedTask)
+    : selectedTask.task_type === "close_quote"
+      ? renderOutcomeTaskDetail(selectedTask, customerLine, stageText)
+      : renderTaskFollowupEditor(selectedTask, customerLine, stageText);
   board.innerHTML = `
     <div class="today-task-shell">
       <div class="today-task-list">
@@ -640,6 +644,22 @@ function renderTaskFollowupEditor(task, customerLine, stageText) {
         <label>下次跟进/到访时间<input id="taskNextFollowupAt" type="datetime-local" value="${toDatetimeLocalValue(new Date(tomorrowIso()))}" /></label>
       </div>
       <button id="saveTaskFollowupBtn" type="button">保存跟进并完成任务</button>
+    </div>
+  `;
+}
+
+function renderOutcomeTaskDetail(task, customerLine, stageText) {
+  return `
+    <div class="today-task-detail">
+      <span class="badge ${task.is_overdue ? "hot" : ""}">${task.is_overdue ? "已超时" : "待处理"}</span>
+      <h3>${customerLine}</h3>
+      <p>${task.title}｜${stageText}｜${formatDateTime(task.due_at)}</p>
+      <div class="task-next-action"><span>需要正式结果</span><strong>${task.suggested_action}</strong></div>
+      <p>成交推进任务不能直接标记完成。请登记成交、流失或暂缓结果，保存后任务会自动消失并同步经营复盘。</p>
+      <div class="today-task-actions">
+        <a href="/customer-detail?customerId=${task.customer_id}&action=outcome">登记客户结果</a>
+        <a class="secondary" href="/followup-workbench?customerId=${task.customer_id}&taskId=${encodeURIComponent(task.task_id)}">继续沟通</a>
+      </div>
     </div>
   `;
 }

@@ -151,6 +151,15 @@ class ConversionJourneyTestCase(unittest.TestCase):
 
         self.create_followup("quoted_wait_close", now - timedelta(days=1))
         self.assertEqual(self.customer_stage(), "quoted_wait_close")
+        close_task = self.customer_tasks()[0]
+        self.assertEqual(close_task["task_type"], "close_quote")
+        blocked_close = self.client.post(
+            f"/api/v1/tasks/{close_task['task_id']}/resolve",
+            headers=self.headers,
+            json={"status": "resolved", "notes": "口头说已处理"},
+        )
+        self.assertEqual(blocked_close.status_code, 422, blocked_close.text)
+        self.assertIn("登记成交、流失或暂缓结果", blocked_close.text)
         self.assertEqual([item["task_type"] for item in self.customer_tasks()], ["close_quote"])
 
         old_visit_update = self.client.patch(
@@ -168,6 +177,12 @@ class ConversionJourneyTestCase(unittest.TestCase):
         )
         self.assertEqual(won.status_code, 200, won.text)
         self.assertEqual(self.customer_stage(), "won")
+        close_resolution = self.client.post(
+            f"/api/v1/tasks/{close_task['task_id']}/resolve",
+            headers=self.headers,
+            json={"status": "resolved", "notes": "正式成交结果已登记"},
+        )
+        self.assertEqual(close_resolution.status_code, 200, close_resolution.text)
         maintenance_tasks = self.customer_tasks()
         self.assertEqual([item["task_type"] for item in maintenance_tasks], ["weekly_maintenance"])
         self.assertEqual(maintenance_tasks[0]["title"], "成交客户首次维护")
@@ -359,6 +374,13 @@ class ConversionJourneyTestCase(unittest.TestCase):
         self.create_followup("contacted_wait_invite", now + timedelta(days=1))
         self.assertEqual(self.customer_stage(), "contacted_wait_invite")
         self.assertNotIn("lost_reactivation", {item["task_type"] for item in self.customer_tasks()})
+        completed_after_evidence = self.client.post(
+            f"/api/v1/tasks/{tasks[0]['task_id']}/resolve",
+            headers=self.headers,
+            json={"status": "resolved", "notes": "有效跟进已保存"},
+        )
+        self.assertEqual(completed_after_evidence.status_code, 200, completed_after_evidence.text)
+        self.assertEqual(completed_after_evidence.json()["task_type"], "lost_reactivation")
 
         overview = self.client.get("/api/v1/dashboard/overview", headers=self.headers)
         self.assertEqual(overview.status_code, 200, overview.text)

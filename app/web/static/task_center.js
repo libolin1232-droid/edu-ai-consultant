@@ -100,15 +100,20 @@ function renderTasks() {
       const titleLine = item.customer_id
         ? `${item.title}：${item.parent_name} · ${item.student_grade}${item.intent_subject}`
         : `${item.title}：独立待办`;
+      const isOutcomeTask = item.task_type === "close_quote";
+      const actionHref = isOutcomeTask
+        ? `/customer-detail?customerId=${item.customer_id}&action=outcome`
+        : `/followup-workbench?customerId=${item.customer_id}&taskId=${encodeURIComponent(item.task_id)}`;
       const customerActions = item.customer_id
         ? `
-            <a href="/followup-workbench?customerId=${item.customer_id}&taskId=${encodeURIComponent(item.task_id)}">去处理</a>
+            <a href="${actionHref}">${isOutcomeTask ? "登记客户结果" : "去处理"}</a>
             <a class="secondary" href="/customer-detail?customerId=${item.customer_id}">看详情</a>
           `
         : "";
-      const resolveAction = item.task_type === "lost_reactivation"
-        ? ""
-        : `<button class="resolve-btn" data-task-id="${item.task_id}" data-task-type="${item.task_type}" type="button">${item.task_type === "appointment_recovery" ? "完成挽回" : item.task_type === "pause_reactivation" ? "完成恢复" : ["manual_task", "weekly_maintenance"].includes(item.task_type) ? "提交执行结果" : "已处理"}</button>`;
+      const canResolveDirectly = ["manual_task", "appointment_recovery"].includes(item.task_type);
+      const resolveAction = canResolveDirectly
+        ? `<button class="resolve-btn" data-task-id="${item.task_id}" data-task-type="${item.task_type}" type="button">${item.task_type === "appointment_recovery" ? "完成挽回" : "提交执行结果"}</button>`
+        : "";
       return `
         <article class="task-item ${item.priority} ${item.is_overdue ? "overdue" : ""} ${item.task_id === requestedTaskId ? "focused" : ""}" data-task-id="${item.task_id}">
           <div class="task-main">

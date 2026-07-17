@@ -138,7 +138,7 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertEqual(len(followups.json()), 1)
         self.assertEqual(len(suggestions.json()), 2)
 
-    def test_resolved_daily_task_disappears_from_customer_priorities(self) -> None:
+    def test_daily_task_requires_followup_evidence_before_resolution(self) -> None:
         tasks = self.client.get("/api/v1/tasks", headers=self.headers)
         self.assertEqual(tasks.status_code, 200, tasks.text)
         first_touch = next(item for item in tasks.json()["items"] if item["task_type"] == "first_touch")
@@ -146,10 +146,21 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         priorities = self.client.get("/api/v1/followups/today-priorities", headers=self.headers)
         self.assertIn(first_touch["task_id"], {item["task_id"] for item in priorities.json()})
 
-        resolved = self.client.post(
+        blocked = self.client.post(
             f"/api/v1/tasks/{first_touch['task_id']}/resolve",
             headers=self.headers,
             json={"status": "resolved", "notes": "已完成首次联系"},
+        )
+        self.assertEqual(blocked.status_code, 422, blocked.text)
+        self.assertIn("保存对应客户跟进", blocked.text)
+        still_visible = self.client.get("/api/v1/followups/today-priorities", headers=self.headers)
+        self.assertIn(first_touch["task_id"], {item["task_id"] for item in still_visible.json()})
+
+        self.create_valid_followup()
+        resolved = self.client.post(
+            f"/api/v1/tasks/{first_touch['task_id']}/resolve",
+            headers=self.headers,
+            json={"status": "resolved", "notes": "跟进保存后登记完成"},
         )
         self.assertEqual(resolved.status_code, 200, resolved.text)
         after = self.client.get("/api/v1/followups/today-priorities", headers=self.headers)
@@ -167,6 +178,14 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         weekly = [item for item in tasks if item["task_type"] == "weekly_maintenance"]
         self.assertEqual(len(weekly), 1)
         self.assertEqual(weekly[0]["current_stage"], "won")
+
+        blocked = self.client.post(
+            f"/api/v1/tasks/{weekly[0]['task_id']}/resolve",
+            headers=self.headers,
+            json={"status": "resolved", "notes": "仅填写备注"},
+        )
+        self.assertEqual(blocked.status_code, 422, blocked.text)
+        self.assertIn("保存本周客户维护跟进", blocked.text)
 
         self.create_valid_followup(stage="won")
         tasks_after = self.client.get("/api/v1/tasks", headers=self.headers).json()["items"]
@@ -238,6 +257,13 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         pause_tasks = [item for item in tasks if item["task_type"] == "pause_reactivation"]
         self.assertEqual(len(pause_tasks), 1)
         pause_task_id = pause_tasks[0]["task_id"]
+        direct_resolve = self.client.post(
+            f"/api/v1/tasks/{pause_task_id}/resolve",
+            headers=self.headers,
+            json={"status": "resolved", "notes": "尚未实际联系"},
+        )
+        self.assertEqual(direct_resolve.status_code, 422, direct_resolve.text)
+        self.assertIn("完成一次有效跟进", direct_resolve.text)
         priorities = self.client.get("/api/v1/followups/today-priorities", headers=self.headers).json()
         self.assertIn(pause_task_id, {item["task_id"] for item in priorities})
 
@@ -304,8 +330,15 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertNotIn("normalizeManualTask", calendar_js)
         self.assertNotIn("这是旧跟进日程", calendar_js)
         detail_js = self.client.get("/static/customer_detail.js").content.decode("utf-8")
+        task_center_js = self.client.get("/static/task_center.js").content.decode("utf-8")
+        dashboard_js = self.client.get("/static/dashboard.js").content.decode("utf-8")
         self.assertIn('$("pauseUntil").required = status === "paused"', detail_js)
         self.assertIn("建议恢复日期", detail_js)
+        self.assertIn('["manual_task", "appointment_recovery"].includes(item.task_type)', task_center_js)
+        self.assertIn('item.task_type === "close_quote"', task_center_js)
+        self.assertIn("登记客户结果", task_center_js)
+        self.assertIn('selectedTask.task_type === "manual_task"', dashboard_js)
+        self.assertIn('selectedTask.task_type === "close_quote"', dashboard_js)
         for script_path in [
             "/static/dashboard.js",
             "/static/task_center.js",
