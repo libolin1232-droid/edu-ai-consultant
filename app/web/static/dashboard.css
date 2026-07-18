@@ -838,6 +838,55 @@ label {
   overflow: auto;
 }
 
+.today-task-summary {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 8px;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  border-radius: 8px;
+  padding: 10px;
+  background: #ffffff;
+  box-shadow: 0 8px 18px rgba(31, 74, 54, 0.08);
+}
+
+.today-task-summary div {
+  min-width: 0;
+}
+
+.today-task-summary span,
+.today-task-summary strong {
+  display: block;
+}
+
+.today-task-summary span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.today-task-summary strong {
+  margin-top: 3px;
+  font-size: 18px;
+}
+
+.today-task-summary a {
+  display: grid;
+  place-items: center;
+  min-width: 112px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--green);
+  background: var(--green-2);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
 .today-task-card {
   display: grid;
   gap: 5px;
@@ -1563,6 +1612,7 @@ tbody tr.selected {
   .priority-board,
   .priority-compact,
   .manual-task-box,
+  .today-task-summary,
   .today-task-shell,
   .task-contact,
   .workspace-grid,

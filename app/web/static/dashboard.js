@@ -575,11 +575,18 @@ function renderPriorities() {
     : selectedTask.task_type === "close_quote"
       ? renderOutcomeTaskDetail(selectedTask, customerLine, stageText)
       : renderTaskFollowupEditor(selectedTask, customerLine, stageText);
+  const taskTotal = state.taskCenter?.total ?? tasks.length;
+  const hiddenTaskCount = Math.max(taskTotal - tasks.length, 0);
   board.innerHTML = `
     <div class="today-task-shell">
       <div class="today-task-list">
+        <div class="today-task-summary">
+          <div><span>全部待办</span><strong>${taskTotal}</strong></div>
+          <div><span>高优先级</span><strong>${state.taskCenter?.high_count ?? 0}</strong></div>
+          <div><span>已超期</span><strong>${state.taskCenter?.overdue_count ?? 0}</strong></div>
+          <a href="/task-center">${hiddenTaskCount ? `任务中心还有 ${hiddenTaskCount} 条` : "打开任务中心"}</a>
+        </div>
         ${tasks
-          .slice(0, 10)
           .map(
             (item) => `
               <button class="today-task-card ${item.task_id === selectedTask.task_id ? "active" : ""} ${item.task_type} ${item.priority} ${item.is_overdue ? "overdue" : ""}" data-task-id="${item.task_id}" type="button">

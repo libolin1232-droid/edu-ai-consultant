@@ -342,6 +342,9 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertIn("登记客户结果", task_center_js)
         self.assertIn('selectedTask.task_type === "manual_task"', dashboard_js)
         self.assertIn('selectedTask.task_type === "close_quote"', dashboard_js)
+        self.assertIn('class="today-task-summary"', dashboard_js)
+        self.assertIn("const taskTotal = state.taskCenter?.total ?? tasks.length", dashboard_js)
+        self.assertNotIn(".slice(0, 10)", dashboard_js)
         for script_path in [
             "/static/dashboard.js",
             "/static/task_center.js",
