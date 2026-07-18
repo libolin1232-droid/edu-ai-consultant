@@ -407,6 +407,80 @@ class ConversionJourneyTestCase(unittest.TestCase):
         self.assertEqual(tasks[0]["task_type"], "appointment_recovery")
         self.assertNotIn("overdue_followup", {item["task_type"] for item in tasks})
 
+    def test_repeated_reschedule_keeps_history_and_creates_a_new_recovery_task(self) -> None:
+        now = datetime.now(timezone.utc)
+        original_time = now - timedelta(hours=2)
+        self.create_followup("invited_wait_visit", original_time)
+        visit = next(item for item in self.appointments() if item["appointment_type"] == "visit")
+        appointment_id = visit["appointment_id"]
+
+        no_show = self.client.patch(
+            f"/api/v1/appointments/{appointment_id}",
+            headers=self.headers,
+            json={"status": "no_show", "result_notes": "Parent did not arrive."},
+        )
+        self.assertEqual(no_show.status_code, 200, no_show.text)
+        first_task = next(item for item in self.customer_tasks() if item["task_type"] == "appointment_recovery")
+        self.assertIn(f"appointment-recovery-{appointment_id}-no_show-", first_task["task_id"])
+
+        first_resolved = self.client.post(
+            f"/api/v1/tasks/{first_task['task_id']}/resolve",
+            headers=self.headers,
+            json={"status": "resolved", "notes": "Reason confirmed; arrange another visit."},
+        )
+        self.assertEqual(first_resolved.status_code, 200, first_resolved.text)
+
+        first_new_time = now + timedelta(days=1)
+        first_reschedule = self.client.patch(
+            f"/api/v1/appointments/{appointment_id}",
+            headers=self.headers,
+            json={
+                "status": "rescheduled",
+                "rescheduled_to": first_new_time.isoformat(),
+                "result_notes": "First new visit time confirmed.",
+            },
+        )
+        self.assertEqual(first_reschedule.status_code, 200, first_reschedule.text)
+        second_task = next(item for item in self.customer_tasks() if item["task_type"] == "appointment_recovery")
+        self.assertNotEqual(second_task["task_id"], first_task["task_id"])
+        self.assertIn(f"appointment-recovery-{appointment_id}-rescheduled-", second_task["task_id"])
+
+        second_resolved = self.client.post(
+            f"/api/v1/tasks/{second_task['task_id']}/resolve",
+            headers=self.headers,
+            json={"status": "resolved", "notes": "First reschedule handled."},
+        )
+        self.assertEqual(second_resolved.status_code, 200, second_resolved.text)
+
+        second_new_time = now + timedelta(days=3)
+        second_reschedule = self.client.patch(
+            f"/api/v1/appointments/{appointment_id}",
+            headers=self.headers,
+            json={
+                "status": "rescheduled",
+                "rescheduled_to": second_new_time.isoformat(),
+                "result_notes": "Second new visit time confirmed.",
+            },
+        )
+        self.assertEqual(second_reschedule.status_code, 200, second_reschedule.text)
+        third_task = next(item for item in self.customer_tasks() if item["task_type"] == "appointment_recovery")
+        self.assertNotEqual(third_task["task_id"], second_task["task_id"])
+
+        history = self.client.get(
+            f"/api/v1/appointments/{appointment_id}/history",
+            headers=self.headers,
+        )
+        self.assertEqual(history.status_code, 200, history.text)
+        changes = history.json()
+        self.assertEqual(len(changes), 3)
+        self.assertEqual(changes[0]["change_type"], "rescheduled")
+        self.assertEqual(changes[0]["from_status"], "rescheduled")
+        self.assertEqual(changes[0]["to_status"], "rescheduled")
+        self.assertEqual(changes[1]["from_status"], "no_show")
+        self.assertEqual(changes[1]["to_status"], "rescheduled")
+        self.assertEqual(changes[2]["from_status"], "scheduled")
+        self.assertEqual(changes[2]["to_status"], "no_show")
+
     def test_resolved_trial_recovery_reveals_schedule_trial_task(self) -> None:
         now = datetime.now(timezone.utc)
         self.create_followup("visited_wait_trial", now + timedelta(hours=2))

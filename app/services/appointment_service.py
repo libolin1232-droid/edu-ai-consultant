@@ -4,7 +4,12 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
+from app.models.appointment import (
+    AppointmentStatus,
+    AppointmentType,
+    CustomerAppointment,
+    CustomerAppointmentChange,
+)
 from app.models.customer import Customer, CustomerStage, CustomerStageLog
 from app.models.followup import CustomerFollowup
 from app.schemas.appointment import AppointmentCreate, AppointmentUpdate
@@ -52,6 +57,16 @@ def list_appointments(
     if status:
         stmt = stmt.where(CustomerAppointment.status == status)
     return list(db.scalars(stmt.order_by(CustomerAppointment.scheduled_at.desc())).all())
+
+
+def list_appointment_changes(db: Session, appointment_id: UUID) -> list[CustomerAppointmentChange]:
+    return list(
+        db.scalars(
+            select(CustomerAppointmentChange)
+            .where(CustomerAppointmentChange.appointment_id == appointment_id)
+            .order_by(CustomerAppointmentChange.changed_at.desc(), CustomerAppointmentChange.change_id.desc())
+        ).all()
+    )
 
 
 def sync_appointment_from_followup(db: Session, followup: CustomerFollowup) -> CustomerAppointment | None:
@@ -108,6 +123,9 @@ def update_appointment(
     payload: AppointmentUpdate,
     changed_by: UUID,
 ) -> CustomerAppointment:
+    previous_status = appointment.status
+    previous_scheduled_at = appointment.scheduled_at
+    previous_result_notes = appointment.result_notes
     values = payload.model_dump(exclude_unset=True)
     new_status = values.get("status")
     if new_status == AppointmentStatus.RESCHEDULED:
@@ -135,6 +153,34 @@ def update_appointment(
             )
         )
         customer.current_stage = target_stage
+
+    if (
+        appointment.status != previous_status
+        or appointment.scheduled_at != previous_scheduled_at
+        or appointment.result_notes != previous_result_notes
+    ):
+        if appointment.status == AppointmentStatus.RESCHEDULED and appointment.scheduled_at != previous_scheduled_at:
+            change_type = "rescheduled"
+        elif appointment.scheduled_at != previous_scheduled_at:
+            change_type = "time_changed"
+        elif appointment.status != previous_status:
+            change_type = "status_changed"
+        else:
+            change_type = "notes_updated"
+        db.add(
+            CustomerAppointmentChange(
+                appointment_id=appointment.appointment_id,
+                customer_id=appointment.customer_id,
+                changed_by=changed_by,
+                change_type=change_type,
+                from_status=previous_status,
+                to_status=appointment.status,
+                from_scheduled_at=previous_scheduled_at,
+                to_scheduled_at=appointment.scheduled_at,
+                from_result_notes=previous_result_notes,
+                to_result_notes=appointment.result_notes,
+            )
+        )
 
     db.add(customer)
     db.add(appointment)

@@ -51,6 +51,17 @@ def _naive(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=None)
 
 
+def appointment_recovery_task_id(appointment: CustomerAppointment) -> str:
+    scheduled_at = appointment.scheduled_at
+    if scheduled_at.tzinfo is None:
+        scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
+    event_version = int(scheduled_at.timestamp())
+    return (
+        f"appointment-recovery-{appointment.appointment_id}-"
+        f"{appointment.status.value}-{event_version}"
+    )
+
+
 def _pause_resume_date(outcome: CustomerConversionOutcome | None) -> date | None:
     if not outcome or not outcome.pause_until:
         return None
@@ -291,7 +302,7 @@ def _recover_disappeared_task(
 
     if task_id.startswith("appointment-recovery-"):
         try:
-            appointment_id = UUID(task_id.removeprefix("appointment-recovery-"))
+            appointment_id = UUID(task_id.removeprefix("appointment-recovery-")[:36])
         except ValueError:
             return None
         appointment = db.get(CustomerAppointment, appointment_id)
@@ -369,7 +380,7 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
                 appointment.appointment_type
             )
     recovery_appointments = [item for item in appointments if item.status in RECOVERY_STATUSES]
-    recovery_task_ids = [f"appointment-recovery-{item.appointment_id}" for item in recovery_appointments]
+    recovery_task_ids = [appointment_recovery_task_id(item) for item in recovery_appointments]
     active_recovery_task_ids: set[str] = set()
     if recovery_task_ids:
         recovery_resolutions = db.scalars(
@@ -386,7 +397,7 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
     pending_recovery_appointments = [
         appointment
         for appointment in recovery_appointments
-        if f"appointment-recovery-{appointment.appointment_id}" not in active_recovery_task_ids
+        if appointment_recovery_task_id(appointment) not in active_recovery_task_ids
     ]
     recovery_customer_ids = {item.customer_id for item in pending_recovery_appointments}
 
@@ -547,7 +558,7 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
         }.get(appointment.status, "邀约变动")
         items.append(
             TaskItemResponse(
-                task_id=f"appointment-recovery-{appointment.appointment_id}",
+                task_id=appointment_recovery_task_id(appointment),
                 task_type="appointment_recovery",
                 priority="high" if appointment.status in {AppointmentStatus.NO_SHOW, AppointmentStatus.CANCELLED} else "medium",
                 title=f"{status_label}后待跟进",

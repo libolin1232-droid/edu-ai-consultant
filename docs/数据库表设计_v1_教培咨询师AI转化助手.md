@@ -1,5 +1,25 @@
 # 教培咨询师 AI 转化助手数据库表设计 v1
 
+## 2026-07-18 当前已实现补充：`customer_appointment_changes` 邀约变更历史表
+
+用途：以只追加方式保存正式邀约每次时间、状态和结果备注变化，支持改期复盘和重复异常任务区分。
+
+字段：
+- `change_id` UUID PK
+- `appointment_id` UUID NOT NULL FK -> customer_appointments.appointment_id
+- `customer_id` UUID NOT NULL FK -> customers.customer_id
+- `changed_by` UUID NOT NULL FK -> users.user_id
+- `change_type` VARCHAR(40) NOT NULL：`rescheduled`、`time_changed`、`status_changed`、`notes_updated`
+- `from_status`、`to_status` ENUM NOT NULL
+- `from_scheduled_at`、`to_scheduled_at` TIMESTAMP NOT NULL
+- `from_result_notes`、`to_result_notes` TEXT NULL
+- `changed_at` TIMESTAMP NOT NULL
+
+关键说明：
+- 当前值继续由 `customer_appointments` 承载，历史表不参与覆盖当前状态。
+- 每次实际变更追加一条记录；完全相同的重复提交不增加历史。
+- `changed_at` 使用微秒精度，保证连续操作仍能按真实顺序展示。
+
 ## 2026-07-10 当前已实现补充：`customer_appointments` 邀约记录表
 
 用途：保存到访、试听等正式邀约，以及爽约、取消、改期、到访、试听完成等实际结果。

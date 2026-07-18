@@ -20,6 +20,60 @@ function toast(message) {
   window.setTimeout(() => node.classList.remove("show"), 2600);
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function appointmentRecoveryTaskId(item) {
+  const eventVersion = Math.floor(new Date(item.scheduled_at).getTime() / 1000);
+  return `appointment-recovery-${item.id}-${item.status}-${eventVersion}`;
+}
+
+function formatDateTime(value) {
+  return new Date(value).toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function renderAppointmentHistory(changes) {
+  const history = $("appointmentHistory");
+  if (!changes.length) {
+    history.innerHTML = `<p class="history-empty">暂无改期或结果变更记录</p>`;
+    return;
+  }
+  const typeLabels = {
+    rescheduled: "改期",
+    time_changed: "调整时间",
+    status_changed: "登记结果",
+    notes_updated: "更新备注",
+  };
+  history.innerHTML = changes.map((change) => {
+    const details = [];
+    if (change.from_scheduled_at !== change.to_scheduled_at) {
+      details.push(`${formatDateTime(change.from_scheduled_at)} 至 ${formatDateTime(change.to_scheduled_at)}`);
+    }
+    if (change.from_status !== change.to_status) {
+      details.push(`${statusLabel(change.from_status)} 至 ${statusLabel(change.to_status)}`);
+    }
+    if (!details.length) details.push("结果备注已更新");
+    return `
+      <article class="history-item">
+        <div><strong>${escapeHtml(typeLabels[change.change_type] || "邀约变更")}</strong><time>${escapeHtml(formatDateTime(change.changed_at))}</time></div>
+        <p>${escapeHtml(details.join("；"))}</p>
+      </article>
+    `;
+  }).join("");
+}
+
 async function api(path, options = {}) {
   const headers = {
     "Content-Type": "application/json",
@@ -166,7 +220,9 @@ function renderCalendar() {
           }).join("") : `<div class="agenda-empty">暂无安排</div>`}
         </section>`;
     }).join("");
-    grid.querySelectorAll(".agenda-event").forEach((button) => button.addEventListener("click", () => openModal(button.dataset.eventId)));
+    grid.querySelectorAll(".agenda-event").forEach((button) => button.addEventListener("click", () => {
+      openModal(button.dataset.eventId).catch((error) => toast(error.message));
+    }));
     return;
   }
   grid.className = "calendar-grid";
@@ -202,11 +258,13 @@ function renderCalendar() {
     .join("");
   grid.innerHTML = header + body;
   grid.querySelectorAll(".calendar-event").forEach((button) => {
-    button.addEventListener("click", () => openModal(button.dataset.eventId));
+    button.addEventListener("click", () => {
+      openModal(button.dataset.eventId).catch((error) => toast(error.message));
+    });
   });
 }
 
-function openModal(eventId) {
+async function openModal(eventId) {
   const item = scheduledEvents().find((event) => event.id === eventId);
   if (!item) return;
   const customer = customerById(item.customer_id);
@@ -230,11 +288,14 @@ function openModal(eventId) {
     $("openCustomerLink").href = `/customer-detail?customerId=${item.customer_id}`;
   }
   if (needsRecovery) {
-    const taskId = `appointment-recovery-${item.id}`;
+    const taskId = appointmentRecoveryTaskId(item);
     $("openRecoveryLink").href = `/task-center?filter=appointment_recovery&taskId=${encodeURIComponent(taskId)}`;
   }
   $("appointmentResultActions").classList.remove("hidden");
   $("eventModal").classList.remove("hidden");
+  $("appointmentHistory").innerHTML = `<p class="history-empty">正在加载变更记录...</p>`;
+  const changes = await api(`/api/v1/appointments/${item.id}/history`);
+  if (state.selectedEvent?.id === item.id) renderAppointmentHistory(changes);
 }
 
 function closeModal() {

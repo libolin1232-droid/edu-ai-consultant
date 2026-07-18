@@ -50,3 +50,27 @@ class AppointmentResponse(BaseModel):
         if value is not None and value.tzinfo is None:
             return value.replace(tzinfo=timezone.utc)
         return value
+
+
+class AppointmentChangeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    change_id: UUID
+    appointment_id: UUID
+    customer_id: UUID
+    changed_by: UUID
+    change_type: str
+    from_status: AppointmentStatus
+    to_status: AppointmentStatus
+    from_scheduled_at: datetime
+    to_scheduled_at: datetime
+    from_result_notes: str | None = None
+    to_result_notes: str | None = None
+    changed_at: datetime
+
+    @field_validator("from_scheduled_at", "to_scheduled_at", "changed_at")
+    @classmethod
+    def restore_utc_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value

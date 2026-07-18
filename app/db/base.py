@@ -1,6 +1,6 @@
 from app.db.base_class import Base
 from app.models.ai_suggestion import AISuggestion
-from app.models.appointment import CustomerAppointment
+from app.models.appointment import CustomerAppointment, CustomerAppointmentChange
 from app.models.customer import Customer, CustomerOwnerTransfer, CustomerStageLog
 from app.models.customer_import import CustomerImportBatch, CustomerImportRecord, CustomerImportedFollowup
 from app.models.conversion import CustomerConversionOutcome, CustomerConversionOutcomeHistory
@@ -18,6 +18,7 @@ __all__ = [
     "Base",
     "Customer",
     "CustomerAppointment",
+    "CustomerAppointmentChange",
     "CustomerConversionOutcome",
     "CustomerConversionOutcomeHistory",
     "CustomerFollowup",

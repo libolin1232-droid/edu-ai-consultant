@@ -188,6 +188,8 @@
 
 .modal-card {
   width: min(640px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
   border-radius: 8px;
   padding: 18px;
   background: white;
@@ -219,6 +221,43 @@
   margin-bottom: 5px;
   color: var(--muted);
   font-size: 12px;
+}
+
+.history-section {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.history-section h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.appointment-history {
+  display: grid;
+  gap: 8px;
+}
+
+.history-item {
+  border-left: 3px solid #87621a;
+  padding: 7px 10px;
+  background: #fffaf0;
+}
+
+.history-item div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.history-item time,
+.history-item p,
+.history-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .modal-actions {

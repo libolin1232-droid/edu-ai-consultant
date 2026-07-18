@@ -8,8 +8,18 @@ from app.models.appointment import AppointmentStatus, CustomerAppointment
 from app.models.customer import Customer
 from app.models.followup import CustomerFollowup
 from app.models.user import User, UserRole
-from app.schemas.appointment import AppointmentCreate, AppointmentResponse, AppointmentUpdate
-from app.services.appointment_service import create_appointment, list_appointments, update_appointment
+from app.schemas.appointment import (
+    AppointmentChangeResponse,
+    AppointmentCreate,
+    AppointmentResponse,
+    AppointmentUpdate,
+)
+from app.services.appointment_service import (
+    create_appointment,
+    list_appointment_changes,
+    list_appointments,
+    update_appointment,
+)
 
 router = APIRouter()
 
@@ -89,3 +99,14 @@ def update_appointment_endpoint(
         changed_by=current_user.user_id,
     )
     return AppointmentResponse.model_validate(updated)
+
+
+@router.get("/{appointment_id}/history", response_model=list[AppointmentChangeResponse])
+def list_appointment_history_endpoint(
+    appointment_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[AppointmentChangeResponse]:
+    appointment = _accessible_appointment(appointment_id, db, current_user)
+    changes = list_appointment_changes(db, appointment.appointment_id)
+    return [AppointmentChangeResponse.model_validate(item) for item in changes]
