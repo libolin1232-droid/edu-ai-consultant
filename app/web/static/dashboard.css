@@ -53,6 +53,12 @@ button:disabled {
   transform: none;
 }
 
+button.is-confirmed:disabled {
+  cursor: default;
+  opacity: 1;
+  background: #2f7d52;
+}
+
 button.ghost {
   color: var(--green);
   background: var(--green-2);
@@ -321,6 +327,22 @@ label {
 .flow-status span {
   color: var(--muted);
   font-size: 13px;
+}
+
+.flow-status-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.flow-status-actions a {
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: #17472f;
+  background: #dff3e7;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
 }
 
 .user-card {

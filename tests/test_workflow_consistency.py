@@ -310,6 +310,7 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         detail_html = self.client.get("/customer-detail").content.decode("utf-8")
         workbench_html = self.client.get("/followup-workbench").content.decode("utf-8")
         calendar_html = self.client.get("/followup-calendar").content.decode("utf-8")
+        dashboard_html = self.client.get("/demo").content.decode("utf-8")
         calendar_js = self.client.get("/static/followup_calendar.js").content.decode("utf-8")
 
         self.assertIn('id="customerList"', detail_html)
@@ -322,6 +323,8 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertIn('id="reactivationDialog"', detail_html)
         self.assertIn('id="appointmentResultActions"', calendar_html)
         self.assertIn('id="appointmentHistory"', calendar_html)
+        self.assertIn('id="followupSaveStatus"', dashboard_html)
+        self.assertIn("提交首次跟进", dashboard_html)
         self.assertIn("邀约日历", calendar_html)
         self.assertIn("仅统计正式邀约", calendar_html)
         self.assertIn("state.appointments.map(normalizeAppointment)", calendar_js)
@@ -343,6 +346,11 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertIn('selectedTask.task_type === "manual_task"', dashboard_js)
         self.assertIn('selectedTask.task_type === "close_quote"', dashboard_js)
         self.assertIn('class="today-task-summary"', dashboard_js)
+        self.assertIn("state.customerCreationFollowupSaved = true", dashboard_js)
+        self.assertIn('$("createCustomerBtn").disabled = false', dashboard_js)
+        self.assertIn("系统不会自动切换到下一位", dashboard_js)
+        self.assertIn('state.selectedFollowupId = selectedFollowup?.followup_id || ""', dashboard_js)
+        self.assertNotIn("state.selectedCustomerId = selectedTask.customer_id", dashboard_js)
         self.assertIn("const taskTotal = state.taskCenter?.total ?? tasks.length", dashboard_js)
         self.assertNotIn(".slice(0, 10)", dashboard_js)
         for script_path in [

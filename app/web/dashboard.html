@@ -214,7 +214,8 @@
               <label>下次动作<input id="nextAction" value="确认周末到店测评时间" /></label>
               <label>下次跟进/到访时间<input id="nextFollowupAt" type="datetime-local" /></label>
             </div>
-            <button id="createFollowupBtn">提交跟进</button>
+            <button id="createFollowupBtn">提交首次跟进</button>
+            <div id="followupSaveStatus" class="flow-status hidden" aria-live="polite"></div>
           </article>
 
           <article id="copilot" class="panel copilot">
@@ -319,6 +320,6 @@
       </main>
     </div>
     <script src="/static/role_navigation.js?v=role-access-20260713"></script>
-    <script src="/static/dashboard.js?v=task-evidence-20260717"></script>
+    <script src="/static/dashboard.js?v=create-followup-confirmation-v2-20260721"></script>
   </body>
 </html>

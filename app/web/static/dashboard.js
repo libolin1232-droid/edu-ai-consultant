@@ -16,6 +16,7 @@ const state = {
   selectedTaskId: "",
   sessionVersion: 0,
   customerCreationComplete: false,
+  customerCreationFollowupSaved: false,
   activeModule: "home",
   currentUser: JSON.parse(localStorage.getItem("eduAiUser") || "null"),
 };
@@ -69,6 +70,7 @@ function setCustomerFormDisabled(disabled) {
 
 function resetCustomerFormForNext() {
   state.customerCreationComplete = false;
+  state.customerCreationFollowupSaved = false;
   state.selectedCustomerId = "";
   state.selectedFollowupId = "";
   $("customerCreateStatus").classList.add("hidden");
@@ -87,6 +89,10 @@ function resetCustomerFormForNext() {
   $("createCustomerBtn").dataset.mode = "create";
   $("summary").value = "";
   setDefaultNextFollowupTime();
+  $("followupSaveStatus").classList.add("hidden");
+  $("followupSaveStatus").innerHTML = "";
+  $("createFollowupBtn").classList.remove("is-confirmed");
+  $("createFollowupBtn").dataset.originalText = "提交首次跟进";
   $("aiOutput").innerHTML = `
     <strong>等待生成建议</strong>
     <p>请先创建客户并提交跟进记录，系统会基于当前客户生成 AI 建议。</p>
@@ -97,6 +103,7 @@ function resetCustomerFormForNext() {
 
 function markCustomerCreated(customer) {
   state.customerCreationComplete = true;
+  state.customerCreationFollowupSaved = false;
   setCustomerFormDisabled(true);
   $("customerCreateStatus").classList.remove("hidden");
   $("customerCreateStatus").innerHTML = `
@@ -105,6 +112,9 @@ function markCustomerCreated(customer) {
   `;
   $("createCustomerBtn").textContent = "继续新建客户";
   $("createCustomerBtn").dataset.mode = "reset";
+  $("createCustomerBtn").disabled = false;
+  $("followupSaveStatus").classList.add("hidden");
+  $("followupSaveStatus").innerHTML = "";
   $("summary").focus();
   syncFlowState();
 }
@@ -112,8 +122,30 @@ function markCustomerCreated(customer) {
 function syncFlowState() {
   const hasCustomer = Boolean(state.selectedCustomerId);
   const hasFollowup = Boolean(state.selectedFollowupId);
-  if ($("createFollowupBtn")) $("createFollowupBtn").disabled = !hasCustomer;
+  if ($("createFollowupBtn")) {
+    const followupSaved = state.customerCreationComplete && state.customerCreationFollowupSaved;
+    $("createFollowupBtn").disabled = !hasCustomer || !state.customerCreationComplete || followupSaved;
+    $("createFollowupBtn").textContent = followupSaved ? "首次跟进已保存" : "提交首次跟进";
+    $("createFollowupBtn").classList.toggle("is-confirmed", followupSaved);
+  }
   if ($("suggestBtn")) $("suggestBtn").disabled = !hasFollowup;
+}
+
+function markFirstFollowupSaved(customerId, stage, appointmentCreated) {
+  const customer = state.customers.find((item) => item.customer_id === customerId);
+  state.customerCreationFollowupSaved = true;
+  const status = $("followupSaveStatus");
+  status.classList.remove("hidden");
+  status.innerHTML = `
+    <strong>首次跟进已保存到：${customer?.parent_name || "当前客户"}</strong>
+    <span>当前阶段：${stageLabel(stage)}。${appointmentCreated ? "正式邀约已同步到邀约日历。" : "下次提醒已进入今日任务和任务中心。"}</span>
+    <span>页面会保留在这位客户，方便继续生成 AI 建议；系统不会自动切换到下一位。</span>
+    <div class="flow-status-actions">
+      <a href="/customer-detail?customerId=${customerId}">查看客户详情</a>
+      <a href="/followup-workbench?customerId=${customerId}">继续跟进</a>
+    </div>
+  `;
+  syncFlowState();
 }
 
 function canViewManagerDashboard() {
@@ -140,6 +172,8 @@ function showLoggedOut(message = "请重新登录后继续。") {
   state.selectedCustomerId = "";
   state.selectedFollowupId = "";
   state.selectedTaskId = "";
+  state.customerCreationComplete = false;
+  state.customerCreationFollowupSaved = false;
   localStorage.removeItem("eduAiToken");
   localStorage.removeItem("eduAiUser");
   $("loginBox").classList.remove("hidden");
@@ -153,6 +187,7 @@ function showLoggedOut(message = "请重新登录后继续。") {
   renderConversionHistory();
   renderCustomers();
   renderPriorities();
+  syncFlowState();
 }
 
 function showLoggedIn(user = state.currentUser) {
@@ -819,16 +854,6 @@ async function completeSelectedTask() {
   }
 }
 
-async function completeSelectedTaskAfterFollowup() {
-  const task = (state.taskCenter?.items || []).find((item) => item.task_id === state.selectedTaskId);
-  if (!task || task.customer_id !== state.selectedCustomerId) {
-    return false;
-  }
-  await resolveTaskIfPossible(task, "提交跟进记录后自动完成今日任务");
-  state.selectedTaskId = "";
-  return true;
-}
-
 async function createTaskFollowup() {
   const task = (state.taskCenter?.items || []).find((item) => item.task_id === state.selectedTaskId);
   if (!task || !task.customer_id) {
@@ -950,16 +975,13 @@ async function refreshData() {
   const selectedTask = (state.taskCenter.items || []).find((item) => item.task_id === state.selectedTaskId) || state.taskCenter.items?.[0];
   if (selectedTask) {
     state.selectedTaskId = selectedTask.task_id;
-    if (selectedTask.customer_id) {
-      state.selectedCustomerId = selectedTask.customer_id;
-    }
-  } else if (state.customers[0]) {
-    state.selectedCustomerId = state.selectedCustomerId || state.customers[0].customer_id;
   }
-  if (state.followups[0]) {
-    const selectedFollowup = state.followups.find((item) => item.customer_id === state.selectedCustomerId);
-    state.selectedFollowupId = selectedFollowup?.followup_id || state.followups[0].followup_id;
+  const selectedCustomerExists = state.customers.some((item) => item.customer_id === state.selectedCustomerId);
+  if (!selectedCustomerExists) {
+    state.selectedCustomerId = selectedTask?.customer_id || state.customers[0]?.customer_id || "";
   }
+  const selectedFollowup = state.followups.find((item) => item.customer_id === state.selectedCustomerId);
+  state.selectedFollowupId = selectedFollowup?.followup_id || "";
   renderCustomers();
   renderPriorities();
   renderMetrics();
@@ -1045,18 +1067,26 @@ function setDefaultNextFollowupTime() {
 }
 
 async function createFollowup() {
-  if (!state.selectedCustomerId) {
-    throw new Error("请先创建或刷新客户。");
+  if (!state.customerCreationComplete || !state.selectedCustomerId) {
+    throw new Error("请先在上方创建客户，再记录首次跟进。");
+  }
+  if (state.customerCreationFollowupSaved) {
+    throw new Error("这位客户的首次跟进已经保存，请从“继续跟进”进入后续记录。");
+  }
+  const summary = $("summary").value.trim();
+  if (!summary) {
+    throw new Error("请先填写本次沟通摘要。");
   }
 
   const button = $("createFollowupBtn");
+  const customerId = state.selectedCustomerId;
   setButtonLoading(button, "正在提交...");
   try {
     const stage = $("stage").value;
     const data = await api("/api/v1/followups", {
       method: "POST",
       body: JSON.stringify({
-        customer_id: state.selectedCustomerId,
+        customer_id: customerId,
         followup_time: new Date().toISOString(),
         channel: "phone",
         is_valid_contact: true,
@@ -1066,23 +1096,20 @@ async function createFollowup() {
         guessed_real_reason: "对机构专业度和匹配方案仍需建立信任。",
         willing_to_visit: ["invited_wait_visit", "visited_wait_trial"].includes(stage),
         willing_to_trial: stage === "visited_wait_trial",
-        communication_summary: $("summary").value,
+        communication_summary: summary,
         next_action: $("nextAction").value,
         next_followup_at: selectedNextFollowupIso(),
-        raw_input_text: $("summary").value,
+        raw_input_text: summary,
       }),
     });
     state.selectedFollowupId = data.followup_id;
-    const completedTask = await completeSelectedTaskAfterFollowup();
     const appointmentCreated = ["invited_wait_visit", "visited_wait_trial"].includes(stage);
-    const savedMessage = appointmentCreated
-      ? "跟进记录已提交，正式邀约已同步到邀约日历。"
-      : "跟进记录已提交，后续提醒进入今日任务和任务中心。";
-    toast(completedTask ? "跟进已保存，当前任务已完成，已切到下一位。" : savedMessage);
     await refreshData();
-    syncFlowState();
+    markFirstFollowupSaved(customerId, stage, appointmentCreated);
+    toast("首次跟进已保存，当前仍停留在这位客户。");
   } finally {
     clearButtonLoading(button);
+    syncFlowState();
   }
 }
 
