@@ -575,6 +575,10 @@ label {
   gap: 22px;
 }
 
+.conversion-history-layout > * {
+  min-width: 0;
+}
+
 .conversion-history-layout h3 {
   margin: 0 0 10px;
   font-size: 15px;
