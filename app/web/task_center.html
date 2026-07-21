@@ -62,8 +62,30 @@
         <div id="taskList" class="task-list"></div>
       </section>
 
+      <dialog id="taskActionDialog" class="task-action-dialog" aria-labelledby="taskActionTitle">
+        <div class="task-dialog-body">
+          <header>
+            <div>
+              <p class="eyebrow">Task Action</p>
+              <h2 id="taskActionTitle">处理任务</h2>
+            </div>
+            <button id="closeTaskActionBtn" class="ghost" type="button">关闭</button>
+          </header>
+          <p id="taskActionContext" class="task-dialog-context"></p>
+          <label><span id="taskActionNotesLabel">处理结果</span>
+            <textarea id="taskActionNotes" rows="5"></textarea>
+          </label>
+          <p id="taskActionHint" class="task-dialog-hint"></p>
+          <p id="taskActionError" class="task-dialog-error" aria-live="polite"></p>
+          <footer>
+            <button id="cancelTaskActionBtn" class="ghost" type="button">取消</button>
+            <button id="confirmTaskActionBtn" type="button">确认提交</button>
+          </footer>
+        </div>
+      </dialog>
+
       <p class="toast" id="toast"></p>
     </main>
-    <script src="/static/task_center.js?v=task-evidence-20260717"></script>
+    <script src="/static/task_center.js?v=task-dialog-20260721"></script>
   </body>
 </html>

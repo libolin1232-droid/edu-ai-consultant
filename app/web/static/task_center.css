@@ -151,6 +151,66 @@
   line-height: 1.7;
 }
 
+.task-action-dialog {
+  width: min(560px, calc(100% - 28px));
+  border: 0;
+  border-radius: 12px;
+  padding: 0;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 24px 70px rgb(22 47 34 / 0.24);
+}
+
+.task-action-dialog::backdrop {
+  background: rgb(15 26 20 / 0.45);
+}
+
+.task-dialog-body {
+  display: grid;
+  gap: 16px;
+  padding: 22px;
+}
+
+.task-dialog-body header,
+.task-dialog-body footer {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.task-dialog-body h2,
+.task-dialog-body p {
+  margin: 0;
+}
+
+.task-dialog-body label {
+  display: grid;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.task-dialog-body textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.task-dialog-context,
+.task-dialog-hint {
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.task-dialog-error {
+  min-height: 20px;
+  color: #a74439;
+  font-size: 13px;
+}
+
+.task-dialog-body footer {
+  justify-content: flex-end;
+}
+
 @media (max-width: 900px) {
   .task-header,
   .task-summary,

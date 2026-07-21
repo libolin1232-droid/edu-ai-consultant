@@ -2,6 +2,7 @@ const state = {
   token: localStorage.getItem("eduAiToken") || "",
   data: null,
   filter: "all",
+  pendingAction: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -140,56 +141,107 @@ function renderTasks() {
 }
 
 async function resolveTask(taskId, taskType) {
-  const isRecovery = taskType === "appointment_recovery";
-  const isManualTask = taskType === "manual_task";
-  const isWeeklyMaintenance = taskType === "weekly_maintenance";
-  const notes = window.prompt(
-    isRecovery
-      ? "请填写挽回处理结果（必填）："
-      : isManualTask
-        ? "请填写任务执行结果（必填）："
-        : isWeeklyMaintenance
-          ? "请填写本周维护结果、学习反馈或其他科目需求（必填）："
-        : "处理备注（可留空）：",
-    "",
-  );
-  if (notes === null) return;
-  if (isRecovery && !notes.trim()) throw new Error("完成邀约挽回时请填写处理结果。");
-  if (isManualTask && !notes.trim()) throw new Error("完成主管下发任务时请填写执行结果。");
-  if (isWeeklyMaintenance && !notes.trim()) throw new Error("完成成交客户维护时请填写本周沟通结果。");
-  await api(`/api/v1/tasks/${encodeURIComponent(taskId)}/resolve`, {
-    method: "POST",
-    body: JSON.stringify({
-      status: "resolved",
-      notes: notes.trim() || null,
-    }),
-  });
-  toast(
-    isRecovery
-      ? "邀约挽回已完成，主管可查看处理结果。"
-      : isManualTask
-        ? "执行结果已提交，主管可在任务台账查看。"
-        : "任务已标记为已处理。",
-  );
-  await loadTasks();
+  openTaskActionDialog(taskId, taskType, "resolved");
 }
 
 async function deferTask(taskId) {
-  const notes = window.prompt("稍后处理原因（可留空）：", "");
-  if (notes === null) return;
+  const task = (state.data?.items || []).find((item) => item.task_id === taskId);
+  openTaskActionDialog(taskId, task?.task_type || "", "deferred");
+}
+
+function taskActionCopy(taskType, status) {
+  if (status === "deferred") {
+    return {
+      title: "安排稍后处理",
+      label: "稍后处理原因（选填）",
+      placeholder: "例如：家长今晚不方便，明早再次联系",
+      hint: "确认后任务将在明天 09:00 重新出现。",
+      confirm: "确认明天提醒",
+    };
+  }
+  if (taskType === "appointment_recovery") {
+    return {
+      title: "完成邀约挽回",
+      label: "挽回处理结果（必填）",
+      placeholder: "例如：已联系家长，确认周六 10:00 重新到访",
+      hint: "请记录真实处理结果，提交后主管可在挽回进度中查看。",
+      confirm: "提交挽回结果",
+    };
+  }
+  return {
+    title: "提交任务执行结果",
+    label: "执行结果（必填）",
+    placeholder: "请填写已经完成的具体事项和结果",
+    hint: "提交后主管可在任务台账中查看执行反馈。",
+    confirm: "提交执行结果",
+  };
+}
+
+function openTaskActionDialog(taskId, taskType, status) {
+  const task = (state.data?.items || []).find((item) => item.task_id === taskId);
+  if (!task) throw new Error("任务已变化，请刷新后重试。");
+  const copy = taskActionCopy(taskType, status);
+  state.pendingAction = { taskId, taskType, status };
+  $("taskActionTitle").textContent = copy.title;
+  $("taskActionContext").textContent = task.customer_id
+    ? `${task.parent_name} · ${task.student_grade}${task.intent_subject}｜${task.title}`
+    : task.title;
+  $("taskActionNotesLabel").textContent = copy.label;
+  $("taskActionNotes").value = "";
+  $("taskActionNotes").placeholder = copy.placeholder;
+  $("taskActionHint").textContent = copy.hint;
+  $("taskActionError").textContent = "";
+  $("confirmTaskActionBtn").textContent = copy.confirm;
+  $("taskActionDialog").showModal();
+  $("taskActionNotes").focus();
+}
+
+function closeTaskActionDialog() {
+  state.pendingAction = null;
+  $("taskActionDialog").close();
+}
+
+async function submitTaskAction() {
+  const action = state.pendingAction;
+  if (!action) return;
+  const notes = $("taskActionNotes").value.trim();
+  const notesRequired = action.status === "resolved";
+  if (notesRequired && !notes) {
+    $("taskActionError").textContent = action.taskType === "appointment_recovery"
+      ? "完成邀约挽回时请填写处理结果。"
+      : "完成主管下发任务时请填写执行结果。";
+    return;
+  }
   const resumeAt = new Date();
-  resumeAt.setDate(resumeAt.getDate() + 1);
-  resumeAt.setHours(9, 0, 0, 0);
-  await api(`/api/v1/tasks/${encodeURIComponent(taskId)}/resolve`, {
-    method: "POST",
-    body: JSON.stringify({
-      status: "deferred",
-      notes: notes.trim() || null,
-      resume_at: resumeAt.toISOString(),
-    }),
-  });
-  toast("任务已放到明天 09:00 后再提醒。");
-  await loadTasks();
+  if (action.status === "deferred") {
+    resumeAt.setDate(resumeAt.getDate() + 1);
+    resumeAt.setHours(9, 0, 0, 0);
+  }
+  const button = $("confirmTaskActionBtn");
+  button.disabled = true;
+  try {
+    await api(`/api/v1/tasks/${encodeURIComponent(action.taskId)}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({
+        status: action.status,
+        notes: notes || null,
+        resume_at: action.status === "deferred" ? resumeAt.toISOString() : null,
+      }),
+    });
+    closeTaskActionDialog();
+    toast(
+      action.status === "deferred"
+        ? "任务已放到明天 09:00 后再提醒。"
+        : action.taskType === "appointment_recovery"
+          ? "邀约挽回已完成，主管可查看处理结果。"
+          : "执行结果已提交，主管可在任务台账查看。",
+    );
+    await loadTasks();
+  } catch (error) {
+    $("taskActionError").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function loadTasks() {
@@ -206,6 +258,12 @@ async function loadTasks() {
 }
 
 $("refreshBtn").addEventListener("click", () => loadTasks().catch((error) => toast(error.message)));
+$("closeTaskActionBtn").addEventListener("click", closeTaskActionDialog);
+$("cancelTaskActionBtn").addEventListener("click", closeTaskActionDialog);
+$("confirmTaskActionBtn").addEventListener("click", submitTaskAction);
+$("taskActionDialog").addEventListener("cancel", () => {
+  state.pendingAction = null;
+});
 document.querySelectorAll(".filter-btn").forEach((button) => {
   button.addEventListener("click", () => {
     document.querySelectorAll(".filter-btn").forEach((item) => item.classList.remove("active"));
