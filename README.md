@@ -21,19 +21,19 @@
 - 产品内知识库维护与推荐
 
 ## 本地开发
-1. 复制 `.env.example` 为 `.env`
-2. 创建虚拟环境：`D:\psychopy\python.exe -m venv .venv`
-3. 安装依赖：`.\.venv\Scripts\python.exe -m pip install -r requirements.txt`
-4. 本地演示可先使用默认 SQLite：`.\.venv\Scripts\python.exe -m app.scripts.create_tables`
-5. 创建演示用户：`.\.venv\Scripts\python.exe -m app.scripts.seed_demo_data`
-6. 启动服务：`.\start_dev.ps1`
+1. 如需覆盖默认配置，复制 `.env.example` 为 `.env`；仅做本地 SQLite 演示时可以不创建 `.env`
+2. 创建虚拟环境：Windows 执行 `python -m venv .venv`；macOS/Linux 执行 `python3 -m venv .venv`
+3. 安装依赖：Windows 执行 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`；macOS/Linux 执行 `.venv/bin/python -m pip install -r requirements.txt`
+4. 本地演示可先使用默认 SQLite：Windows 执行 `.\.venv\Scripts\python.exe -m app.scripts.create_tables`；macOS/Linux 执行 `.venv/bin/python -m app.scripts.create_tables`
+5. 创建演示用户：Windows 执行 `.\.venv\Scripts\python.exe -m app.scripts.seed_demo_data`；macOS/Linux 执行 `.venv/bin/python -m app.scripts.seed_demo_data`
+6. 启动服务：Windows 执行 `.\start_dev.ps1`；macOS/Linux 执行 `./start_dev.sh`
 7. 打开展示页：`http://127.0.0.1:8000/demo`
 8. 打开客户池：`http://127.0.0.1:8000/customer-pool`
 9. 打开跟进日历：`http://127.0.0.1:8000/followup-calendar`
 10. 从客户池或今日回访提示板进入独立跟进页，也可以直接访问：`http://127.0.0.1:8000/followup-workbench`
 11. 打开知识库维护页：`http://127.0.0.1:8000/knowledge-admin`
 12. 打开员工账号管理页：`http://127.0.0.1:8000/user-admin`
-13. 从结构化 Markdown 导入知识库种子数据：`.\.venv\Scripts\python.exe -m app.scripts.seed_knowledge_data`
+13. 从结构化 Markdown 导入知识库种子数据：Windows 执行 `.\.venv\Scripts\python.exe -m app.scripts.seed_knowledge_data`；macOS/Linux 执行 `.venv/bin/python -m app.scripts.seed_knowledge_data`
 
 ## 演示账号
 - 手机号：`13800000000`
@@ -67,11 +67,19 @@
 
 运行：
 
+Windows：
+
 ```powershell
 .\run_tests.cmd
 ```
 
-测试使用独立内存数据库，不会修改 `local.db`。当前 40 项测试覆盖数据库备份、校验、恢复和损坏拒绝，客户 Excel/CSV 导入与安全撤回，AI 模型回退，知识业务闭环，系统状态与关键操作审计，以及管理权限、客户资料、主管任务、飞书通知、知识效果和页面资源契约。
+macOS/Linux：
+
+```bash
+./run_tests.sh
+```
+
+测试使用独立内存数据库，不会修改 `local.db`。当前 59 项测试覆盖完整转化旅程、数据库备份与恢复、客户导入与安全撤回、AI 模型回退、知识业务闭环、系统状态与关键操作审计，以及管理权限、客户资料、主管任务、飞书通知、知识效果和页面资源契约。
 
 管理员系统检查接口：`GET /api/v1/system/status`。关键操作和未处理错误可分别通过 `/api/v1/system/audit-logs`、`/api/v1/system/errors` 查询。
 
