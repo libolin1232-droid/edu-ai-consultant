@@ -381,6 +381,24 @@
   resize: vertical;
 }
 
+.outcome-form-hint,
+.outcome-form-error {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.outcome-form-hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.outcome-form-error {
+  min-height: 20px;
+  color: #a74439;
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .outcome-fields {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;

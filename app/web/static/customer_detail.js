@@ -389,6 +389,7 @@ function syncOutcomeFields() {
   $("lostFields").classList.toggle("hidden", status !== "lost");
   $("pausedFields").classList.toggle("hidden", status !== "paused");
   $("pauseUntil").required = status === "paused";
+  $("outcomeFormError").textContent = "";
 }
 
 function fillOutcomeForm() {
@@ -406,6 +407,7 @@ function fillOutcomeForm() {
 
 function openOutcome() {
   fillOutcomeForm();
+  $("outcomeFormError").textContent = "";
   const actionLabel = state.outcome ? "修改客户结果" : "登记客户结果";
   $("outcomeTitle").textContent = state.customer ? `${actionLabel} · ${state.customer.parent_name}` : actionLabel;
   $("outcomeDialog").showModal();
@@ -419,20 +421,22 @@ async function saveOutcome(event) {
   event.preventDefault();
   const status = $("outcomeStatus").value;
   if (status === "won" && !$("courseName").value.trim()) {
-    toast("登记成交结果时，请填写课程或产品名称。");
+    $("outcomeFormError").textContent = "登记成交结果时，请填写课程或产品名称。";
     $("courseName").focus();
     return;
   }
   if (status === "lost" && !$("lossReason").value.trim()) {
-    toast("登记流失结果时，请填写流失原因。");
+    $("outcomeFormError").textContent = "登记流失结果时，请填写流失原因。";
     $("lossReason").focus();
     return;
   }
   if (status === "paused" && !$("pauseUntil").value) {
-    toast("登记暂缓结果时，请选择建议恢复日期。");
+    $("outcomeFormError").textContent = "登记暂缓结果时，请选择建议恢复日期。";
     $("pauseUntil").focus();
     return;
   }
+
+  $("outcomeFormError").textContent = "";
 
   const saveButton = $("saveOutcomeBtn");
   saveButton.disabled = true;
@@ -455,6 +459,7 @@ async function saveOutcome(event) {
     await loadPage();
     toast("客户结果已保存，阶段、任务和经营复盘已同步。");
   } catch (error) {
+    $("outcomeFormError").textContent = error.message;
     toast(error.message);
   } finally {
     saveButton.disabled = false;

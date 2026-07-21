@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>客户详情</title>
     <link rel="stylesheet" href="/static/dashboard.css" />
-    <link rel="stylesheet" href="/static/customer_detail.css?v=customer-list-unified-20260716" />
+    <link rel="stylesheet" href="/static/customer_detail.css?v=outcome-feedback-20260721" />
   </head>
   <body>
     <main class="detail-page">
@@ -52,7 +52,7 @@
           <header>
             <div>
               <p class="eyebrow">Result</p>
-              <h2>成交/流失结果</h2>
+              <h2>成交/流失/暂缓结果</h2>
             </div>
             <div class="profile-header-actions">
               <button id="openReactivationBtn" class="ghost hidden" type="button">重新激活</button>
@@ -86,7 +86,7 @@
       </section>
 
       <dialog id="outcomeDialog" class="outcome-dialog">
-        <form id="outcomeForm" method="dialog">
+        <form id="outcomeForm" method="dialog" novalidate>
           <header>
             <div>
               <p class="eyebrow">Conversion Result</p>
@@ -114,6 +114,8 @@
             <label>建议恢复日期<input id="pauseUntil" type="date" /></label>
           </div>
           <label>补充说明<textarea id="outcomeNotes" placeholder="记录关键背景、后续注意事项"></textarea></label>
+          <p class="outcome-form-hint">保存后会同步更新客户阶段、相关任务和经营复盘数据。</p>
+          <p id="outcomeFormError" class="outcome-form-error" aria-live="polite"></p>
           <div class="dialog-actions">
             <button id="cancelOutcomeBtn" class="ghost" type="button">取消</button>
             <button id="saveOutcomeBtn" type="submit">保存客户结果</button>
@@ -198,6 +200,6 @@
       <p class="toast" id="toast"></p>
     </main>
     <script src="/static/app_shared.js?v=20260715"></script>
-    <script src="/static/customer_detail.js?v=customer-transfer-20260716"></script>
+    <script src="/static/customer_detail.js?v=outcome-feedback-20260721"></script>
   </body>
 </html>
