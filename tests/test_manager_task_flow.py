@@ -201,6 +201,8 @@ class ManagerTaskFlowTestCase(unittest.TestCase):
         self.assertIn('id="capabilityIssueList"', html)
         self.assertIn("/api/v1/tasks/manual?limit=200", manager_js)
         self.assertIn("/api/v1/dashboard/capability-issues", manager_js)
+        self.assertIn("当前成交/流失", html)
+        self.assertIn("当前成交 / 当前流失", manager_js)
         self.assertIn('taskType === "appointment_recovery"', task_js)
         self.assertIn("提交任务执行结果", task_js)
         self.assertNotIn("window.prompt", task_js)

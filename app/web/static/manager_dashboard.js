@@ -431,7 +431,7 @@ function renderRows() {
           <td>
             <div class="mini-stat">
               <strong>${item.won_customers} / ${item.lost_customers}</strong>
-              <span>成交 / 流失</span>
+              <span>当前成交 / 当前流失</span>
             </div>
           </td>
           <td>
