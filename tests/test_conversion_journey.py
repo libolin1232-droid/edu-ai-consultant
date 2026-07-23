@@ -13,6 +13,7 @@ from app.db.base_class import Base
 from app.main import app
 from app.models.customer import Customer, CustomerStage, LeadSource
 from app.models.user import User, UserRole, UserStatus
+from app.services.dashboard_service import get_appointment_recovery_tracking
 
 
 class ConversionJourneyTestCase(unittest.TestCase):
@@ -429,6 +430,15 @@ class ConversionJourneyTestCase(unittest.TestCase):
             json={"status": "resolved", "notes": "Reason confirmed; arrange another visit."},
         )
         self.assertEqual(first_resolved.status_code, 200, first_resolved.text)
+        with self.session_factory() as db:
+            first_tracking = get_appointment_recovery_tracking(db)
+        self.assertEqual(first_tracking["pending"], 0)
+        self.assertEqual(first_tracking["resolved"], 1)
+        self.assertEqual(first_tracking["items"][0]["task_id"], first_task["task_id"])
+        self.assertEqual(
+            first_tracking["items"][0]["notes"],
+            "Reason confirmed; arrange another visit.",
+        )
 
         first_new_time = now + timedelta(days=1)
         first_reschedule = self.client.patch(
@@ -444,6 +454,11 @@ class ConversionJourneyTestCase(unittest.TestCase):
         second_task = next(item for item in self.customer_tasks() if item["task_type"] == "appointment_recovery")
         self.assertNotEqual(second_task["task_id"], first_task["task_id"])
         self.assertIn(f"appointment-recovery-{appointment_id}-rescheduled-", second_task["task_id"])
+        with self.session_factory() as db:
+            second_pending_tracking = get_appointment_recovery_tracking(db)
+        self.assertEqual(second_pending_tracking["pending"], 1)
+        self.assertEqual(second_pending_tracking["resolved"], 0)
+        self.assertEqual(second_pending_tracking["items"][0]["task_id"], second_task["task_id"])
 
         second_resolved = self.client.post(
             f"/api/v1/tasks/{second_task['task_id']}/resolve",
@@ -451,6 +466,11 @@ class ConversionJourneyTestCase(unittest.TestCase):
             json={"status": "resolved", "notes": "First reschedule handled."},
         )
         self.assertEqual(second_resolved.status_code, 200, second_resolved.text)
+        with self.session_factory() as db:
+            second_resolved_tracking = get_appointment_recovery_tracking(db)
+        self.assertEqual(second_resolved_tracking["pending"], 0)
+        self.assertEqual(second_resolved_tracking["resolved"], 1)
+        self.assertEqual(second_resolved_tracking["items"][0]["task_id"], second_task["task_id"])
 
         second_new_time = now + timedelta(days=3)
         second_reschedule = self.client.patch(

@@ -16,7 +16,7 @@ from app.models.manual_task import ManualTask, ManualTaskStatus
 from app.models.task_resolution import CustomerTaskResolution, TaskResolutionStatus
 from app.models.user import User, UserRole
 from app.services.data_quality_service import analyze_data_quality
-from app.services.task_service import build_task_center
+from app.services.task_service import appointment_recovery_task_id, build_task_center
 from app.services.knowledge_service import (
     analyze_knowledge_effectiveness,
     analyze_knowledge_gaps,
@@ -228,7 +228,7 @@ def get_appointment_recovery_tracking(db: Session) -> dict:
         )
         .order_by(CustomerAppointment.scheduled_at.desc())
     ).all()
-    task_ids = [f"appointment-recovery-{appointment.appointment_id}" for appointment, _, _ in rows]
+    task_ids = [appointment_recovery_task_id(appointment) for appointment, _, _ in rows]
     resolutions_by_task: dict[str, CustomerTaskResolution] = {}
     if task_ids:
         resolutions = db.scalars(
@@ -245,7 +245,7 @@ def get_appointment_recovery_tracking(db: Session) -> dict:
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     items = []
     for appointment, customer, consultant in rows:
-        task_id = f"appointment-recovery-{appointment.appointment_id}"
+        task_id = appointment_recovery_task_id(appointment)
         resolution = resolutions_by_task.get(task_id)
         tracking_status = "pending"
         if resolution and resolution.status == TaskResolutionStatus.RESOLVED:
