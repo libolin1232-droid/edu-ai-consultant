@@ -66,6 +66,7 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         db.add(self.published_item)
         db.commit()
         self.published_id = str(self.published_item.knowledge_id)
+        self.consultant_id = str(self.consultant.user_id)
         db.close()
 
         session_factory = self.session_factory
@@ -132,6 +133,54 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         visible = self.client.get(f"/api/v1/knowledge/{item_id}", headers=consultant_headers)
         self.assertEqual(visible.status_code, 200, visible.text)
         self.assertEqual(visible.json()["review_status"], "published")
+
+    def test_customer_owner_can_record_usage_for_manager_created_followup(self) -> None:
+        manager_headers = self.headers("13850000001", "manager-test")
+        consultant_headers = self.headers("13850000000", "consultant-test")
+        customer = self.client.post(
+            "/api/v1/customers",
+            headers=consultant_headers,
+            json={
+                "parent_name": "Owner Parent",
+                "student_name": "Owner Student",
+                "student_grade": "初一",
+                "intent_subject": "英语",
+                "lead_source": "ad_lead",
+                "phone": "13950000001",
+            },
+        )
+        self.assertEqual(customer.status_code, 201, customer.text)
+        customer_id = customer.json()["customer_id"]
+        now = datetime.now(timezone.utc)
+        followup = self.client.post(
+            "/api/v1/followups",
+            headers=manager_headers,
+            json={
+                "customer_id": customer_id,
+                "followup_time": now.isoformat(),
+                "channel": "phone",
+                "is_valid_contact": True,
+                "stage_at_followup": "first_contact",
+                "surface_feedback": "主管协助完成沟通记录。",
+                "primary_objection": "price_high",
+                "communication_summary": "家长希望了解英语学习方法。",
+                "next_action": "由客户负责人继续跟进",
+                "next_followup_at": (now + timedelta(days=1)).isoformat(),
+            },
+        )
+        self.assertEqual(followup.status_code, 201, followup.text)
+
+        usage = self.client.post(
+            f"/api/v1/knowledge/{self.published_id}/usage-events",
+            headers=consultant_headers,
+            json={
+                "event_type": "adopted",
+                "customer_id": customer_id,
+                "followup_id": followup.json()["followup_id"],
+            },
+        )
+        self.assertEqual(usage.status_code, 201, usage.text)
+        self.assertEqual(usage.json()["recorded_by"], self.consultant_id)
 
     def test_published_edit_returns_to_review_and_rejection_requires_notes(self) -> None:
         manager_headers = self.headers("13850000001", "manager-test")

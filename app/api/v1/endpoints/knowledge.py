@@ -401,6 +401,7 @@ def record_knowledge_usage(
         or item.review_status != KnowledgeReviewStatus.PUBLISHED
     ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active knowledge item not found.")
+    customer = None
     if payload.customer_id:
         customer = db.get(Customer, payload.customer_id)
         if not customer or customer.is_deleted:
@@ -411,8 +412,14 @@ def record_knowledge_usage(
         followup = db.get(CustomerFollowup, payload.followup_id)
         if not followup or (payload.customer_id and followup.customer_id != payload.customer_id):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Followup not found.")
-        if current_user.role == UserRole.CONSULTANT and followup.consultant_id != current_user.user_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Followup access denied.")
+        if current_user.role == UserRole.CONSULTANT:
+            followup_customer = customer or db.get(Customer, followup.customer_id)
+            if (
+                not followup_customer
+                or followup_customer.is_deleted
+                or followup_customer.owner_id != current_user.user_id
+            ):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Followup access denied.")
     if payload.suggestion_id:
         suggestion = db.get(AISuggestion, payload.suggestion_id)
         if not suggestion or (payload.customer_id and suggestion.customer_id != payload.customer_id):
