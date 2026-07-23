@@ -121,6 +121,7 @@ class ManagerTaskFlowTestCase(unittest.TestCase):
     def test_manager_assignment_feedback_and_ledger_flow(self) -> None:
         task = self.create_manual_task(datetime.now(timezone.utc) + timedelta(hours=2))
         task_id = f"manual-{task['task_id']}"
+        self.assertTrue(task["due_at"].endswith(("Z", "+00:00")), task["due_at"])
         consultant_headers = self.consultant_headers()
 
         task_center = self.client.get("/api/v1/tasks", headers=consultant_headers)
@@ -153,6 +154,11 @@ class ManagerTaskFlowTestCase(unittest.TestCase):
         self.assertEqual(body["items"][0]["notes"], feedback)
         self.assertEqual(body["items"][0]["assignee_name"], "Test Consultant")
         self.assertEqual(body["items"][0]["customer_id"], self.customer_id)
+        self.assertTrue(body["items"][0]["due_at"].endswith(("Z", "+00:00")), body["items"][0]["due_at"])
+        self.assertTrue(
+            body["items"][0]["completed_at"].endswith(("Z", "+00:00")),
+            body["items"][0]["completed_at"],
+        )
 
         task_center_after = self.client.get("/api/v1/tasks", headers=consultant_headers)
         remaining_ids = {item["task_id"] for item in task_center_after.json()["items"]}
@@ -205,6 +211,8 @@ class ManagerTaskFlowTestCase(unittest.TestCase):
         self.assertIn("当前成交 / 当前流失", manager_js)
         self.assertIn('taskType === "appointment_recovery"', task_js)
         self.assertIn("提交任务执行结果", task_js)
+        self.assertIn('manual_task: "主管任务"', task_js)
+        self.assertNotIn('manual_task: "杂项任务"', task_js)
         self.assertNotIn("window.prompt", task_js)
 
 

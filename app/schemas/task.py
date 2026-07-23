@@ -113,6 +113,13 @@ class ManualTaskResponse(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @field_validator("due_at", "completed_at", "deferred_until", "created_at", "updated_at")
+    @classmethod
+    def restore_manual_task_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
 
 class ManualTaskTrackingItem(BaseModel):
     task_id: UUID
@@ -137,6 +144,13 @@ class ManualTaskTrackingItem(BaseModel):
     is_overdue: bool = False
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("due_at", "completed_at", "deferred_until", "created_at", "updated_at")
+    @classmethod
+    def restore_tracking_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
 
 
 class ManualTaskTrackingResponse(BaseModel):

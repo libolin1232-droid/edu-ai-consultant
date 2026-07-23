@@ -80,7 +80,7 @@ function taskTypeLabel(type) {
     close_quote: "成交推进",
     pause_reactivation: "暂缓恢复",
     lost_reactivation: "流失重新激活",
-    manual_task: "杂项任务",
+    manual_task: "主管任务",
   };
   return labels[type] || type || "任务";
 }
