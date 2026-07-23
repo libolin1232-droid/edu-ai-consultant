@@ -4,13 +4,14 @@
 
 新对话开始时，可以先让 AI 阅读本文件夹，通常按下面顺序：
 
-1. `01_project_snapshot.md`
-2. `02_current_progress.md`
-3. `03_next_plan.md`
-4. `04_new_chat_prompt.md`
-5. `05_knowledge_base_plan.md`
-6. `06_new_computer_handoff_manual.md`
-7. `knowledge-base/README.md`
+1. `07_remote_handoff_2026-07-23.md`（跨设备接管时优先）
+2. `01_project_snapshot.md`
+3. `02_current_progress.md`
+4. `03_next_plan.md`
+5. `04_new_chat_prompt.md`
+6. `05_knowledge_base_plan.md`
+7. `06_new_computer_handoff_manual.md`（较早的整包迁移历史说明）
+8. `knowledge-base/README.md`
 
 持续功能盘点与最终交付清单：
 

@@ -12,12 +12,13 @@
 
 如果上下文不足、新开对话、或需要快速恢复项目现场，请先阅读：
 
-1. `D:\教培ai项目\context-pack\README.md`
-2. `D:\教培ai项目\context-pack\01_project_snapshot.md`
-3. `D:\教培ai项目\context-pack\02_current_progress.md`
-4. `D:\教培ai项目\context-pack\03_next_plan.md`
-5. `D:\教培ai项目\context-pack\04_new_chat_prompt.md`
-6. `D:\教培ai项目\context-pack\05_knowledge_base_plan.md`
+1. `context-pack/07_remote_handoff_2026-07-23.md`（从 GitHub 换设备接管时优先）
+2. `context-pack/README.md`
+3. `context-pack/01_project_snapshot.md`
+4. `context-pack/02_current_progress.md`
+5. `context-pack/03_next_plan.md`
+6. `context-pack/04_new_chat_prompt.md`
+7. `context-pack/05_knowledge_base_plan.md`
 
 然后再根据具体任务阅读 `docs`、`standards` 和代码文件。
 
