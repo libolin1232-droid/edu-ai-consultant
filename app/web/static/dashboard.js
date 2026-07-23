@@ -452,7 +452,10 @@ function dataQualityAction(issue) {
     };
   }
   if (issue.issue_type === "missing_summary") {
-    return { href: `/customer-detail?customerId=${issue.customer_id}`, label: "核对跟进记录" };
+    return {
+      href: `/followup-workbench?customerId=${issue.customer_id}`,
+      label: "进入跟进修复",
+    };
   }
   return { href: `/followup-workbench?customerId=${issue.customer_id}`, label: "进入跟进处理" };
 }

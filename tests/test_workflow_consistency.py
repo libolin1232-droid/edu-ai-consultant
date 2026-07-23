@@ -341,6 +341,7 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         task_center_js = self.client.get("/static/task_center.js").content.decode("utf-8")
         task_center_html = self.client.get("/task-center").content.decode("utf-8")
         dashboard_js = self.client.get("/static/dashboard.js").content.decode("utf-8")
+        manager_dashboard_js = self.client.get("/static/manager_dashboard.js").content.decode("utf-8")
         self.assertIn('$("pauseUntil").required = status === "paused"', detail_js)
         self.assertIn("建议恢复日期", detail_js)
         self.assertIn('$("outcomeFormError").textContent = "登记暂缓结果时，请选择建议恢复日期。"', detail_js)
@@ -361,6 +362,13 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertNotIn("state.selectedCustomerId = selectedTask.customer_id", dashboard_js)
         self.assertIn("const taskTotal = state.taskCenter?.total ?? tasks.length", dashboard_js)
         self.assertNotIn(".slice(0, 10)", dashboard_js)
+        for data_quality_script in [dashboard_js, manager_dashboard_js]:
+            self.assertIn(
+                "href: `/followup-workbench?customerId=${issue.customer_id}`",
+                data_quality_script,
+            )
+            self.assertIn('label: "进入跟进修复"', data_quality_script)
+            self.assertNotIn('label: "核对跟进记录"', data_quality_script)
         for script_path in [
             "/static/dashboard.js",
             "/static/task_center.js",
