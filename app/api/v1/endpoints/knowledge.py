@@ -40,6 +40,7 @@ from app.schemas.knowledge import (
     KnowledgeVersionRestoreRequest,
     KnowledgeVersionRestoreResponse,
 )
+from app.services.demo_data_guard import DemoDataDisabledError
 from app.services.knowledge_import_service import apply_seed_import, preview_seed_import
 from app.services.knowledge_file_import_service import apply_file_import, preview_file_import
 from app.services.knowledge_import_template_service import build_import_template
@@ -66,7 +67,6 @@ from app.services.knowledge_version_service import (
     list_knowledge_versions,
     restore_knowledge_version,
 )
-from app.models.customer import Customer
 from app.services.customer_feature_readiness_service import analyze_customer_feature_readiness
 
 router = APIRouter()
@@ -189,7 +189,11 @@ def preview_seed_knowledge_import(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_manager_or_admin),
 ) -> KnowledgeImportPreviewResponse:
-    return KnowledgeImportPreviewResponse(**preview_seed_import(db=db))
+    try:
+        report = preview_seed_import(db=db)
+    except DemoDataDisabledError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    return KnowledgeImportPreviewResponse(**report)
 
 
 @router.get("/import/template")
@@ -210,7 +214,11 @@ def apply_seed_knowledge_import(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_manager_or_admin),
 ) -> KnowledgeImportApplyResponse:
-    return KnowledgeImportApplyResponse(**apply_seed_import(db=db, imported_by=current_user.user_id))
+    try:
+        result = apply_seed_import(db=db, imported_by=current_user.user_id)
+    except DemoDataDisabledError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    return KnowledgeImportApplyResponse(**result)
 
 
 @router.post("/import/file-preview", response_model=KnowledgeImportPreviewResponse)

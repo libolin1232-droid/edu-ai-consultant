@@ -1,9 +1,9 @@
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from uuid import UUID
-
+from app.services.demo_data_guard import ensure_demo_data_allowed
 from app.services.knowledge_import_common import (
     apply_pending_import,
     build_import_preview,
@@ -13,10 +13,12 @@ from app.services.knowledge_seed_loader import load_seed_items
 
 
 def preview_seed_import(db: Session) -> dict[str, Any]:
+    ensure_demo_data_allowed()
     return build_import_preview(classify_import_payloads(db, load_seed_items()))
 
 
 def apply_seed_import(db: Session, imported_by: UUID) -> dict[str, int | UUID | None]:
+    ensure_demo_data_allowed()
     payloads = load_seed_items()
     return apply_pending_import(
         db=db,

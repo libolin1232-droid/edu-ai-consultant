@@ -3,6 +3,7 @@ from sqlalchemy import select
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models.user import User, UserRole, UserStatus
+from app.services.demo_data_guard import ensure_demo_data_allowed
 
 
 DEMO_ACCOUNTS = [
@@ -42,6 +43,7 @@ DEMO_ACCOUNTS = [
 
 
 def main() -> None:
+    ensure_demo_data_allowed()
     db = SessionLocal()
     try:
         for account in DEMO_ACCOUNTS:
