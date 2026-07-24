@@ -286,6 +286,42 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.result-actions button {
+  min-height: 40px;
+}
+
+#arrivedBtn {
+  flex: 1 1 136px;
+}
+
+#completedBtn {
+  flex: 1 1 136px;
+  color: #ffffff;
+  background: var(--blue);
+}
+
+#completedBtn:hover {
+  background: #164f77;
+}
+
+#rescheduleBtn {
+  color: #8b5b12;
+  background: #fff3d8;
+}
+
+#noShowBtn,
+#cancelBtn {
+  color: #9b3f35;
+  background: #fff0ee;
+}
+
+#noShowBtn:hover,
+#cancelBtn:hover {
+  background: #ffe2dc;
 }
 
 @media (max-width: 900px) {

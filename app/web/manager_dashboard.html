@@ -54,7 +54,14 @@
         </article>
       </section>
 
-      <section class="manager-operating-grid">
+      <nav class="manager-section-switch" aria-label="主管看板分区">
+        <a href="#managerOperating">经营概览</a>
+        <a href="#managerQuality">质量整改</a>
+        <a href="#managerCoaching">团队辅导</a>
+        <a href="#managerAssignment">任务下发</a>
+      </nav>
+
+      <section id="managerOperating" class="manager-operating-grid">
         <article class="panel operating-panel">
           <header>
             <div><p class="eyebrow">This Week</p><h2>团队本周邀约结果</h2></div>
@@ -114,7 +121,7 @@
         </div>
       </section>
 
-      <section class="panel data-quality-panel">
+      <section id="managerQuality" class="panel data-quality-panel">
         <header>
           <div>
             <p class="eyebrow">Data Quality</p>
@@ -142,7 +149,7 @@
         </div>
       </section>
 
-      <section class="panel capability-panel">
+      <section id="managerCoaching" class="panel capability-panel">
         <header>
           <div>
             <p class="eyebrow">Coaching Signals</p>
@@ -163,7 +170,7 @@
         </div>
       </section>
 
-      <section class="panel assignment-panel">
+      <section id="managerAssignment" class="panel assignment-panel">
         <header>
           <div>
             <p class="eyebrow">Assign Task</p>
@@ -259,6 +266,7 @@
 
       <p class="toast" id="toast"></p>
     </main>
+    <script src="/static/role_navigation.js?v=global-nav-20260724"></script>
     <script src="/static/manager_dashboard.js?v=current-outcome-labels-20260723"></script>
   </body>
 </html>

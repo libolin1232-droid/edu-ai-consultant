@@ -23,6 +23,69 @@ body {
   background: #f3f6f4;
 }
 
+.global-app-nav {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 28px;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.global-app-brand {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  align-items: center;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.global-app-brand span {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: #ffffff;
+  background: var(--green);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.global-app-brand strong {
+  white-space: nowrap;
+}
+
+.global-app-links {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.global-app-links a {
+  flex: 0 0 auto;
+  border-radius: 8px;
+  padding: 8px 11px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.global-app-links a:hover,
+.global-app-links a:focus-visible,
+.global-app-links a.active {
+  color: var(--green);
+  background: var(--green-2);
+  outline: none;
+}
+
 button,
 input,
 select,
@@ -388,6 +451,42 @@ label {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.top-actions a,
+.top-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 13px;
+  color: var(--green);
+  background: var(--green-2);
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+.top-actions a:hover,
+.top-actions a:focus-visible,
+.top-actions button:hover,
+.top-actions button:focus-visible {
+  border-color: var(--green);
+  color: var(--green);
+  background: #eef8f2;
+  outline: none;
+}
+
+.top-actions button {
+  box-shadow: none;
+  transform: none;
+}
+
+.top-actions button:hover {
+  box-shadow: none;
+  transform: none;
 }
 
 .eyebrow {

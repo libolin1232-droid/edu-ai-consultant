@@ -27,6 +27,7 @@ context-pack/source-materials/*
 .vscode/
 
 # Logs and caches
+*.log
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
