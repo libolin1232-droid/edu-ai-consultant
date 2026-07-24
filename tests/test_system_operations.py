@@ -205,6 +205,16 @@ class SystemOperationsTestCase(unittest.TestCase):
         )
         validate_runtime_config(safe)
 
+        unsafe_prod_alias = Settings(
+            _env_file=None,
+            app_env="prod",
+            app_debug=True,
+            secret_key="change-me",
+            database_url="sqlite:///./production.db",
+        )
+        with self.assertRaises(RuntimeError):
+            validate_runtime_config(unsafe_prod_alias)
+
     def test_unhandled_error_returns_trackable_id_without_exception_text(self) -> None:
         isolated_app = FastAPI()
         install_request_context_middleware(isolated_app)

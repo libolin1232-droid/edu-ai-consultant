@@ -22,7 +22,7 @@ class RuntimeIssue:
 
 
 def collect_runtime_issues(config: Settings) -> list[RuntimeIssue]:
-    production = config.app_env.strip().lower() == "production"
+    production = config.app_env.strip().lower() in {"production", "prod"}
     unsafe_status = "error" if production else "warning"
     issues: list[RuntimeIssue] = []
 
