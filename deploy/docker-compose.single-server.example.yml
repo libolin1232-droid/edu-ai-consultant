@@ -1,0 +1,71 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:?POSTGRES_USER is required}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+      POSTGRES_DB: "${POSTGRES_DB:?POSTGRES_DB is required}"
+      POSTGRES_INITDB_ARGS: "--data-checksums --encoding=UTF8"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    stop_grace_period: 1m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  web:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: "${APP_ENV:?APP_ENV is required}"
+      APP_DEBUG: "${APP_DEBUG:?APP_DEBUG is required}"
+      SECRET_KEY: "${SECRET_KEY:?SECRET_KEY is required}"
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
+      FEISHU_NOTIFICATION_MODE: "${FEISHU_NOTIFICATION_MODE:?FEISHU_NOTIFICATION_MODE is required}"
+      AI_MODEL_PROVIDER: "${AI_MODEL_PROVIDER:?AI_MODEL_PROVIDER is required}"
+      PORT: "${PORT:-8000}"
+      WEB_CONCURRENCY: "${WEB_CONCURRENCY:-1}"
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-172.16.0.0/12}"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  maintenance:
+    image: postgres:17-alpine
+    profiles:
+      - maintenance
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:?POSTGRES_USER is required}"
+      POSTGRES_DB: "${POSTGRES_DB:?POSTGRES_DB is required}"
+      PGPASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ../backups/postgresql:/backups
+      - ./scripts/backup_single_server.sh:/maintenance/backup_single_server.sh:ro
+    entrypoint:
+      - /bin/sh
+      - /maintenance/backup_single_server.sh
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres_data:

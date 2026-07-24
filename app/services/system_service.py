@@ -12,6 +12,15 @@ from app.models.system import OperationAuditLog, SystemErrorLog
 
 logger = logging.getLogger(__name__)
 
+PLACEHOLDER_SECRET_MARKERS = (
+    "change-me",
+    "replace-with",
+    "replace_",
+    "replace-",
+    "your-secret",
+    "example-secret",
+)
+
 
 @dataclass(frozen=True)
 class RuntimeIssue:
@@ -21,12 +30,19 @@ class RuntimeIssue:
     message: str
 
 
+def is_obvious_placeholder_secret(value: str) -> bool:
+    normalized = value.strip().lower()
+    return not normalized or any(
+        marker in normalized for marker in PLACEHOLDER_SECRET_MARKERS
+    )
+
+
 def collect_runtime_issues(config: Settings) -> list[RuntimeIssue]:
     production = config.app_env.strip().lower() in {"production", "prod"}
     unsafe_status = "error" if production else "warning"
     issues: list[RuntimeIssue] = []
 
-    if config.secret_key == "change-me" or len(config.secret_key) < 32:
+    if len(config.secret_key) < 32 or is_obvious_placeholder_secret(config.secret_key):
         issues.append(
             RuntimeIssue(
                 code="default_secret",
