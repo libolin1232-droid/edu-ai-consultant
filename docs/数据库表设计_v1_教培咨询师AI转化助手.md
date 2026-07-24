@@ -439,6 +439,27 @@ MVP 建议至少包含以下 8 张核心表：
 - `is_deleted` 用于软删除，避免误删知识资产。
 - `source_file` 用于追溯条目来自哪一批整理资料。
 
+### 4.5.2 `knowledge_item_versions` 知识版本历史表（当前已实现）
+
+用途：以只追加方式保存知识条目的业务快照，支持追溯修改来源和安全恢复误改内容。
+
+已实现字段：
+- `version_id` UUID PK
+- `knowledge_id` UUID NOT NULL FK -> knowledge_items.knowledge_id
+- `version_number` INTEGER NOT NULL
+- `change_type` VARCHAR(40) NOT NULL
+- `changed_by` UUID NOT NULL FK -> users.user_id
+- `snapshot` JSON NOT NULL
+- `change_notes` TEXT NULL
+- `created_at` TIMESTAMP NOT NULL
+
+约束与规则：
+- `knowledge_id + version_number` 唯一，同一条知识按 1、2、3 递增。
+- 新建、编辑、启停、审核、发布、归档、删除和恢复都会追加版本，不覆盖旧记录。
+- 历史数据首次发生变更时先补一份 `baseline` 快照，避免升级前内容无法追溯。
+- 恢复仅复制历史业务内容到当前条目；恢复后状态强制为 `pending_review`、`is_active=false`，审核人与发布时间清空。
+- 恢复操作同时写入新版本和操作审计；重新审核发布前，咨询师和 AI 均不能使用该知识。
+
 ### 4.6 `followup_knowledge_links` 跟进与语料关联表
 用途：记录某次跟进推荐了哪些语料，便于分析“什么语料更有用”。
 

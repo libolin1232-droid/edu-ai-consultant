@@ -20,8 +20,10 @@ from app.models.knowledge import (
     KnowledgeImportBatchStatus,
     KnowledgeItem,
     KnowledgeItemType,
+    KnowledgeItemVersion,
     KnowledgeReviewStatus,
 )
+from app.models.system import OperationAuditLog
 from app.models.user import User, UserRole, UserStatus
 from app.scripts.seed_knowledge_data import queue_seed_import
 
@@ -206,6 +208,116 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         )
         self.assertEqual(changes.status_code, 200, changes.text)
         self.assertEqual(changes.json()["review_status"], "changes_requested")
+
+    def test_version_history_and_safe_restore_require_review_before_reuse(self) -> None:
+        manager_headers = self.headers("13850000001", "manager-test")
+        consultant_headers = self.headers("13850000000", "consultant-test")
+        created = self.client.post(
+            "/api/v1/knowledge",
+            headers=manager_headers,
+            json={
+                "item_type": "sales",
+                "title": "Versioned objection guidance",
+                "category": "objection",
+                "content": "Original reviewed content.",
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        knowledge_id = created.json()["knowledge_id"]
+
+        versions = self.client.get(
+            f"/api/v1/knowledge/{knowledge_id}/versions",
+            headers=manager_headers,
+        )
+        self.assertEqual(versions.status_code, 200, versions.text)
+        self.assertEqual(len(versions.json()), 1)
+        self.assertEqual(versions.json()[0]["change_type"], "created")
+        self.assertEqual(versions.json()[0]["snapshot"]["content"], "Original reviewed content.")
+        denied = self.client.get(
+            f"/api/v1/knowledge/{knowledge_id}/versions",
+            headers=consultant_headers,
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        approved = self.client.post(
+            f"/api/v1/knowledge/review/{knowledge_id}/decision",
+            headers=manager_headers,
+            json={"decision": "approve", "notes": "Initial review passed."},
+        )
+        self.assertEqual(approved.status_code, 200, approved.text)
+        published = self.client.post(
+            "/api/v1/knowledge/review/publish",
+            headers=manager_headers,
+            json={"knowledge_ids": [knowledge_id]},
+        )
+        self.assertEqual(published.json()["published"], 1)
+        edited = self.client.patch(
+            f"/api/v1/knowledge/{knowledge_id}",
+            headers=manager_headers,
+            json={"content": "Later content that should be replaced."},
+        )
+        self.assertEqual(edited.status_code, 200, edited.text)
+
+        history = self.client.get(
+            f"/api/v1/knowledge/{knowledge_id}/versions",
+            headers=manager_headers,
+        ).json()
+        self.assertEqual(
+            [version["change_type"] for version in reversed(history)],
+            ["created", "review_approve", "published", "edited"],
+        )
+
+        empty_reason = self.client.post(
+            f"/api/v1/knowledge/{knowledge_id}/versions/1/restore",
+            headers=manager_headers,
+            json={"reason": ""},
+        )
+        self.assertEqual(empty_reason.status_code, 422)
+        restored = self.client.post(
+            f"/api/v1/knowledge/{knowledge_id}/versions/1/restore",
+            headers=manager_headers,
+            json={"reason": "恢复审核通过前的原始内容并重新核对。"},
+        )
+        self.assertEqual(restored.status_code, 200, restored.text)
+        restored_body = restored.json()
+        self.assertEqual(restored_body["restored_from_version"], 1)
+        self.assertEqual(restored_body["new_version_number"], 5)
+        self.assertEqual(restored_body["item"]["content"], "Original reviewed content.")
+        self.assertEqual(restored_body["item"]["review_status"], "pending_review")
+        self.assertFalse(restored_body["item"]["is_active"])
+
+        hidden_from_consultant = self.client.get(
+            f"/api/v1/knowledge/{knowledge_id}",
+            headers=consultant_headers,
+        )
+        self.assertEqual(hidden_from_consultant.status_code, 404)
+        missing_version = self.client.post(
+            f"/api/v1/knowledge/{knowledge_id}/versions/999/restore",
+            headers=manager_headers,
+            json={"reason": "测试不存在的版本。"},
+        )
+        self.assertEqual(missing_version.status_code, 404)
+
+        db = self.session_factory()
+        stored_versions = list(
+            db.scalars(
+                select(KnowledgeItemVersion)
+                .where(KnowledgeItemVersion.knowledge_id == UUID(knowledge_id))
+                .order_by(KnowledgeItemVersion.version_number)
+            ).all()
+        )
+        self.assertEqual(len(stored_versions), 5)
+        self.assertEqual(stored_versions[-1].change_type, "restored")
+        self.assertEqual(stored_versions[-1].change_notes, "恢复审核通过前的原始内容并重新核对。")
+        audit = db.scalar(
+            select(OperationAuditLog).where(
+                OperationAuditLog.action == "knowledge.restore_version",
+                OperationAuditLog.entity_id == knowledge_id,
+            )
+        )
+        self.assertIsNotNone(audit)
+        self.assertEqual(audit.details["restored_from_version"], 1)
+        db.close()
 
     def test_import_batch_can_partially_publish_and_revert_without_deleting_history(self) -> None:
         manager_headers = self.headers("13850000001", "manager-test")

@@ -5,7 +5,7 @@ from app.models.customer import Customer, CustomerOwnerTransfer, CustomerStageLo
 from app.models.customer_import import CustomerImportBatch, CustomerImportRecord, CustomerImportedFollowup
 from app.models.conversion import CustomerConversionOutcome, CustomerConversionOutcomeHistory
 from app.models.followup import CustomerFollowup
-from app.models.knowledge import KnowledgeImportBatch, KnowledgeItem
+from app.models.knowledge import KnowledgeImportBatch, KnowledgeItem, KnowledgeItemVersion
 from app.models.knowledge_usage import KnowledgeUsageEvent
 from app.models.manual_task import ManualTask
 from app.models.notification import NotificationDelivery
@@ -28,6 +28,7 @@ __all__ = [
     "CustomerOwnerTransfer",
     "CustomerStageLog",
     "KnowledgeItem",
+    "KnowledgeItemVersion",
     "KnowledgeImportBatch",
     "KnowledgeUsageEvent",
     "ManualTask",

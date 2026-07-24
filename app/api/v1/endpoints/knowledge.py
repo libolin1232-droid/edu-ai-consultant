@@ -20,6 +20,7 @@ from app.schemas.knowledge import (
     KnowledgeItemCreate,
     KnowledgeItemResponse,
     KnowledgeItemUpdate,
+    KnowledgeItemVersionResponse,
     KnowledgeImportApplyResponse,
     KnowledgeImportBatchResponse,
     KnowledgeImportPreviewResponse,
@@ -36,6 +37,8 @@ from app.schemas.knowledge import (
     KnowledgeUsageSummaryResponse,
     KnowledgeEffectivenessResponse,
     ConsultantKnowledgePerformanceResponse,
+    KnowledgeVersionRestoreRequest,
+    KnowledgeVersionRestoreResponse,
 )
 from app.services.knowledge_import_service import apply_seed_import, preview_seed_import
 from app.services.knowledge_file_import_service import apply_file_import, preview_file_import
@@ -58,6 +61,10 @@ from app.services.knowledge_service import (
     analyze_knowledge_effectiveness,
     analyze_consultant_knowledge_performance,
     update_knowledge_item,
+)
+from app.services.knowledge_version_service import (
+    list_knowledge_versions,
+    restore_knowledge_version,
 )
 from app.models.customer import Customer
 from app.services.customer_feature_readiness_service import analyze_customer_feature_readiness
@@ -130,7 +137,11 @@ def create_knowledge(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_manager_or_admin),
 ) -> KnowledgeItemResponse:
-    item = create_knowledge_item(db=db, payload=payload)
+    item = create_knowledge_item(
+        db=db,
+        payload=payload,
+        created_by=current_user.user_id,
+    )
     return KnowledgeItemResponse.model_validate(item)
 
 
@@ -449,6 +460,53 @@ def get_knowledge(
     return KnowledgeItemResponse.model_validate(item)
 
 
+@router.get("/{knowledge_id}/versions", response_model=list[KnowledgeItemVersionResponse])
+def get_knowledge_versions(
+    knowledge_id: UUID,
+    limit: int = Query(default=100, ge=1, le=300),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> list[KnowledgeItemVersionResponse]:
+    item = db.get(KnowledgeItem, knowledge_id)
+    if not item or item.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge item not found.")
+    return [
+        KnowledgeItemVersionResponse.model_validate(version)
+        for version in list_knowledge_versions(db, knowledge_id=knowledge_id, limit=limit)
+    ]
+
+
+@router.post(
+    "/{knowledge_id}/versions/{version_number}/restore",
+    response_model=KnowledgeVersionRestoreResponse,
+)
+def restore_knowledge_item_version(
+    knowledge_id: UUID,
+    version_number: int,
+    payload: KnowledgeVersionRestoreRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_manager_or_admin),
+) -> KnowledgeVersionRestoreResponse:
+    item = db.get(KnowledgeItem, knowledge_id)
+    if not item or item.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge item not found.")
+    try:
+        restored_item, restored_version = restore_knowledge_version(
+            db,
+            item=item,
+            version_number=version_number,
+            restored_by=current_user.user_id,
+            reason=payload.reason,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return KnowledgeVersionRestoreResponse(
+        restored_from_version=version_number,
+        new_version_number=restored_version.version_number,
+        item=KnowledgeItemResponse.model_validate(restored_item),
+    )
+
+
 @router.patch("/{knowledge_id}", response_model=KnowledgeItemResponse)
 def update_knowledge(
     knowledge_id: UUID,
@@ -459,7 +517,12 @@ def update_knowledge(
     item = db.get(KnowledgeItem, knowledge_id)
     if not item or item.is_deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge item not found.")
-    updated = update_knowledge_item(db=db, item=item, payload=payload)
+    updated = update_knowledge_item(
+        db=db,
+        item=item,
+        payload=payload,
+        updated_by=current_user.user_id,
+    )
     return KnowledgeItemResponse.model_validate(updated)
 
 
@@ -472,4 +535,8 @@ def delete_knowledge(
     item = db.get(KnowledgeItem, knowledge_id)
     if not item or item.is_deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge item not found.")
-    soft_delete_knowledge_item(db=db, item=item)
+    soft_delete_knowledge_item(
+        db=db,
+        item=item,
+        deleted_by=current_user.user_id,
+    )

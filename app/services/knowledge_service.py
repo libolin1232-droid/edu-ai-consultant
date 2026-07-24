@@ -11,20 +11,55 @@ from app.models.knowledge import KnowledgeItem, KnowledgeItemType, KnowledgeRevi
 from app.models.knowledge_usage import KnowledgeUsageEvent, KnowledgeUsageEventType
 from app.models.user import User, UserRole
 from app.schemas.knowledge import KnowledgeItemCreate, KnowledgeItemUpdate, KnowledgeUsageEventCreate
+from app.services.knowledge_version_service import (
+    ensure_knowledge_baseline,
+    record_knowledge_version,
+)
+from app.services.system_service import add_audit_log
 
 
-def create_knowledge_item(db: Session, payload: KnowledgeItemCreate) -> KnowledgeItem:
+def create_knowledge_item(
+    db: Session,
+    payload: KnowledgeItemCreate,
+    *,
+    created_by: UUID,
+) -> KnowledgeItem:
     values = payload.model_dump()
     values["is_active"] = False
     item = KnowledgeItem(**values, review_status=KnowledgeReviewStatus.PENDING_REVIEW)
     db.add(item)
+    db.flush()
+    record_knowledge_version(
+        db,
+        item=item,
+        change_type="created",
+        changed_by=created_by,
+    )
+    add_audit_log(
+        db,
+        action="knowledge.create",
+        entity_type="knowledge_item",
+        entity_id=item.knowledge_id,
+        actor_id=created_by,
+        summary="新建知识条目",
+        details={"review_status": item.review_status.value},
+    )
     db.commit()
     db.refresh(item)
     return item
 
 
-def update_knowledge_item(db: Session, item: KnowledgeItem, payload: KnowledgeItemUpdate) -> KnowledgeItem:
+def update_knowledge_item(
+    db: Session,
+    item: KnowledgeItem,
+    payload: KnowledgeItemUpdate,
+    *,
+    updated_by: UUID,
+) -> KnowledgeItem:
     values = payload.model_dump(exclude_unset=True)
+    if not values:
+        return item
+    ensure_knowledge_baseline(db, item=item, changed_by=updated_by)
     if values.get("is_active") is True and item.review_status != KnowledgeReviewStatus.PUBLISHED:
         values["is_active"] = False
     substantive_fields = set(values) - {"is_active"}
@@ -37,15 +72,56 @@ def update_knowledge_item(db: Session, item: KnowledgeItem, payload: KnowledgeIt
         item.reviewed_by = None
         item.reviewed_at = None
     db.add(item)
+    change_type = "edited" if substantive_fields else "activation_changed"
+    version = record_knowledge_version(
+        db,
+        item=item,
+        change_type=change_type,
+        changed_by=updated_by,
+    )
+    add_audit_log(
+        db,
+        action="knowledge.update",
+        entity_type="knowledge_item",
+        entity_id=item.knowledge_id,
+        actor_id=updated_by,
+        summary="更新知识条目",
+        details={
+            "changed_fields": sorted(values),
+            "new_version_number": version.version_number,
+            "review_status": item.review_status.value,
+        },
+    )
     db.commit()
     db.refresh(item)
     return item
 
 
-def soft_delete_knowledge_item(db: Session, item: KnowledgeItem) -> None:
+def soft_delete_knowledge_item(
+    db: Session,
+    item: KnowledgeItem,
+    *,
+    deleted_by: UUID,
+) -> None:
+    ensure_knowledge_baseline(db, item=item, changed_by=deleted_by)
     item.is_deleted = True
     item.is_active = False
     db.add(item)
+    version = record_knowledge_version(
+        db,
+        item=item,
+        change_type="deleted",
+        changed_by=deleted_by,
+    )
+    add_audit_log(
+        db,
+        action="knowledge.delete",
+        entity_type="knowledge_item",
+        entity_id=item.knowledge_id,
+        actor_id=deleted_by,
+        summary="停用并删除知识条目",
+        details={"new_version_number": version.version_number},
+    )
     db.commit()
 
 

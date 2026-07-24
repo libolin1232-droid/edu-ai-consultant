@@ -10,6 +10,10 @@ from app.models.knowledge import (
     KnowledgeItem,
     KnowledgeReviewStatus,
 )
+from app.services.knowledge_version_service import (
+    ensure_knowledge_baseline,
+    record_knowledge_version,
+)
 from app.services.system_service import add_audit_log
 
 
@@ -81,12 +85,20 @@ def review_item(
         raise ValueError("Unsupported review decision.")
     if decision in {"request_changes", "reject"} and not (notes or "").strip():
         raise ValueError("Review notes are required for changes or rejection.")
+    ensure_knowledge_baseline(db, item=item, changed_by=reviewed_by)
     item.review_status = target
     item.review_notes = (notes or "").strip() or None
     item.reviewed_by = reviewed_by
     item.reviewed_at = datetime.now(timezone.utc)
     item.is_active = False
     db.add(item)
+    version = record_knowledge_version(
+        db,
+        item=item,
+        change_type=f"review_{decision}",
+        changed_by=reviewed_by,
+        change_notes=notes,
+    )
     add_audit_log(
         db,
         action="knowledge.review",
@@ -94,7 +106,11 @@ def review_item(
         entity_id=item.knowledge_id,
         actor_id=reviewed_by,
         summary="审核知识条目",
-        details={"decision": decision, "target_status": target.value},
+        details={
+            "decision": decision,
+            "target_status": target.value,
+            "new_version_number": version.version_number,
+        },
     )
     db.commit()
     db.refresh(item)
@@ -143,11 +159,18 @@ def publish_items(
     for item in items:
         if item.review_status != KnowledgeReviewStatus.APPROVED:
             continue
+        ensure_knowledge_baseline(db, item=item, changed_by=published_by)
         item.review_status = KnowledgeReviewStatus.PUBLISHED
         item.is_active = True
         item.published_by = published_by
         item.published_at = now
         db.add(item)
+        record_knowledge_version(
+            db,
+            item=item,
+            change_type="published",
+            changed_by=published_by,
+        )
         published += 1
         if item.import_batch_id:
             affected_batches.add(item.import_batch_id)
@@ -191,9 +214,17 @@ def revert_import_batch(db: Session, batch: KnowledgeImportBatch, reverted_by: U
         ).all()
     )
     for item in items:
+        ensure_knowledge_baseline(db, item=item, changed_by=reverted_by)
         item.review_status = KnowledgeReviewStatus.ARCHIVED
         item.is_active = False
         db.add(item)
+        record_knowledge_version(
+            db,
+            item=item,
+            change_type="archived",
+            changed_by=reverted_by,
+            change_notes="导入批次撤回。",
+        )
     batch.status = KnowledgeImportBatchStatus.REVERTED
     batch.reverted_by = reverted_by
     batch.reverted_at = datetime.now(timezone.utc)

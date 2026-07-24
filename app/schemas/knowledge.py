@@ -97,6 +97,29 @@ class KnowledgeItemResponse(KnowledgeItemBase):
     updated_at: datetime
 
 
+class KnowledgeItemVersionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    version_id: UUID
+    knowledge_id: UUID
+    version_number: int
+    change_type: str
+    changed_by: UUID
+    snapshot: dict
+    change_notes: str | None = None
+    created_at: datetime
+
+
+class KnowledgeVersionRestoreRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=300)
+
+
+class KnowledgeVersionRestoreResponse(BaseModel):
+    restored_from_version: int
+    new_version_number: int
+    item: KnowledgeItemResponse
+
+
 class KnowledgeRecommendationResponse(BaseModel):
     items: list[KnowledgeItemResponse]
     ready: bool = True

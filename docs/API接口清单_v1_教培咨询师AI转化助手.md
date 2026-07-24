@@ -1159,6 +1159,15 @@
 - `POST /api/v1/knowledge/import/batches/{batch_id}/revert`
 - 整批撤回会把本批条目标记为 `archived` 并停止推荐，不删除历史复制、采纳和客户结果数据。
 
+### 知识版本历史与安全恢复
+
+- `GET /api/v1/knowledge/{knowledge_id}/versions?limit=100`
+- 按版本号从新到旧返回操作类型、操作人、业务快照、说明和时间。
+- `POST /api/v1/knowledge/{knowledge_id}/versions/{version_number}/restore`
+- 请求体必须包含 `reason`，用于说明恢复原因并写入版本记录和操作审计。
+- 仅主管、校长和管理员可查询或恢复，咨询师无权读取历史版本。
+- 恢复不会直接重新发布：当前条目会强制变为 `pending_review` 且停止推荐，重新审核发布后才可供咨询师和 AI 使用。
+
 ## 2026-07-15 系统状态、错误与操作审计接口
 
 以下接口只允许管理员访问，主管、校长和咨询师均返回 403。接口不会返回环境变量原文、密码、Token 或飞书密钥。
