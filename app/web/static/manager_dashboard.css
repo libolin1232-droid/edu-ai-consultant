@@ -47,9 +47,35 @@
 
 .manager-summary {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 18px;
+}
+
+.manager-section-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -4px 0 18px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.manager-section-switch a {
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: var(--green);
+  background: var(--green-2);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.manager-section-switch a:hover,
+.manager-section-switch a:focus-visible {
+  color: #ffffff;
+  background: var(--green);
+  outline: none;
 }
 
 .manager-operating-grid {
@@ -663,6 +689,7 @@
 @media (max-width: 900px) {
   .manager-header,
   .manager-summary,
+  .manager-section-switch,
   .assignment-grid,
   .assignment-form,
   .resolution-item {

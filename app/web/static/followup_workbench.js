@@ -107,6 +107,35 @@ function renderCustomerSwitcher() {
         `<option value="${item.customer_id}" ${item.customer_id === customerId ? "selected" : ""}>${escapeHtml(item.parent_name)} · ${escapeHtml(item.student_name || "学生未填")} · ${escapeHtml(stageLabel(item.current_stage))}</option>`,
     )
     .join("");
+  renderWorkbenchCustomerList($("workbenchCustomerSearch")?.value || "");
+}
+
+function renderWorkbenchCustomerList(query = "") {
+  const list = $("workbenchCustomerList");
+  if (!list) return;
+  const keyword = query.trim().toLowerCase();
+  const visible = state.customers
+    .filter((item) => {
+      if (!keyword) return true;
+      return [item.parent_name, item.student_name, item.phone, item.student_grade, item.intent_subject, stageLabel(item.current_stage)]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(keyword));
+    })
+    .slice(0, 80);
+  list.innerHTML = visible.length
+    ? visible
+        .map((item) => {
+          const active = item.customer_id === customerId ? " active" : "";
+          return `
+            <a class="workbench-customer-item${active}" href="/followup-workbench?customerId=${encodeURIComponent(item.customer_id)}">
+              <strong>${escapeHtml(item.parent_name || "未填写家长")}</strong>
+              <span>${escapeHtml(item.student_name || "学生未填")} · ${escapeHtml(item.student_grade || "年级未填")} · ${escapeHtml(item.intent_subject || "科目未填")}</span>
+              <small>${escapeHtml(stageLabel(item.current_stage))}</small>
+            </a>
+          `;
+        })
+        .join("")
+    : `<div class="profile-empty">没有匹配的客户。</div>`;
 }
 
 function objectionLabel(objection) {
@@ -742,4 +771,5 @@ $("objection").addEventListener("change", () => loadKnowledgeRecommendations().c
 $("customerSwitcher").addEventListener("change", (event) => {
   window.location.href = `/followup-workbench?customerId=${encodeURIComponent(event.target.value)}`;
 });
+$("workbenchCustomerSearch")?.addEventListener("input", (event) => renderWorkbenchCustomerList(event.target.value));
 loadPage().catch((error) => toast(error.message));
