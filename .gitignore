@@ -12,6 +12,7 @@ env/
 # Environment files
 .env
 .env.local
+deploy/production.env
 
 # Local databases
 *.db

@@ -1,12 +1,15 @@
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
 
+from app.api.deps import get_db
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.request_context import install_request_context_middleware
+from app.services.health_service import inspect_runtime_readiness
 from app.services.system_service import validate_runtime_config
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -27,6 +30,24 @@ def create_application() -> FastAPI:
     @app.get("/health", tags=["health"])
     def health_check() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/health/live", tags=["health"])
+    def liveness_check() -> dict[str, str]:
+        return {"status": "alive"}
+
+    @app.get("/health/ready", tags=["health"])
+    def readiness_check(db: Session = Depends(get_db)):
+        readiness = inspect_runtime_readiness(db)
+        payload = {
+            "status": "ready" if readiness.ready else "not_ready",
+            "database": readiness.database_status,
+            "schema": readiness.schema_status,
+            "expected_tables": readiness.expected_table_count,
+            "available_tables": readiness.available_table_count,
+        }
+        if not readiness.ready:
+            return JSONResponse(status_code=503, content=payload)
+        return payload
 
     @app.get("/demo", include_in_schema=False)
     def demo_page() -> FileResponse:

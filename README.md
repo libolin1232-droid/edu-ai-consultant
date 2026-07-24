@@ -79,7 +79,7 @@ macOS/Linux：
 ./run_tests.sh
 ```
 
-测试使用独立内存数据库，不会修改 `local.db`。当前 74 项测试覆盖 8 位代表性客户的跨模块业务闭环、完整转化旅程、上线数据清洁检查、PostgreSQL 空库安全初始化、正式环境清洁初始化、PostgreSQL 与 SQLite 备份恢复、客户导入与安全撤回、AI 模型回退、知识业务闭环、系统状态与关键操作审计，以及管理权限、客户资料、主管任务、飞书通知、知识效果和页面资源契约。
+测试使用独立内存数据库，不会修改 `local.db`。当前 77 项测试覆盖 8 位代表性客户的跨模块业务闭环、完整转化旅程、生产健康检查与容器契约、上线数据清洁检查、PostgreSQL 空库安全初始化、正式环境清洁初始化、PostgreSQL 与 SQLite 备份恢复、客户导入与安全撤回、AI 模型回退、知识业务闭环、系统状态与关键操作审计，以及管理权限、客户资料、主管任务、飞书通知、知识效果和页面资源契约。
 
 管理员系统检查接口：`GET /api/v1/system/status`。关键操作和未处理错误可分别通过 `/api/v1/system/audit-logs`、`/api/v1/system/errors` 查询。
 
@@ -88,6 +88,8 @@ macOS/Linux：
 正式上线不迁移当前 `local.db` 或任何演示数据，必须使用全新空的 PostgreSQL 数据库。使用 `app.scripts.initialize_production_database` 校验安全配置、PostgreSQL 方言和零现有表后创建表结构，再通过 `app.scripts.bootstrap_admin` 创建首个正式管理员。生产环境会阻止演示账号和内置示例知识写入。完整步骤见 `docs/正式上线清洁初始化_v1.md`。
 
 创建首管理员后运行 `app.scripts.check_production_launch_readiness`，确认生产配置、账号和全部业务表均符合清洁上线要求。首发数据权限和隐私边界见 `docs/数据权限与隐私基线_v1.md`。
+
+平台无关的 Docker 运行包和 `/health/live`、`/health/ready` 健康检查已经具备，部署顺序见 `docs/容器部署准备_v1.md`。当前开发电脑未安装 Docker，真实镜像构建需在部署电脑或服务器执行。
 
 ## 数据库备份
 
