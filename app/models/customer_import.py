@@ -7,7 +7,7 @@ from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Integer, JSON, Stri
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base_class import Base, TimestampMixin
+from app.db.base_class import Base, TimestampMixin, WorkspaceScopedMixin
 
 
 class CustomerImportBatchStatus(str, Enum):
@@ -24,7 +24,7 @@ class CustomerImportRecordStatus(str, Enum):
     RETAINED = "retained"
 
 
-class CustomerImportBatch(Base, TimestampMixin):
+class CustomerImportBatch(Base, TimestampMixin, WorkspaceScopedMixin):
     __tablename__ = "customer_import_batches"
 
     batch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)

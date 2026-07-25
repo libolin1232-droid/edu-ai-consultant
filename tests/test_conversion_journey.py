@@ -14,6 +14,7 @@ from app.main import app
 from app.models.customer import Customer, CustomerStage, LeadSource
 from app.models.user import User, UserRole, UserStatus
 from app.services.dashboard_service import get_appointment_recovery_tracking
+from tests.support import create_team_workspace
 
 
 class ConversionJourneyTestCase(unittest.TestCase):
@@ -39,7 +40,11 @@ class ConversionJourneyTestCase(unittest.TestCase):
             status=UserStatus.ACTIVE,
             password_hash=hash_password("journey-test"),
         )
-        db.add(consultant)
+        create_team_workspace(
+            db,
+            members=[(consultant, UserRole.CONSULTANT)],
+            owner=consultant,
+        )
         db.commit()
         db.refresh(consultant)
         customer = Customer(

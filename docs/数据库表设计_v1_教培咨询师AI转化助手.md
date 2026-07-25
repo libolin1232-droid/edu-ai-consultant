@@ -1,5 +1,30 @@
 # 教培咨询师 AI 转化助手数据库表设计 v1
 
+## 2026-07-24 当前已实现补充：工作空间与成员关系
+
+### `workspaces`
+
+- `workspace_id` UUID PK
+- `name` VARCHAR(100)
+- `workspace_type`：`personal`、`team`
+- `status`：`active`、`inactive`
+
+### `workspace_memberships`
+
+- `membership_id` UUID PK
+- `workspace_id`、`user_id` 唯一组合
+- `role`：当前空间内角色
+- `status`：当前空间内启用状态
+- `is_owner`：是否机构所有者
+- `supervisor_user_id`：咨询师直属主管
+
+### 机构作用域字段
+
+- `customers` 增加 `workspace_id`、`pool_manager_id`。
+- `manual_tasks`、`customer_import_batches`、`notification_deliveries`、`knowledge_import_batches`、`knowledge_usage_events` 增加非空 `workspace_id`。
+- `knowledge_items` 增加可空 `workspace_id` 和 `is_global_default`；平台默认知识不属于单个机构，机构知识必须带机构编号。
+- 资源池客户仍由主管作为 `owner_id` 持有，同时 `pool_manager_id` 指向该主管；分配后清空 `pool_manager_id`。
+
 ## 2026-07-18 当前已实现补充：`customer_appointment_changes` 邀约变更历史表
 
 用途：以只追加方式保存正式邀约每次时间、状态和结果备注变化，支持改期复盘和重复异常任务区分。

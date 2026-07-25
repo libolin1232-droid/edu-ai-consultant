@@ -47,11 +47,12 @@ def list_appointments(
     customer_id: UUID | None = None,
     status: AppointmentStatus | None = None,
 ) -> list[CustomerAppointment]:
-    stmt = select(CustomerAppointment)
+    stmt = select(CustomerAppointment).join(
+        Customer,
+        Customer.customer_id == CustomerAppointment.customer_id,
+    )
     if owner_id:
-        stmt = stmt.join(Customer, Customer.customer_id == CustomerAppointment.customer_id).where(
-            Customer.owner_id == owner_id
-        )
+        stmt = stmt.where(Customer.owner_id == owner_id)
     if customer_id:
         stmt = stmt.where(CustomerAppointment.customer_id == customer_id)
     if status:

@@ -13,6 +13,7 @@ from app.db.base_class import Base
 from app.main import app
 from app.models.customer import Customer, LeadSource
 from app.models.user import User, UserRole, UserStatus
+from tests.support import create_team_workspace
 
 
 class ManagerTaskFlowTestCase(unittest.TestCase):
@@ -45,7 +46,15 @@ class ManagerTaskFlowTestCase(unittest.TestCase):
             status=UserStatus.ACTIVE,
             password_hash=hash_password("consultant-test"),
         )
-        db.add_all([self.manager, self.consultant])
+        create_team_workspace(
+            db,
+            members=[
+                (self.manager, UserRole.CONSULTANT_MANAGER),
+                (self.consultant, UserRole.CONSULTANT),
+            ],
+            owner=self.manager,
+            supervisor=self.manager,
+        )
         db.commit()
         db.refresh(self.manager)
         db.refresh(self.consultant)
@@ -214,6 +223,23 @@ class ManagerTaskFlowTestCase(unittest.TestCase):
         self.assertIn('manual_task: "主管任务"', task_js)
         self.assertNotIn('manual_task: "杂项任务"', task_js)
         self.assertNotIn("window.prompt", task_js)
+
+    def test_manager_can_view_but_cannot_complete_consultant_customer_task(self) -> None:
+        manager_headers = self.manager_headers()
+        task_center = self.client.get("/api/v1/tasks", headers=manager_headers)
+        self.assertEqual(task_center.status_code, 200, task_center.text)
+        customer_task = next(
+            item
+            for item in task_center.json()["items"]
+            if item.get("customer_id") == self.customer_id
+            and item["task_type"] != "manual_task"
+        )
+        blocked = self.client.post(
+            f"/api/v1/tasks/{customer_task['task_id']}/resolve",
+            headers=manager_headers,
+            json={"status": "resolved", "notes": "主管代为完成"},
+        )
+        self.assertEqual(blocked.status_code, 404, blocked.text)
 
 
 if __name__ == "__main__":

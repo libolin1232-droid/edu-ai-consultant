@@ -4,6 +4,8 @@ from sqlalchemy.orm import Session
 from app.core.security import hash_password
 from app.models.user import User, UserRole, UserStatus
 from app.services.system_service import add_audit_log
+from app.models.workspace import WorkspaceType
+from app.services.workspace_service import add_workspace_member, create_workspace
 
 
 DEMO_MOBILES = {
@@ -26,6 +28,7 @@ def create_initial_admin(
     name: str,
     mobile: str,
     password: str,
+    workspace_name: str = "正式机构",
 ) -> User:
     name = name.strip()
     mobile = mobile.strip()
@@ -51,6 +54,18 @@ def create_initial_admin(
     )
     db.add(user)
     db.flush()
+    workspace = create_workspace(
+        db,
+        name=workspace_name,
+        workspace_type=WorkspaceType.TEAM,
+    )
+    add_workspace_member(
+        db,
+        workspace_id=workspace.workspace_id,
+        user=user,
+        role=UserRole.ADMIN,
+        is_owner=True,
+    )
     add_audit_log(
         db,
         action="system.bootstrap_admin",
@@ -58,7 +73,11 @@ def create_initial_admin(
         entity_id=user.user_id,
         actor_id=user.user_id,
         summary="创建系统首个正式管理员",
-        details={"role": user.role.value, "status": user.status.value},
+        details={
+            "role": user.role.value,
+            "status": user.status.value,
+            "workspace_id": str(workspace.workspace_id),
+        },
     )
     db.commit()
     db.refresh(user)

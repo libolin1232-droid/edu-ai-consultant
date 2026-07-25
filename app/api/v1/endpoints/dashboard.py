@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db, require_manager_or_admin
-from app.models.user import User
+from app.core.workspace_context import WorkspaceActor
 from app.models.user import UserRole
 from app.schemas.data_quality import DataQualityReportResponse
 from app.schemas.dashboard import (
@@ -22,6 +22,7 @@ from app.services.dashboard_service import (
     get_dashboard_overview,
     get_manager_dashboard,
 )
+from app.services.workspace_service import require_active_consultant_member
 
 router = APIRouter()
 
@@ -29,7 +30,7 @@ router = APIRouter()
 @router.get("/overview", response_model=DashboardOverviewResponse)
 def dashboard_overview(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> DashboardOverviewResponse:
     return DashboardOverviewResponse(**get_dashboard_overview(db=db, current_user=current_user))
 
@@ -37,7 +38,7 @@ def dashboard_overview(
 @router.get("/manager", response_model=ManagerDashboardResponse)
 def manager_dashboard(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: WorkspaceActor = Depends(require_manager_or_admin),
 ) -> ManagerDashboardResponse:
     return ManagerDashboardResponse(**get_manager_dashboard(db=db, current_user=current_user))
 
@@ -45,7 +46,7 @@ def manager_dashboard(
 @router.get("/appointment-recovery", response_model=AppointmentRecoveryTrackingResponse)
 def appointment_recovery_tracking(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: WorkspaceActor = Depends(require_manager_or_admin),
 ) -> AppointmentRecoveryTrackingResponse:
     return AppointmentRecoveryTrackingResponse(**get_appointment_recovery_tracking(db=db))
 
@@ -53,7 +54,7 @@ def appointment_recovery_tracking(
 @router.get("/capability-issues", response_model=CapabilityIssueTrackingResponse)
 def capability_issue_tracking(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: WorkspaceActor = Depends(require_manager_or_admin),
 ) -> CapabilityIssueTrackingResponse:
     return CapabilityIssueTrackingResponse(**get_capability_issue_tracking(db=db))
 
@@ -62,7 +63,7 @@ def capability_issue_tracking(
 def conversion_history(
     days: int = Query(default=30),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> ConversionHistoryResponse:
     if days not in {30, 90}:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="仅支持近 30 天或近 90 天。")
@@ -72,7 +73,7 @@ def conversion_history(
 @router.get("/data-quality", response_model=DataQualityReportResponse)
 def data_quality_report(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
     consultant_id: UUID | None = Query(default=None),
     stale_days: int = Query(default=14, ge=7, le=90),
 ) -> DataQualityReportResponse:
@@ -80,8 +81,13 @@ def data_quality_report(
     if current_user.role == UserRole.CONSULTANT and consultant_id and consultant_id != current_user.user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Consultant filter access denied.")
     if consultant_id and current_user.role != UserRole.CONSULTANT:
-        consultant = db.get(User, consultant_id)
-        if not consultant or consultant.role != UserRole.CONSULTANT:
+        try:
+            require_active_consultant_member(
+                db,
+                workspace_id=current_user.workspace_id,
+                user_id=consultant_id,
+            )
+        except ValueError:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Consultant not found.")
     return DataQualityReportResponse(
         **analyze_data_quality(db=db, owner_id=owner_id, stale_days=stale_days)

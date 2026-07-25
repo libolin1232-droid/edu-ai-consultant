@@ -26,6 +26,7 @@ from app.models.knowledge import (
 from app.models.system import OperationAuditLog
 from app.models.user import User, UserRole, UserStatus
 from app.scripts.seed_knowledge_data import queue_seed_import
+from tests.support import create_team_workspace
 
 
 class KnowledgeReviewTestCase(unittest.TestCase):
@@ -54,7 +55,15 @@ class KnowledgeReviewTestCase(unittest.TestCase):
             status=UserStatus.ACTIVE,
             password_hash=hash_password("consultant-test"),
         )
-        db.add_all([self.manager, self.consultant])
+        create_team_workspace(
+            db,
+            members=[
+                (self.manager, UserRole.CONSULTANT_MANAGER),
+                (self.consultant, UserRole.CONSULTANT),
+            ],
+            owner=self.manager,
+            supervisor=self.manager,
+        )
         db.commit()
         self.published_item = KnowledgeItem(
             item_type=KnowledgeItemType.SALES,
@@ -136,7 +145,7 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         self.assertEqual(visible.status_code, 200, visible.text)
         self.assertEqual(visible.json()["review_status"], "published")
 
-    def test_customer_owner_can_record_usage_for_manager_created_followup(self) -> None:
+    def test_customer_owner_can_record_usage_while_manager_remains_read_only(self) -> None:
         manager_headers = self.headers("13850000001", "manager-test")
         consultant_headers = self.headers("13850000000", "consultant-test")
         customer = self.client.post(
@@ -154,21 +163,29 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         self.assertEqual(customer.status_code, 201, customer.text)
         customer_id = customer.json()["customer_id"]
         now = datetime.now(timezone.utc)
-        followup = self.client.post(
+        followup_payload = {
+            "customer_id": customer_id,
+            "followup_time": now.isoformat(),
+            "channel": "phone",
+            "is_valid_contact": True,
+            "stage_at_followup": "first_contact",
+            "surface_feedback": "咨询师已完成沟通记录。",
+            "primary_objection": "price_high",
+            "communication_summary": "家长希望了解英语学习方法。",
+            "next_action": "由客户负责人继续跟进",
+            "next_followup_at": (now + timedelta(days=1)).isoformat(),
+        }
+        manager_attempt = self.client.post(
             "/api/v1/followups",
             headers=manager_headers,
-            json={
-                "customer_id": customer_id,
-                "followup_time": now.isoformat(),
-                "channel": "phone",
-                "is_valid_contact": True,
-                "stage_at_followup": "first_contact",
-                "surface_feedback": "主管协助完成沟通记录。",
-                "primary_objection": "price_high",
-                "communication_summary": "家长希望了解英语学习方法。",
-                "next_action": "由客户负责人继续跟进",
-                "next_followup_at": (now + timedelta(days=1)).isoformat(),
-            },
+            json=followup_payload,
+        )
+        self.assertEqual(manager_attempt.status_code, 403, manager_attempt.text)
+
+        followup = self.client.post(
+            "/api/v1/followups",
+            headers=consultant_headers,
+            json=followup_payload,
         )
         self.assertEqual(followup.status_code, 201, followup.text)
 

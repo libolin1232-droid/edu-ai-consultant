@@ -7,13 +7,23 @@ from sqlalchemy.orm import Session
 from app.models.appointment import AppointmentStatus, CustomerAppointment
 from app.models.customer import Customer, CustomerOwnerTransfer, CustomerStage, CustomerStageLog
 from app.models.manual_task import ManualTask, ManualTaskStatus
-from app.models.user import User, UserRole, UserStatus
+from app.models.user import User
 from app.schemas.customer import CustomerCreate, CustomerUpdate
 from app.services.system_service import add_audit_log
 
 
-def create_customer(db: Session, payload: CustomerCreate, owner_id: UUID) -> Customer:
+def create_customer(
+    db: Session,
+    payload: CustomerCreate,
+    *,
+    workspace_id: UUID,
+    owner_id: UUID,
+    pool_manager_id: UUID | None = None,
+) -> Customer:
+    if pool_manager_id is not None and owner_id != pool_manager_id:
+        raise ValueError("资源池客户必须由对应主管负责。")
     customer = Customer(
+        workspace_id=workspace_id,
         parent_name=payload.parent_name,
         student_name=payload.student_name,
         student_grade=payload.student_grade,
@@ -30,6 +40,7 @@ def create_customer(db: Session, payload: CustomerCreate, owner_id: UUID) -> Cus
         has_previous_tutoring=payload.has_previous_tutoring,
         is_learning_elsewhere=payload.is_learning_elsewhere,
         owner_id=owner_id,
+        pool_manager_id=pool_manager_id,
     )
     db.add(customer)
     db.commit()
@@ -76,8 +87,6 @@ def transfer_customer_owner(
     changed_by: UUID,
     reason: str,
 ) -> CustomerOwnerTransfer:
-    if to_owner.role != UserRole.CONSULTANT or to_owner.status != UserStatus.ACTIVE:
-        raise ValueError("新负责人必须是启用中的咨询师账号。")
     if customer.owner_id == to_owner.user_id:
         raise ValueError("新负责人不能与当前负责人相同。")
     reason = reason.strip()
@@ -105,7 +114,6 @@ def transfer_customer_owner(
     pending_tasks = db.scalars(
         select(ManualTask).where(
             ManualTask.customer_id == customer.customer_id,
-            ManualTask.assigned_to == previous_owner_id,
             ManualTask.status.in_([ManualTaskStatus.PENDING, ManualTaskStatus.DEFERRED]),
         )
     ).all()
@@ -114,6 +122,7 @@ def transfer_customer_owner(
         db.add(task)
 
     customer.owner_id = to_owner.user_id
+    customer.pool_manager_id = None
     db.add(customer)
     db.add(transfer)
     db.flush()
@@ -133,4 +142,64 @@ def transfer_customer_owner(
     )
     db.commit()
     db.refresh(transfer)
+    return transfer
+
+
+def move_customer_to_manager_pool(
+    db: Session,
+    *,
+    customer: Customer,
+    manager_id: UUID,
+    changed_by: UUID,
+    reason: str,
+) -> CustomerOwnerTransfer:
+    previous_owner_id = customer.owner_id
+    active_appointments = db.scalars(
+        select(CustomerAppointment).where(
+            CustomerAppointment.customer_id == customer.customer_id,
+            CustomerAppointment.status.in_(
+                [AppointmentStatus.SCHEDULED, AppointmentStatus.RESCHEDULED]
+            ),
+        )
+    ).all()
+    for appointment in active_appointments:
+        appointment.consultant_id = manager_id
+        db.add(appointment)
+
+    pending_tasks = db.scalars(
+        select(ManualTask).where(
+            ManualTask.customer_id == customer.customer_id,
+            ManualTask.status.in_([ManualTaskStatus.PENDING, ManualTaskStatus.DEFERRED]),
+        )
+    ).all()
+    for task in pending_tasks:
+        task.assigned_to = manager_id
+        db.add(task)
+
+    customer.owner_id = manager_id
+    customer.pool_manager_id = manager_id
+    transfer = CustomerOwnerTransfer(
+        customer_id=customer.customer_id,
+        from_owner_id=previous_owner_id,
+        to_owner_id=manager_id,
+        changed_by=changed_by,
+        reason=reason.strip(),
+    )
+    db.add(customer)
+    db.add(transfer)
+    db.flush()
+    add_audit_log(
+        db,
+        action="customer.move_to_manager_pool",
+        entity_type="customer",
+        entity_id=customer.customer_id,
+        actor_id=changed_by,
+        summary="离职客户自动进入直属主管资源池",
+        details={
+            "from_owner_id": str(previous_owner_id),
+            "pool_manager_id": str(manager_id),
+            "active_appointments_moved": len(active_appointments),
+            "pending_tasks_moved": len(pending_tasks),
+        },
+    )
     return transfer

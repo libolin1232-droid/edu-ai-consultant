@@ -15,6 +15,7 @@ from app.models.customer import Customer, LeadSource
 from app.models.knowledge import KnowledgeItem, KnowledgeItemType
 from app.models.knowledge_usage import KnowledgeUsageEvent, KnowledgeUsageEventType
 from app.models.user import User, UserRole, UserStatus
+from tests.support import create_team_workspace
 
 
 class KnowledgePerformanceTestCase(unittest.TestCase):
@@ -49,7 +50,16 @@ class KnowledgePerformanceTestCase(unittest.TestCase):
             status=UserStatus.ACTIVE,
             password_hash=hash_password("other-test"),
         )
-        db.add_all([self.manager, self.consultant, self.other_consultant])
+        create_team_workspace(
+            db,
+            members=[
+                (self.manager, UserRole.CONSULTANT_MANAGER),
+                (self.consultant, UserRole.CONSULTANT),
+                (self.other_consultant, UserRole.CONSULTANT),
+            ],
+            owner=self.manager,
+            supervisor=self.manager,
+        )
         db.commit()
 
         self.high_value = KnowledgeItem(

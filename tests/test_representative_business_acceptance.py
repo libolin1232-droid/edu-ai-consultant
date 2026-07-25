@@ -12,6 +12,7 @@ from app.core.security import hash_password
 from app.db.base_class import Base
 from app.main import app
 from app.models.user import User, UserRole, UserStatus
+from tests.support import create_team_workspace
 
 
 class RepresentativeBusinessAcceptanceTestCase(unittest.TestCase):
@@ -29,23 +30,28 @@ class RepresentativeBusinessAcceptanceTestCase(unittest.TestCase):
         )
         Base.metadata.create_all(self.engine)
         db = self.session_factory()
-        db.add_all(
-            [
-                User(
-                    name="模拟验收咨询师",
-                    mobile="13871000000",
-                    role=UserRole.CONSULTANT,
-                    status=UserStatus.ACTIVE,
-                    password_hash=hash_password("acceptance-test"),
-                ),
-                User(
-                    name="模拟验收主管",
-                    mobile="13871000001",
-                    role=UserRole.CONSULTANT_MANAGER,
-                    status=UserStatus.ACTIVE,
-                    password_hash=hash_password("acceptance-test"),
-                ),
-            ]
+        consultant = User(
+            name="模拟验收咨询师",
+            mobile="13871000000",
+            role=UserRole.CONSULTANT,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("acceptance-test"),
+        )
+        manager = User(
+            name="模拟验收主管",
+            mobile="13871000001",
+            role=UserRole.CONSULTANT_MANAGER,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("acceptance-test"),
+        )
+        create_team_workspace(
+            db,
+            members=[
+                (consultant, UserRole.CONSULTANT),
+                (manager, UserRole.CONSULTANT_MANAGER),
+            ],
+            owner=manager,
+            supervisor=manager,
         )
         db.commit()
         db.close()

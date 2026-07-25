@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from uuid import UUID
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -10,9 +11,11 @@ ALGORITHM = "HS256"
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
-def create_access_token(subject: str) -> str:
+def create_access_token(subject: str, *, workspace_id: UUID | str | None = None) -> str:
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
     payload = {"sub": subject, "exp": expires_at}
+    if workspace_id is not None:
+        payload["workspace_id"] = str(workspace_id)
     return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
 
 

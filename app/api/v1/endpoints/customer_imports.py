@@ -7,9 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
 from app.api.deps import get_current_user, get_db
+from app.core.workspace_context import WorkspaceActor
 from app.models.customer import Customer
 from app.models.customer_import import CustomerImportBatch, CustomerImportRecord, CustomerImportedFollowup
-from app.models.user import User, UserRole, UserStatus
+from app.models.user import User, UserRole
 from app.schemas.customer_import import (
     CustomerImportApplyResponse,
     CustomerImportBatchResponse,
@@ -28,6 +29,8 @@ from app.services.customer_import_service import (
 )
 from app.services.customer_import_privacy_service import build_customer_import_privacy_preview
 from app.services.customer_import_template_service import build_customer_import_template
+from app.services.customer_access_policy import CustomerAction, can_access_customer
+from app.services.workspace_service import require_active_consultant_member
 
 router = APIRouter()
 
@@ -35,7 +38,7 @@ router = APIRouter()
 @router.post("/import/privacy-preview", response_model=CustomerImportPrivacyPreviewResponse)
 async def preview_customer_file_privacy_package(
     file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> CustomerImportPrivacyPreviewResponse:
     try:
         table = parse_customer_import_file(file.filename or "customers.xlsx", await file.read())
@@ -45,24 +48,37 @@ async def preview_customer_file_privacy_package(
     return CustomerImportPrivacyPreviewResponse(**report)
 
 
-def _resolve_import_owner(db: Session, current_user: User, owner_id: UUID | None) -> User:
+def _resolve_import_owner(
+    db: Session,
+    current_user: WorkspaceActor,
+    owner_id: UUID | None,
+) -> User:
     if current_user.role == UserRole.CONSULTANT:
-        return current_user
+        return current_user.user
     if not owner_id:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="管理账号导入前请选择负责咨询师。",
         )
-    owner = db.get(User, owner_id)
-    if not owner or owner.status != UserStatus.ACTIVE or owner.role != UserRole.CONSULTANT:
+    try:
+        owner, _ = require_active_consultant_member(
+            db,
+            workspace_id=current_user.workspace_id,
+            user_id=owner_id,
+        )
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="负责人必须是有效的咨询师账号。",
-        )
+            detail=str(exc),
+        ) from exc
     return owner
 
 
-def _accessible_import_batch(batch_id: UUID, db: Session, current_user: User) -> CustomerImportBatch:
+def _accessible_import_batch(
+    batch_id: UUID,
+    db: Session,
+    current_user: WorkspaceActor,
+) -> CustomerImportBatch:
     batch = db.get(CustomerImportBatch, batch_id)
     if not batch:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="客户导入批次不存在。")
@@ -74,7 +90,7 @@ def _accessible_import_batch(batch_id: UUID, db: Session, current_user: User) ->
 @router.get("/import/template")
 def download_customer_import_template(
     format: Literal["csv", "xlsx"] = Query(default="xlsx"),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> Response:
     file_name, media_type, content = build_customer_import_template(format)
     return Response(
@@ -92,7 +108,7 @@ async def preview_customer_file(
     import_history: bool = Form(default=False),
     history_start_year: int = Form(default=2025, ge=2000, le=2100),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> CustomerImportPreviewResponse:
     owner = _resolve_import_owner(db, current_user, owner_id)
     try:
@@ -119,7 +135,7 @@ async def apply_customer_file(
     import_history: bool = Form(default=False),
     history_start_year: int = Form(default=2025, ge=2000, le=2100),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> CustomerImportApplyResponse:
     owner = _resolve_import_owner(db, current_user, owner_id)
     try:
@@ -143,12 +159,12 @@ async def apply_customer_file(
 def list_customer_imported_followups(
     customer_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> list[CustomerImportedFollowupResponse]:
     customer = db.get(Customer, customer_id)
     if not customer or customer.is_deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found.")
-    if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
+    if not can_access_customer(current_user, customer, CustomerAction.VIEW):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Customer access denied.")
     rows = db.execute(
         select(CustomerImportedFollowup, User.name)
@@ -176,7 +192,7 @@ def list_customer_imported_followups(
 def list_customer_import_batches(
     limit: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> list[CustomerImportBatchResponse]:
     importer = aliased(User)
     owner = aliased(User)
@@ -206,7 +222,7 @@ def list_customer_import_batches(
 def list_customer_import_records(
     batch_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> list[CustomerImportRecordResponse]:
     _accessible_import_batch(batch_id, db, current_user)
     records = db.scalars(
@@ -221,7 +237,7 @@ def list_customer_import_records(
 def revert_customer_import(
     batch_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> CustomerImportRevertResponse:
     batch = _accessible_import_batch(batch_id, db, current_user)
     return CustomerImportRevertResponse(

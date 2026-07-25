@@ -15,6 +15,7 @@ from app.models.followup import CustomerFollowup
 from app.models.manual_task import ManualTask, ManualTaskStatus
 from app.models.task_resolution import CustomerTaskResolution, TaskResolutionStatus
 from app.models.user import User, UserRole
+from app.core.workspace_context import WorkspaceActor
 from app.schemas.task import (
     ManualTaskCreate,
     ManualTaskTrackingResponse,
@@ -24,6 +25,7 @@ from app.schemas.task import (
     TaskResolutionResponse,
     TaskResolveRequest,
 )
+from app.services.customer_access_policy import CustomerAction, can_access_customer
 
 
 TERMINAL_STAGES = {CustomerStage.WON, CustomerStage.PAUSED, CustomerStage.LOST}
@@ -603,7 +605,7 @@ def build_task_center(db: Session, current_user: User, include_resolved: bool = 
 
 def resolve_task(
     db: Session,
-    current_user: User,
+    current_user: WorkspaceActor,
     task_id: str,
     payload: TaskResolveRequest,
 ) -> CustomerTaskResolution | ManualTask | None:
@@ -630,6 +632,17 @@ def resolve_task(
         db.commit()
         db.refresh(manual_task)
         return manual_task
+    if task and task.customer_id:
+        customer = db.get(Customer, task.customer_id)
+        if (
+            not customer
+            or not can_access_customer(
+                current_user,
+                customer,
+                CustomerAction.EDIT,
+            )
+        ):
+            return None
 
     task_type = task.task_type if task else None
     if not task_type and task_id.startswith("appointment-recovery-"):
@@ -666,6 +679,16 @@ def resolve_task(
         if not recovered:
             return None
         task_type, customer_id, source_id = recovered
+        customer = db.get(Customer, customer_id)
+        if (
+            not customer
+            or not can_access_customer(
+                current_user,
+                customer,
+                CustomerAction.EDIT,
+            )
+        ):
+            return None
         resolution = CustomerTaskResolution(
             task_id=task_id,
             task_type=task_type,

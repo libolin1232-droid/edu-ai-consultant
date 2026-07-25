@@ -19,6 +19,7 @@ from app.models.customer import Customer, CustomerStage, CustomerStageLog
 from app.models.customer_import import CustomerImportBatch, CustomerImportBatchStatus
 from app.models.system import OperationAuditLog
 from app.models.user import User, UserRole, UserStatus
+from tests.support import create_team_workspace
 
 
 class CustomerImportTestCase(unittest.TestCase):
@@ -59,7 +60,17 @@ class CustomerImportTestCase(unittest.TestCase):
             status=UserStatus.ACTIVE,
             password_hash=hash_password("other-test"),
         )
-        db.add_all([self.admin, self.manager, self.consultant, self.other_consultant])
+        create_team_workspace(
+            db,
+            members=[
+                (self.admin, UserRole.ADMIN),
+                (self.manager, UserRole.CONSULTANT_MANAGER),
+                (self.consultant, UserRole.CONSULTANT),
+                (self.other_consultant, UserRole.CONSULTANT),
+            ],
+            owner=self.admin,
+            supervisor=self.manager,
+        )
         db.commit()
         self.consultant_id = self.consultant.user_id
         self.other_consultant_id = self.other_consultant.user_id

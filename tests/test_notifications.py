@@ -11,6 +11,7 @@ from app.api.deps import get_db
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.base_class import Base
+from app.db.workspace_scope import set_session_workspace
 from app.main import app
 from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
 from app.models.customer import Customer, CustomerStage, LeadSource
@@ -18,6 +19,7 @@ from app.models.followup import CustomerFollowup, FollowupChannel, PrimaryObject
 from app.models.notification import NotificationDelivery, NotificationStatus
 from app.models.user import User, UserRole, UserStatus
 from app.services.notification_service import build_due_notification_candidates
+from tests.support import create_team_workspace
 
 
 class NotificationFlowTestCase(unittest.TestCase):
@@ -52,7 +54,16 @@ class NotificationFlowTestCase(unittest.TestCase):
             password_hash=hash_password("consultant-test"),
             feishu_open_id="ou_real_consultant",
         )
-        db.add_all([manager, consultant])
+        workspace = create_team_workspace(
+            db,
+            members=[
+                (manager, UserRole.CONSULTANT_MANAGER),
+                (consultant, UserRole.CONSULTANT),
+            ],
+            owner=manager,
+            supervisor=manager,
+        )
+        self.workspace_id = workspace.workspace_id
         db.commit()
         db.refresh(consultant)
         customer = Customer(
@@ -218,6 +229,7 @@ class NotificationFlowTestCase(unittest.TestCase):
 
     def test_due_scan_excludes_already_sent_and_unbound_messages(self) -> None:
         db = self.session_factory()
+        set_session_workspace(db, self.workspace_id)
         manager = db.scalar(select(User).where(User.role == UserRole.CONSULTANT_MANAGER))
         self.assertIsNotNone(manager)
         now = datetime.now(timezone.utc)

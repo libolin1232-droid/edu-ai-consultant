@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db, require_manager_or_admin
+from app.core.workspace_context import WorkspaceActor
 from app.models.manual_task import ManualTask, ManualTaskStatus
 from app.models.task_resolution import CustomerTaskResolution
 from app.models.user import User
@@ -24,6 +25,7 @@ from app.services.task_service import (
     resolve_task,
     update_manual_task,
 )
+from app.services.workspace_service import require_active_consultant_member
 
 router = APIRouter()
 
@@ -51,11 +53,16 @@ def list_manual_task_tracking_endpoint(
     task_status: ManualTaskStatus | None = Query(default=None, alias="status"),
     limit: int = Query(default=100, ge=1, le=300),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: WorkspaceActor = Depends(require_manager_or_admin),
 ) -> ManualTaskTrackingResponse:
     if assigned_to:
-        consultant = db.get(User, assigned_to)
-        if not consultant or consultant.role.value != "consultant":
+        try:
+            require_active_consultant_member(
+                db,
+                workspace_id=current_user.workspace_id,
+                user_id=assigned_to,
+            )
+        except ValueError:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Consultant not found.")
     return list_manual_task_tracking(
         db=db,
@@ -69,7 +76,7 @@ def list_manual_task_tracking_endpoint(
 def create_manual_task_endpoint(
     payload: ManualTaskCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> ManualTask:
     try:
         return create_manual_task(db=db, current_user=current_user, payload=payload)
@@ -98,7 +105,7 @@ def resolve_task_endpoint(
     task_id: str,
     payload: TaskResolveRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> TaskResolutionResponse:
     try:
         resolution = resolve_task(db=db, current_user=current_user, task_id=task_id, payload=payload)

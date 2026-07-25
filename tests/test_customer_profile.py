@@ -9,9 +9,11 @@ import app.db.base  # noqa: F401
 from app.api.deps import get_db
 from app.core.security import hash_password
 from app.db.base_class import Base
+from app.db.workspace_scope import set_session_workspace
 from app.main import app
 from app.models.customer import Customer, CustomerStage, LeadSource
 from app.models.user import User, UserRole, UserStatus
+from tests.support import create_team_workspace
 
 
 class CustomerProfileTestCase(unittest.TestCase):
@@ -51,7 +53,17 @@ class CustomerProfileTestCase(unittest.TestCase):
             status=UserStatus.ACTIVE,
             password_hash=hash_password("other-test"),
         )
-        db.add_all([self.manager, self.owner, self.other_consultant])
+        workspace = create_team_workspace(
+            db,
+            members=[
+                (self.manager, UserRole.CONSULTANT_MANAGER),
+                (self.owner, UserRole.CONSULTANT),
+                (self.other_consultant, UserRole.CONSULTANT),
+            ],
+            owner=self.manager,
+            supervisor=self.manager,
+        )
+        self.workspace_id = workspace.workspace_id
         db.commit()
         db.refresh(self.owner)
 
@@ -130,6 +142,7 @@ class CustomerProfileTestCase(unittest.TestCase):
 
     def test_appointment_stage_adds_campus_requirements_and_respects_permissions(self) -> None:
         db = self.session_factory()
+        set_session_workspace(db, self.workspace_id)
         customer = db.get(Customer, self.customer.customer_id)
         customer.current_stage = CustomerStage.INVITED_WAIT_VISIT
         customer.student_name = "Profile Student"

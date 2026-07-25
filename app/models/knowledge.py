@@ -18,7 +18,12 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base_class import Base, TimestampMixin
+from app.db.base_class import (
+    Base,
+    TimestampMixin,
+    WorkspaceScopedMixin,
+    WorkspaceVisibleMixin,
+)
 
 
 class KnowledgeItemType(str, Enum):
@@ -45,7 +50,7 @@ class KnowledgeImportBatchStatus(str, Enum):
     REVERTED = "reverted"
 
 
-class KnowledgeImportBatch(Base, TimestampMixin):
+class KnowledgeImportBatch(Base, TimestampMixin, WorkspaceScopedMixin):
     __tablename__ = "knowledge_import_batches"
 
     batch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
@@ -66,7 +71,7 @@ class KnowledgeImportBatch(Base, TimestampMixin):
     reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-class KnowledgeItem(Base, TimestampMixin):
+class KnowledgeItem(Base, TimestampMixin, WorkspaceVisibleMixin):
     __tablename__ = "knowledge_items"
 
     knowledge_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)

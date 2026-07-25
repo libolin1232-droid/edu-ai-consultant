@@ -7,11 +7,22 @@ from app.core.config import Settings, settings
 from app.db.base import Base
 from app.models.system import OperationAuditLog
 from app.models.user import User, UserRole, UserStatus
+from app.models.workspace import (
+    MembershipStatus,
+    Workspace,
+    WorkspaceMembership,
+    WorkspaceStatus,
+)
 from app.services.production_bootstrap_service import DEMO_MOBILES
 from app.services.system_service import collect_runtime_issues
 
 
-ALLOWED_PREFLIGHT_DATA_TABLES = {"users", "operation_audit_logs"}
+ALLOWED_PREFLIGHT_DATA_TABLES = {
+    "users",
+    "workspaces",
+    "workspace_memberships",
+    "operation_audit_logs",
+}
 
 
 @dataclass(frozen=True)
@@ -35,6 +46,7 @@ def evaluate_production_launch_readiness(
     users: list[User],
     table_counts: dict[str, int | None],
     audit_actions: list[str],
+    workspace_ready: bool = True,
 ) -> ProductionLaunchReadiness:
     checks: list[ProductionLaunchCheck] = []
     production = config.app_env.strip().lower() in {"production", "prod"}
@@ -90,6 +102,18 @@ def evaluate_production_launch_readiness(
                 "仅存在一个已启用的正式管理员。"
                 if account_ready
                 else "上线前必须仅存在一个已启用且已设置密码的管理员。"
+            ),
+        )
+    )
+    checks.append(
+        ProductionLaunchCheck(
+            code="initial_workspace",
+            name="首个正式机构",
+            status="ok" if workspace_ready else "blocking",
+            message=(
+                "首管理员已作为机构所有者加入唯一正式机构。"
+                if workspace_ready
+                else "必须仅有一个启用机构，且首管理员是该机构的启用所有者。"
             ),
         )
     )
@@ -206,10 +230,27 @@ def inspect_production_launch_readiness(
         if "operation_audit_logs" in existing_tables
         else []
     )
+    workspace_ready = False
+    if {"workspaces", "workspace_memberships"}.issubset(existing_tables) and len(users) == 1:
+        workspace_rows = db.execute(
+            select(WorkspaceMembership, Workspace).join(
+                Workspace,
+                Workspace.workspace_id == WorkspaceMembership.workspace_id,
+            )
+        ).all()
+        workspace_ready = (
+            len(workspace_rows) == 1
+            and workspace_rows[0][0].user_id == users[0].user_id
+            and workspace_rows[0][0].role == UserRole.ADMIN
+            and workspace_rows[0][0].status == MembershipStatus.ACTIVE
+            and workspace_rows[0][0].is_owner
+            and workspace_rows[0][1].status == WorkspaceStatus.ACTIVE
+        )
     return evaluate_production_launch_readiness(
         config=config,
         dialect_name=bind.dialect.name,
         users=users,
         table_counts=table_counts,
         audit_actions=audit_actions,
+        workspace_ready=workspace_ready,
     )

@@ -87,6 +87,9 @@ class CustomerListItem(BaseModel):
     distance_km: float | None = None
     current_stage: CustomerStage
     owner_id: UUID
+    pool_manager_id: UUID | None = None
+    can_edit: bool = False
+    can_assign: bool = False
     last_followup_at: datetime | None = None
     next_followup_at: datetime | None = None
     last_followup_id: UUID | None = None

@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.user import UserRole, UserStatus
+from app.models.workspace import MembershipStatus, WorkspaceType
 
 
 class CurrentUserResponse(BaseModel):
@@ -14,6 +15,10 @@ class CurrentUserResponse(BaseModel):
     mobile: str | None = None
     email: str | None = None
     role: UserRole
+    workspace_id: UUID
+    workspace_name: str
+    workspace_type: WorkspaceType
+    is_workspace_owner: bool = False
     status: UserStatus
     feishu_open_id: str | None = None
     feishu_union_id: str | None = None
@@ -29,7 +34,10 @@ class UserListItem(BaseModel):
     mobile: str | None = None
     email: str | None = None
     role: UserRole
-    status: UserStatus
+    status: MembershipStatus
+    workspace_id: UUID
+    is_workspace_owner: bool = False
+    supervisor_user_id: UUID | None = None
     feishu_open_id: str | None = None
     feishu_union_id: str | None = None
     created_at: datetime

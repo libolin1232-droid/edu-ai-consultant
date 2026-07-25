@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -11,6 +12,7 @@ from app.core.security import hash_password
 from app.db.base_class import Base
 from app.main import app
 from app.models.user import User, UserRole, UserStatus
+from tests.support import create_team_workspace
 
 
 class UserAdminTestCase(unittest.TestCase):
@@ -23,30 +25,36 @@ class UserAdminTestCase(unittest.TestCase):
         self.session_factory = sessionmaker(bind=self.engine, autoflush=False, autocommit=False, future=True)
         Base.metadata.create_all(self.engine)
         db = self.session_factory()
-        db.add_all(
-            [
-                User(
+        admin = User(
                     name="Test Admin",
                     mobile="13830000003",
                     role=UserRole.ADMIN,
                     status=UserStatus.ACTIVE,
                     password_hash=hash_password("admin-test"),
-                ),
-                User(
+                )
+        manager = User(
                     name="Test Manager",
                     mobile="13830000001",
                     role=UserRole.CONSULTANT_MANAGER,
                     status=UserStatus.ACTIVE,
                     password_hash=hash_password("manager-test"),
-                ),
-                User(
+                )
+        consultant = User(
                     name="Existing Consultant",
                     mobile="13830000000",
                     role=UserRole.CONSULTANT,
                     status=UserStatus.ACTIVE,
                     password_hash=hash_password("consultant-test"),
-                ),
-            ]
+                )
+        create_team_workspace(
+            db,
+            members=[
+                (admin, UserRole.ADMIN),
+                (manager, UserRole.CONSULTANT_MANAGER),
+                (consultant, UserRole.CONSULTANT),
+            ],
+            owner=admin,
+            supervisor=manager,
         )
         db.commit()
         db.close()
@@ -151,6 +159,137 @@ class UserAdminTestCase(unittest.TestCase):
             json={"status": "inactive"},
         )
         self.assertEqual(self_deactivate.status_code, 422, self_deactivate.text)
+
+    def test_consultant_offboarding_moves_current_work_to_manager_pool(self) -> None:
+        manager_headers = self.headers("13830000001", "manager-test")
+        consultant_headers = self.headers("13830000000", "consultant-test")
+        users = self.client.get("/api/v1/users", headers=manager_headers).json()
+        manager = next(item for item in users if item["mobile"] == "13830000001")
+        consultant = next(item for item in users if item["mobile"] == "13830000000")
+
+        customer = self.client.post(
+            "/api/v1/customers",
+            headers=consultant_headers,
+            json={
+                "parent_name": "离职交接家长",
+                "student_name": "离职交接学生",
+                "student_grade": "初二",
+                "intent_subject": "数学",
+                "lead_source": "ad_lead",
+                "phone": "13930000000",
+            },
+        )
+        self.assertEqual(customer.status_code, 201, customer.text)
+        customer_id = customer.json()["customer_id"]
+        now = datetime.now(timezone.utc)
+
+        followup = self.client.post(
+            "/api/v1/followups",
+            headers=consultant_headers,
+            json={
+                "customer_id": customer_id,
+                "followup_time": now.isoformat(),
+                "channel": "phone",
+                "is_valid_contact": True,
+                "stage_at_followup": "first_contact",
+                "surface_feedback": "家长希望下周到校。",
+                "primary_objection": "need_consideration",
+                "communication_summary": "已确认基本需求。",
+                "next_action": "安排到访",
+                "next_followup_at": (now + timedelta(days=1)).isoformat(),
+            },
+        )
+        self.assertEqual(followup.status_code, 201, followup.text)
+        appointment = self.client.post(
+            "/api/v1/appointments",
+            headers=consultant_headers,
+            json={
+                "customer_id": customer_id,
+                "appointment_type": "visit",
+                "scheduled_at": (now + timedelta(days=2)).isoformat(),
+                "notes": "离职前已预约",
+            },
+        )
+        self.assertEqual(appointment.status_code, 201, appointment.text)
+        task = self.client.post(
+            "/api/v1/tasks/manual",
+            headers=manager_headers,
+            json={
+                "title": "准备到访资料",
+                "priority": "high",
+                "due_at": (now + timedelta(days=1)).isoformat(),
+                "assigned_to": consultant["user_id"],
+                "customer_id": customer_id,
+            },
+        )
+        self.assertEqual(task.status_code, 200, task.text)
+
+        deactivated = self.client.patch(
+            f"/api/v1/users/{consultant['user_id']}",
+            headers=manager_headers,
+            json={"status": "inactive"},
+        )
+        self.assertEqual(deactivated.status_code, 200, deactivated.text)
+
+        pooled = self.client.get(
+            f"/api/v1/customers/{customer_id}",
+            headers=manager_headers,
+        )
+        self.assertEqual(pooled.status_code, 200, pooled.text)
+        self.assertEqual(pooled.json()["owner_id"], manager["user_id"])
+        self.assertEqual(pooled.json()["pool_manager_id"], manager["user_id"])
+        self.assertTrue(pooled.json()["can_edit"])
+        self.assertTrue(pooled.json()["can_assign"])
+
+        appointments = self.client.get(
+            f"/api/v1/appointments?customer_id={customer_id}",
+            headers=manager_headers,
+        )
+        self.assertEqual(appointments.status_code, 200, appointments.text)
+        self.assertEqual(appointments.json()[0]["consultant_id"], manager["user_id"])
+        tasks = self.client.get("/api/v1/tasks", headers=manager_headers).json()["items"]
+        moved_task = next(
+            item
+            for item in tasks
+            if item.get("customer_id") == customer_id
+            and item["task_type"] == "manual_task"
+        )
+        self.assertEqual(moved_task["assigned_to"], manager["user_id"])
+
+        replacement = self.client.post(
+            "/api/v1/users",
+            headers=manager_headers,
+            json={
+                "name": "Replacement Consultant",
+                "mobile": "13830000020",
+                "role": "consultant",
+                "password": "replacement-test",
+            },
+        )
+        self.assertEqual(replacement.status_code, 201, replacement.text)
+        transferred = self.client.post(
+            f"/api/v1/customers/{customer_id}/transfer-owner",
+            headers=manager_headers,
+            json={
+                "to_owner_id": replacement.json()["user_id"],
+                "reason": "离职客户重新分配",
+            },
+        )
+        self.assertEqual(transferred.status_code, 200, transferred.text)
+        replacement_headers = self.headers("13830000020", "replacement-test")
+        reassigned = self.client.get(
+            f"/api/v1/customers/{customer_id}",
+            headers=replacement_headers,
+        )
+        self.assertEqual(reassigned.status_code, 200, reassigned.text)
+        self.assertEqual(reassigned.json()["owner_id"], replacement.json()["user_id"])
+
+        history = self.client.get(
+            f"/api/v1/followups?customer_id={customer_id}",
+            headers=replacement_headers,
+        )
+        self.assertEqual(history.status_code, 200, history.text)
+        self.assertEqual(history.json()[0]["consultant_id"], consultant["user_id"])
 
     def test_password_reset_permissions_and_page_contract(self) -> None:
         manager_headers = self.headers("13830000001", "manager-test")

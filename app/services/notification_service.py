@@ -8,12 +8,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.db.workspace_scope import get_session_workspace
 from app.models.appointment import AppointmentStatus, CustomerAppointment
 from app.models.customer import Customer
 from app.models.notification import NotificationDelivery, NotificationScene, NotificationStatus
 from app.models.user import User, UserRole, UserStatus
 from app.services.dashboard_service import get_manager_dashboard
 from app.services.task_service import build_task_center
+from app.services.workspace_service import list_active_workspace_users
 
 
 MANAGER_ROLES = {UserRole.PRINCIPAL, UserRole.CONSULTANT_MANAGER, UserRole.ADMIN}
@@ -92,13 +94,10 @@ def notification_config_status() -> dict:
 
 
 def _active_consultants(db: Session) -> list[User]:
-    return list(
-        db.scalars(
-            select(User).where(
-                User.role == UserRole.CONSULTANT,
-                User.status == UserStatus.ACTIVE,
-            )
-        ).all()
+    return list_active_workspace_users(
+        db,
+        workspace_id=get_session_workspace(db),
+        roles={UserRole.CONSULTANT},
     )
 
 
@@ -197,13 +196,10 @@ def _recovery_candidates(db: Session, now: datetime) -> list[NotificationCandida
 
 
 def _manager_report_candidates(db: Session, current_user: User, now: datetime) -> list[NotificationCandidate]:
-    managers = list(
-        db.scalars(
-            select(User).where(
-                User.role.in_(MANAGER_ROLES),
-                User.status == UserStatus.ACTIVE,
-            )
-        ).all()
+    managers = list_active_workspace_users(
+        db,
+        workspace_id=get_session_workspace(db),
+        roles=MANAGER_ROLES,
     )
     report = get_manager_dashboard(db, current_user)
     local_date = now.astimezone(CHINA_TZ).date().isoformat()

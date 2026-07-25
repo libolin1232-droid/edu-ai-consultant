@@ -6,7 +6,7 @@ from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base_class import Base, TimestampMixin
+from app.db.base_class import Base, TimestampMixin, WorkspaceScopedMixin
 
 
 class NotificationScene(str, Enum):
@@ -23,7 +23,7 @@ class NotificationStatus(str, Enum):
     SKIPPED = "skipped"
 
 
-class NotificationDelivery(Base, TimestampMixin):
+class NotificationDelivery(Base, TimestampMixin, WorkspaceScopedMixin):
     __tablename__ = "notification_deliveries"
 
     notification_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)

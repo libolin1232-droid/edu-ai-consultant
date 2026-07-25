@@ -4,18 +4,20 @@ from uuid import UUID
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.db.workspace_scope import get_session_workspace
 from app.models.customer import Customer
 from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
 from app.models.followup import CustomerFollowup, PrimaryObjection
 from app.models.knowledge import KnowledgeItem, KnowledgeItemType, KnowledgeReviewStatus
 from app.models.knowledge_usage import KnowledgeUsageEvent, KnowledgeUsageEventType
-from app.models.user import User, UserRole
+from app.models.user import UserRole
 from app.schemas.knowledge import KnowledgeItemCreate, KnowledgeItemUpdate, KnowledgeUsageEventCreate
 from app.services.knowledge_version_service import (
     ensure_knowledge_baseline,
     record_knowledge_version,
 )
 from app.services.system_service import add_audit_log
+from app.services.workspace_service import list_active_workspace_users
 
 
 def create_knowledge_item(
@@ -318,10 +320,17 @@ def analyze_consultant_knowledge_performance(
     min_sample_size: int = 3,
 ) -> dict[str, object]:
     report_end_at = end_at or datetime.now(timezone.utc)
-    consultant_stmt = select(User).where(User.role == UserRole.CONSULTANT)
+    consultants = list_active_workspace_users(
+        db,
+        workspace_id=get_session_workspace(db),
+        roles={UserRole.CONSULTANT},
+    )
     if recorded_by:
-        consultant_stmt = consultant_stmt.where(User.user_id == recorded_by)
-    consultants = list(db.scalars(consultant_stmt.order_by(User.created_at.asc())).all())
+        consultants = [
+            consultant
+            for consultant in consultants
+            if consultant.user_id == recorded_by
+        ]
 
     event_stmt = select(KnowledgeUsageEvent)
     if recorded_by:

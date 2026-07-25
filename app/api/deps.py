@@ -5,8 +5,17 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.security import decode_access_token
+from app.core.workspace_context import WorkspaceActor
 from app.db.session import SessionLocal
+from app.db.workspace_scope import set_session_workspace
 from app.models.user import User, UserRole, UserStatus
+from app.models.workspace import (
+    MembershipStatus,
+    Workspace,
+    WorkspaceMembership,
+    WorkspaceStatus,
+)
+from sqlalchemy import select
 
 
 def get_db() -> Generator[Session, None, None]:
@@ -21,7 +30,7 @@ def get_current_user(
     request: Request,
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
-) -> User:
+) -> WorkspaceActor:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -37,7 +46,8 @@ def get_current_user(
             detail="Invalid token.",
         ) from exc
     user_id = payload.get("sub")
-    if not user_id:
+    workspace_id = payload.get("workspace_id")
+    if not user_id or not workspace_id:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token payload.",
@@ -45,6 +55,7 @@ def get_current_user(
 
     try:
         parsed_user_id = UUID(user_id)
+        parsed_workspace_id = UUID(workspace_id)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -62,11 +73,28 @@ def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User is inactive.",
         )
+    membership = db.scalar(
+        select(WorkspaceMembership).where(
+            WorkspaceMembership.workspace_id == parsed_workspace_id,
+            WorkspaceMembership.user_id == user.user_id,
+            WorkspaceMembership.status == MembershipStatus.ACTIVE,
+        )
+    )
+    workspace = db.get(Workspace, parsed_workspace_id)
+    if not membership or not workspace or workspace.status != WorkspaceStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="当前工作空间不可用。",
+        )
+    set_session_workspace(db, workspace.workspace_id)
     request.state.actor_id = user.user_id
-    return user
+    request.state.workspace_id = workspace.workspace_id
+    return WorkspaceActor(user=user, workspace=workspace, membership=membership)
 
 
-def require_manager_or_admin(current_user: User = Depends(get_current_user)) -> User:
+def require_manager_or_admin(
+    current_user: WorkspaceActor = Depends(get_current_user),
+) -> WorkspaceActor:
     allowed_roles = {
         UserRole.PRINCIPAL,
         UserRole.CONSULTANT_MANAGER,
@@ -80,7 +108,9 @@ def require_manager_or_admin(current_user: User = Depends(get_current_user)) -> 
     return current_user
 
 
-def require_admin(current_user: User = Depends(get_current_user)) -> User:
+def require_admin(
+    current_user: WorkspaceActor = Depends(get_current_user),
+) -> WorkspaceActor:
     if current_user.role != UserRole.ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

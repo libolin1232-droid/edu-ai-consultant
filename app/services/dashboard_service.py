@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.db.workspace_scope import get_session_workspace
 from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
 from app.models.conversion import (
     ConversionOutcomeStatus,
@@ -22,6 +23,7 @@ from app.services.knowledge_service import (
     analyze_knowledge_gaps,
     knowledge_effectiveness_summary,
 )
+from app.services.workspace_service import list_active_workspace_users
 
 
 STAGE_LABELS = {
@@ -749,12 +751,10 @@ def get_manager_dashboard(db: Session, current_user: User) -> dict:
     if current_user.role == UserRole.CONSULTANT:
         consultants = [current_user]
     else:
-        consultants = list(
-            db.scalars(
-                select(User)
-                .where(User.role == UserRole.CONSULTANT)
-                .order_by(User.created_at.asc())
-            ).all()
+        consultants = list_active_workspace_users(
+            db,
+            workspace_id=get_session_workspace(db),
+            roles={UserRole.CONSULTANT},
         )
 
     items = []
@@ -870,12 +870,10 @@ def get_manager_dashboard(db: Session, current_user: User) -> dict:
 
 
 def get_capability_issue_tracking(db: Session) -> dict:
-    consultants = list(
-        db.scalars(
-            select(User)
-            .where(User.role == UserRole.CONSULTANT)
-            .order_by(User.created_at.asc())
-        ).all()
+    consultants = list_active_workspace_users(
+        db,
+        workspace_id=get_session_workspace(db),
+        roles={UserRole.CONSULTANT},
     )
     now = datetime.now(timezone.utc)
     category_meta = {

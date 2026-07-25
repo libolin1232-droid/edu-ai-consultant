@@ -6,7 +6,7 @@ from sqlalchemy import Boolean, DateTime, Enum as SAEnum, ForeignKey, Numeric, S
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base_class import Base, TimestampMixin
+from app.db.base_class import Base, TimestampMixin, WorkspaceScopedMixin
 
 
 class LeadSource(str, Enum):
@@ -32,7 +32,7 @@ class CustomerStage(str, Enum):
     LOST = "lost"
 
 
-class Customer(Base, TimestampMixin):
+class Customer(Base, TimestampMixin, WorkspaceScopedMixin):
     __tablename__ = "customers"
 
     customer_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
@@ -56,7 +56,18 @@ class Customer(Base, TimestampMixin):
         nullable=False,
         default=CustomerStage.NEW_LEAD,
     )
-    owner_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.user_id"), nullable=False)
+    owner_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.user_id"),
+        nullable=False,
+        index=True,
+    )
+    pool_manager_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.user_id"),
+        nullable=True,
+        index=True,
+    )
     is_deleted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
@@ -77,8 +88,16 @@ class CustomerOwnerTransfer(Base):
 
     transfer_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     customer_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("customers.customer_id"), nullable=False, index=True)
-    from_owner_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.user_id"), nullable=False)
-    to_owner_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.user_id"), nullable=False)
+    from_owner_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.user_id"),
+        nullable=False,
+    )
+    to_owner_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.user_id"),
+        nullable=False,
+    )
     changed_by: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.user_id"), nullable=False)
     reason: Mapped[str] = mapped_column(String(300), nullable=False)
     transferred_at: Mapped[datetime] = mapped_column(

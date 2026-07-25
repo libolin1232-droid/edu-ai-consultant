@@ -19,6 +19,7 @@ from app.models.customer import Customer, LeadSource
 from app.models.system import SystemErrorLog
 from app.models.user import User, UserRole, UserStatus
 from app.services.system_service import collect_runtime_issues, validate_runtime_config
+from tests.support import create_team_workspace
 
 
 class SystemOperationsTestCase(unittest.TestCase):
@@ -52,8 +53,16 @@ class SystemOperationsTestCase(unittest.TestCase):
             status=UserStatus.ACTIVE,
             password_hash=hash_password("consultant-test"),
         )
-        db.add_all([self.admin, self.manager, self.consultant])
-        db.flush()
+        create_team_workspace(
+            db,
+            members=[
+                (self.admin, UserRole.ADMIN),
+                (self.manager, UserRole.CONSULTANT_MANAGER),
+                (self.consultant, UserRole.CONSULTANT),
+            ],
+            owner=self.admin,
+            supervisor=self.manager,
+        )
         self.customer = Customer(
             parent_name="Audit Parent",
             student_name="Audit Student",

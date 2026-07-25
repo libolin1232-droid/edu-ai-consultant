@@ -13,6 +13,7 @@ from app.db.base_class import Base
 from app.main import app
 from app.models.customer import Customer, CustomerStage, LeadSource
 from app.models.user import User, UserRole, UserStatus
+from tests.support import create_team_workspace
 
 
 class CustomerTransferTestCase(unittest.TestCase):
@@ -53,7 +54,16 @@ class CustomerTransferTestCase(unittest.TestCase):
             status=UserStatus.INACTIVE,
             password_hash=hash_password("inactive-test"),
         )
-        db.add_all([manager, old_owner, new_owner, inactive])
+        workspace = create_team_workspace(
+            db,
+            members=[
+                (manager, UserRole.CONSULTANT_MANAGER),
+                (old_owner, UserRole.CONSULTANT),
+                (new_owner, UserRole.CONSULTANT),
+                (inactive, UserRole.CONSULTANT),
+            ],
+            supervisor=manager,
+        )
         db.commit()
         for user in [manager, old_owner, new_owner, inactive]:
             db.refresh(user)
@@ -65,15 +75,28 @@ class CustomerTransferTestCase(unittest.TestCase):
             lead_source=LeadSource.AD_LEAD,
             phone="13971000000",
             current_stage=CustomerStage.FIRST_CONTACT,
+            owner_id=manager.user_id,
+            pool_manager_id=manager.user_id,
+        )
+        assigned_customer = Customer(
+            workspace_id=workspace.workspace_id,
+            parent_name="Assigned Parent",
+            student_grade="初一",
+            intent_subject="英语",
+            lead_source=LeadSource.AD_LEAD,
+            phone="13971000001",
+            current_stage=CustomerStage.FIRST_CONTACT,
             owner_id=old_owner.user_id,
         )
-        db.add(customer)
+        db.add_all([customer, assigned_customer])
         db.commit()
         db.refresh(customer)
         self.customer_id = str(customer.customer_id)
+        self.manager_id = str(manager.user_id)
         self.old_owner_id = str(old_owner.user_id)
         self.new_owner_id = str(new_owner.user_id)
         self.inactive_id = str(inactive.user_id)
+        self.assigned_customer_id = str(assigned_customer.customer_id)
         db.close()
 
         session_factory = self.session_factory
@@ -106,7 +129,7 @@ class CustomerTransferTestCase(unittest.TestCase):
         now = datetime.now(timezone.utc)
         followup = self.client.post(
             "/api/v1/followups",
-            headers=old_headers,
+            headers=manager_headers,
             json={
                 "customer_id": self.customer_id,
                 "followup_time": now.isoformat(),
@@ -135,14 +158,21 @@ class CustomerTransferTestCase(unittest.TestCase):
                 "customer_id": self.customer_id,
             },
         )
+        # 主管任务接口仍要求任务指派给咨询师；资源池分配会迁移所有客户未完成任务。
         self.assertEqual(manual_task.status_code, 200, manual_task.text)
 
         forbidden = self.client.post(
-            f"/api/v1/customers/{self.customer_id}/transfer-owner",
+            f"/api/v1/customers/{self.assigned_customer_id}/transfer-owner",
             headers=old_headers,
             json={"to_owner_id": self.new_owner_id, "reason": "自行转交"},
         )
         self.assertEqual(forbidden.status_code, 403, forbidden.text)
+        manager_cannot_reclaim = self.client.post(
+            f"/api/v1/customers/{self.assigned_customer_id}/transfer-owner",
+            headers=manager_headers,
+            json={"to_owner_id": self.new_owner_id, "reason": "在职期间收回"},
+        )
+        self.assertEqual(manager_cannot_reclaim.status_code, 403, manager_cannot_reclaim.text)
         inactive = self.client.post(
             f"/api/v1/customers/{self.customer_id}/transfer-owner",
             headers=manager_headers,
@@ -156,7 +186,7 @@ class CustomerTransferTestCase(unittest.TestCase):
             json={"to_owner_id": self.new_owner_id, "reason": "调整客户负责人"},
         )
         self.assertEqual(transferred.status_code, 200, transferred.text)
-        self.assertEqual(transferred.json()["from_owner_id"], self.old_owner_id)
+        self.assertEqual(transferred.json()["from_owner_id"], self.manager_id)
         self.assertEqual(transferred.json()["to_owner_id"], self.new_owner_id)
 
         self.assertEqual(
@@ -166,6 +196,14 @@ class CustomerTransferTestCase(unittest.TestCase):
         customer = self.client.get(f"/api/v1/customers/{self.customer_id}", headers=new_headers)
         self.assertEqual(customer.status_code, 200, customer.text)
         self.assertEqual(customer.json()["owner_id"], self.new_owner_id)
+        self.assertIsNone(customer.json()["pool_manager_id"])
+
+        manager_read_only = self.client.patch(
+            f"/api/v1/customers/{self.customer_id}",
+            headers=manager_headers,
+            json={"current_learning_status": "主管不应改写"},
+        )
+        self.assertEqual(manager_read_only.status_code, 403, manager_read_only.text)
 
         history = self.client.get(
             f"/api/v1/followups?customer_id={self.customer_id}",

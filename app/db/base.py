@@ -12,6 +12,7 @@ from app.models.notification import NotificationDelivery
 from app.models.system import OperationAuditLog, SystemErrorLog
 from app.models.task_resolution import CustomerTaskResolution
 from app.models.user import User
+from app.models.workspace import Workspace, WorkspaceMembership
 
 __all__ = [
     "AISuggestion",
@@ -37,4 +38,6 @@ __all__ = [
     "SystemErrorLog",
     "CustomerTaskResolution",
     "User",
+    "Workspace",
+    "WorkspaceMembership",
 ]

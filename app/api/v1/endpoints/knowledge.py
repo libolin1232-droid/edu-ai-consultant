@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db, require_manager_or_admin
+from app.core.workspace_context import WorkspaceActor
 from app.models.knowledge import (
     KnowledgeImportBatch,
     KnowledgeItem,
@@ -68,8 +69,37 @@ from app.services.knowledge_version_service import (
     restore_knowledge_version,
 )
 from app.services.customer_feature_readiness_service import analyze_customer_feature_readiness
+from app.services.customer_access_policy import CustomerAction, can_access_customer
+from app.services.workspace_service import require_active_consultant_member
 
 router = APIRouter()
+
+
+def _resolve_consultant_filter(
+    db: Session,
+    current_user: WorkspaceActor,
+    consultant_id: UUID | None,
+) -> UUID | None:
+    if current_user.role == UserRole.CONSULTANT:
+        if consultant_id and consultant_id != current_user.user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Consultant filter access denied.",
+            )
+        return current_user.user_id
+    if consultant_id:
+        try:
+            require_active_consultant_member(
+                db,
+                workspace_id=current_user.workspace_id,
+                user_id=consultant_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Consultant not found.",
+            ) from exc
+    return consultant_id
 
 
 def _resolve_period(
@@ -102,7 +132,7 @@ def _resolve_period(
 @router.get("", response_model=list[KnowledgeItemResponse])
 def list_knowledge(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
     item_type: KnowledgeItemType | None = Query(default=None),
     category: str | None = Query(default=None),
     grade: str | None = Query(default=None),
@@ -348,20 +378,14 @@ def get_knowledge_usage_summary(
 @router.get("/effectiveness", response_model=KnowledgeEffectivenessResponse)
 def get_knowledge_effectiveness(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
     period: Literal["7d", "30d", "all", "custom"] = Query(default="30d"),
     start_date: date | None = Query(default=None),
     end_date: date | None = Query(default=None),
     consultant_id: UUID | None = Query(default=None),
     min_sample_size: int = Query(default=3, ge=1, le=100),
 ) -> KnowledgeEffectivenessResponse:
-    recorded_by = current_user.user_id if current_user.role == UserRole.CONSULTANT else consultant_id
-    if current_user.role == UserRole.CONSULTANT and consultant_id and consultant_id != current_user.user_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Consultant filter access denied.")
-    if consultant_id and current_user.role != UserRole.CONSULTANT:
-        consultant = db.get(User, consultant_id)
-        if not consultant or consultant.role != UserRole.CONSULTANT:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Consultant not found.")
+    recorded_by = _resolve_consultant_filter(db, current_user, consultant_id)
     start_at, end_at = _resolve_period(period, start_date, end_date)
     return KnowledgeEffectivenessResponse(
         **analyze_knowledge_effectiveness(
@@ -378,20 +402,14 @@ def get_knowledge_effectiveness(
 @router.get("/consultant-performance", response_model=ConsultantKnowledgePerformanceResponse)
 def get_consultant_knowledge_performance(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
     period: Literal["7d", "30d", "all", "custom"] = Query(default="30d"),
     start_date: date | None = Query(default=None),
     end_date: date | None = Query(default=None),
     consultant_id: UUID | None = Query(default=None),
     min_sample_size: int = Query(default=3, ge=1, le=100),
 ) -> ConsultantKnowledgePerformanceResponse:
-    recorded_by = current_user.user_id if current_user.role == UserRole.CONSULTANT else consultant_id
-    if current_user.role == UserRole.CONSULTANT and consultant_id and consultant_id != current_user.user_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Consultant filter access denied.")
-    if consultant_id and current_user.role != UserRole.CONSULTANT:
-        consultant = db.get(User, consultant_id)
-        if not consultant or consultant.role != UserRole.CONSULTANT:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Consultant not found.")
+    recorded_by = _resolve_consultant_filter(db, current_user, consultant_id)
     start_at, end_at = _resolve_period(period, start_date, end_date)
     return ConsultantKnowledgePerformanceResponse(
         **analyze_consultant_knowledge_performance(
@@ -410,7 +428,7 @@ def record_knowledge_usage(
     knowledge_id: UUID,
     payload: KnowledgeUsageEventCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: WorkspaceActor = Depends(get_current_user),
 ) -> KnowledgeUsageEventResponse:
     item = db.get(KnowledgeItem, knowledge_id)
     if (
@@ -425,20 +443,22 @@ def record_knowledge_usage(
         customer = db.get(Customer, payload.customer_id)
         if not customer or customer.is_deleted:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found.")
-        if current_user.role == UserRole.CONSULTANT and customer.owner_id != current_user.user_id:
+        if not can_access_customer(current_user, customer, CustomerAction.VIEW):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Customer access denied.")
     if payload.followup_id:
         followup = db.get(CustomerFollowup, payload.followup_id)
         if not followup or (payload.customer_id and followup.customer_id != payload.customer_id):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Followup not found.")
-        if current_user.role == UserRole.CONSULTANT:
-            followup_customer = customer or db.get(Customer, followup.customer_id)
-            if (
-                not followup_customer
-                or followup_customer.is_deleted
-                or followup_customer.owner_id != current_user.user_id
-            ):
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Followup access denied.")
+        followup_customer = customer or db.get(Customer, followup.customer_id)
+        if (
+            not followup_customer
+            or not can_access_customer(
+                current_user,
+                followup_customer,
+                CustomerAction.VIEW,
+            )
+        ):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Followup access denied.")
     if payload.suggestion_id:
         suggestion = db.get(AISuggestion, payload.suggestion_id)
         if not suggestion or (payload.customer_id and suggestion.customer_id != payload.customer_id):

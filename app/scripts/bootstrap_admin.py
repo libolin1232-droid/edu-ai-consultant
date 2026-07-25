@@ -9,6 +9,7 @@ def parse_args() -> Namespace:
     parser = ArgumentParser(description="为全新空数据库创建首个正式管理员。")
     parser.add_argument("--name", required=True, help="管理员姓名")
     parser.add_argument("--mobile", required=True, help="管理员登录手机号")
+    parser.add_argument("--workspace-name", required=True, help="首个机构工作空间名称")
     return parser.parse_args()
 
 
@@ -26,6 +27,7 @@ def main() -> None:
             name=args.name,
             mobile=args.mobile,
             password=password,
+            workspace_name=args.workspace_name,
         )
         print(f"首个正式管理员已创建：{user.name} / {user.mobile}")
     finally:

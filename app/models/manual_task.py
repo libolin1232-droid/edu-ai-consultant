@@ -6,7 +6,7 @@ from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base_class import Base, TimestampMixin
+from app.db.base_class import Base, TimestampMixin, WorkspaceScopedMixin
 
 
 class ManualTaskPriority(str, Enum):
@@ -22,7 +22,7 @@ class ManualTaskStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
-class ManualTask(Base, TimestampMixin):
+class ManualTask(Base, TimestampMixin, WorkspaceScopedMixin):
     __tablename__ = "manual_tasks"
 
     task_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
