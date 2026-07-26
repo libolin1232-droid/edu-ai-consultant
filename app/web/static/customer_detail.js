@@ -80,6 +80,36 @@ function courseTypeLabel(value) {
   return { group_class: "班课", one_to_one: "一对一", undecided: "待评估" }[value] || "未确认";
 }
 
+function isManagerRole(role = state.currentUser?.role) {
+  return ["consultant_manager", "principal", "admin"].includes(role);
+}
+
+function isResourcePoolCustomer(customer = state.customer) {
+  return Boolean(customer?.pool_manager_id) && customer.owner_id === customer.pool_manager_id;
+}
+
+function ownerName(ownerId) {
+  const owner = state.users.find((item) => item.user_id === ownerId);
+  return owner?.name || "未识别";
+}
+
+function readonlyReason() {
+  if (!state.customer || state.customer.can_edit) return "";
+  if (isManagerRole()) {
+    return isResourcePoolCustomer()
+      ? "该客户在其他主管资源池中，当前账号只能查看，不能分配或代写业务记录。"
+      : "该客户已分配给咨询师，管理角色只能查看客户档案、历史跟进、邀约和结果，不能代写资料、跟进、邀约或成交/流失结果。";
+  }
+  return "当前账号只能维护本人负责客户。";
+}
+
+function ownershipText() {
+  if (!state.customer) return "未识别";
+  if (isResourcePoolCustomer()) return `主管资源池 · ${ownerName(state.customer.pool_manager_id)}`;
+  if (state.customer.owner_id === state.currentUser?.user_id) return `我负责 · ${ownerName(state.customer.owner_id)}`;
+  return `已分配 · ${ownerName(state.customer.owner_id)}`;
+}
+
 function renderCustomerNavigator(query = "") {
   const keyword = query.trim().toLowerCase();
   const current = state.customers.find((item) => item.customer_id === customerId);
@@ -143,12 +173,19 @@ function formatDateTime(value) {
 function renderProfile() {
   const customer = state.customer;
   const owner = state.users.find((item) => item.user_id === customer.owner_id);
-  const canTransfer = ["consultant_manager", "principal", "admin"].includes(state.currentUser?.role);
+  const canTransfer = customer.can_assign === true;
   $("openTransferBtn").classList.toggle("hidden", !canTransfer);
+  $("openProfileBtn").classList.toggle("hidden", !customer.can_edit);
+  const reason = readonlyReason();
+  $("readonlyNotice").classList.toggle("hidden", !reason);
+  $("readonlyNotice").innerHTML = reason
+    ? `<strong>当前为只读查看</strong><span>${escapeHtml(reason)}</span>`
+    : "";
   $("detailTitle").textContent = `${customer.parent_name} · ${customer.student_grade}${customer.intent_subject}`;
   $("detailSubtitle").textContent = `${customer.current_school || "学校未填写"} · ${customer.phone}`;
   $("stageBadge").textContent = stageLabel(customer.current_stage);
   $("workbenchLink").href = `/followup-workbench?customerId=${customer.customer_id}`;
+  $("workbenchLink").textContent = customer.can_edit ? "进入跟进" : "查看跟进";
   $("calendarLink").href = `/followup-calendar?customerId=${customer.customer_id}`;
   const completeness = state.profileCompleteness;
   const missingLabels = completeness.missing_fields.map((item) => item.label).join("、");
@@ -161,6 +198,7 @@ function renderProfile() {
       <div class="fact"><span>学生</span><strong>${escapeHtml(customer.student_name || "未填写")}</strong></div>
       <div class="fact"><span>电话</span><strong>${escapeHtml(customer.phone)}</strong></div>
       <div class="fact"><span>负责人</span><strong>${escapeHtml(owner?.name || state.currentUser?.name || "未识别")}</strong></div>
+      <div class="fact"><span>归属状态</span><strong>${escapeHtml(ownershipText())}</strong></div>
       <div class="fact"><span>学校</span><strong>${escapeHtml(customer.current_school || "未填写")}</strong></div>
       <div class="fact"><span>年级</span><strong>${escapeHtml(customer.student_grade)}</strong></div>
       <div class="fact"><span>意向科目</span><strong>${escapeHtml(customer.intent_subject)}</strong></div>
@@ -243,6 +281,10 @@ function fillProfileForm() {
 }
 
 function openProfile() {
+  if (!state.customer?.can_edit) {
+    toast(readonlyReason());
+    return;
+  }
   fillProfileForm();
   $("profileDialog").showModal();
 }
@@ -291,9 +333,10 @@ async function saveProfile(event) {
 function renderOutcome() {
   const box = $("outcomeBox");
   $("openOutcomeBtn").textContent = state.outcome ? "修改结果" : "登记结果";
+  $("openOutcomeBtn").classList.toggle("hidden", !state.customer?.can_edit);
   $("openReactivationBtn").classList.toggle(
     "hidden",
-    !(state.outcome?.status === "lost" && state.outcome?.can_reactivate === true),
+    !(state.customer?.can_edit && state.outcome?.status === "lost" && state.outcome?.can_reactivate === true),
   );
   const historyMarkup = state.outcomeHistory.length
     ? `
@@ -343,6 +386,10 @@ function renderOutcome() {
 }
 
 function openReactivation() {
+  if (!state.customer?.can_edit) {
+    toast(readonlyReason());
+    return;
+  }
   $("reactivationTitle").textContent = `重新激活 · ${state.customer.parent_name}`;
   $("reactivationStage").value = "first_contact";
   $("reactivationReason").value = "";
@@ -406,6 +453,10 @@ function fillOutcomeForm() {
 }
 
 function openOutcome() {
+  if (!state.customer?.can_edit) {
+    toast(readonlyReason());
+    return;
+  }
   fillOutcomeForm();
   $("outcomeFormError").textContent = "";
   const actionLabel = state.outcome ? "修改客户结果" : "登记客户结果";
@@ -552,14 +603,16 @@ async function loadPage() {
     const cleanUrl = new URL(window.location.href);
     cleanUrl.searchParams.delete("action");
     window.history.replaceState({}, "", cleanUrl);
-    openOutcome();
+    if (state.customer.can_edit) openOutcome();
+    else toast(readonlyReason());
   }
   if (requestedAction === "profile" && !state.profileActionHandled) {
     state.profileActionHandled = true;
     const cleanUrl = new URL(window.location.href);
     cleanUrl.searchParams.delete("action");
     window.history.replaceState({}, "", cleanUrl);
-    openProfile();
+    if (state.customer.can_edit) openProfile();
+    else toast(readonlyReason());
   }
 }
 

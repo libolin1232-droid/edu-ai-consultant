@@ -73,6 +73,28 @@
   font-size: 20px;
 }
 
+.readonly-notice {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 18px;
+  border: 1px solid #d8dde2;
+  border-left: 4px solid #5b6580;
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: #f6f8f9;
+}
+
+.readonly-notice strong,
+.readonly-notice span {
+  display: block;
+}
+
+.readonly-notice span {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
 .call-layout {
   display: grid;
   grid-template-columns: minmax(220px, 0.65fr) minmax(240px, 0.85fr) minmax(360px, 1.15fr) minmax(280px, 0.9fr);

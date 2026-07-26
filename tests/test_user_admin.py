@@ -324,6 +324,10 @@ class UserAdminTestCase(unittest.TestCase):
         self.assertIn('id="passwordDialog"', html)
         self.assertIn("/reset-password", javascript)
         self.assertIn("/api/v1/users", javascript)
+        self.assertIn("handoffCell", javascript)
+        self.assertIn("主管资源池", javascript)
+        self.assertIn("/customer-pool?ownership=resource_pool", javascript)
+        self.assertIn("接口未返回直属主管", javascript)
 
 
 if __name__ == "__main__":

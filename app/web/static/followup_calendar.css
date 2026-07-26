@@ -223,6 +223,17 @@
   font-size: 12px;
 }
 
+.modal-readonly {
+  margin: 0 0 12px;
+  border-left: 4px solid #5b6580;
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: #4b5563;
+  background: #f4f6f8;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
 .history-section {
   margin-top: 14px;
   border-top: 1px solid var(--line);

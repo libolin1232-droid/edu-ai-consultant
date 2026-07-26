@@ -180,6 +180,7 @@ function showLoggedOut(message = "请重新登录后继续。") {
   $("userCard").classList.add("hidden");
   $("loginStatus").textContent = message;
   syncRoleNavigation();
+  window.AppWorkspaceNav?.refresh();
   renderMetrics();
   renderReview();
   renderDataQuality();
@@ -195,6 +196,7 @@ function showLoggedIn(user = state.currentUser) {
   $("userCard").classList.remove("hidden");
   $("userName").textContent = user?.name || "演示咨询师";
   syncRoleNavigation();
+  window.AppWorkspaceNav?.refresh();
 }
 
 async function api(path, options = {}) {

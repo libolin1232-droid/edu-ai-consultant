@@ -104,6 +104,14 @@
                 <option value="no_followup">未跟进</option>
               </select>
             </label>
+            <label id="ownershipFilterField" class="hidden">归属
+              <select id="ownershipFilter">
+                <option value="">全部归属</option>
+                <option value="resource_pool">主管资源池</option>
+                <option value="assigned">已分配客户</option>
+                <option value="my_customer">我负责的客户</option>
+              </select>
+            </label>
           </div>
           <div class="table-wrap large-table">
             <table>
@@ -117,6 +125,7 @@
                   <th>科目</th>
                   <th>阶段</th>
                   <th>成绩层级</th>
+                  <th>归属状态</th>
                   <th>上次跟进</th>
                   <th>下次跟进</th>
                   <th>操作</th>
@@ -225,6 +234,30 @@
             <button id="applyCustomerImportBtn" type="button" disabled>确认导入到客户池</button>
           </footer>
         </section>
+      </dialog>
+
+      <dialog id="assignDialog" class="customer-import-dialog assign-dialog">
+        <form id="assignForm" method="dialog" class="customer-import-shell">
+          <header class="import-dialog-header">
+            <div>
+              <p class="eyebrow">Resource Pool</p>
+              <h2 id="assignTitle">分配资源池客户</h2>
+            </div>
+            <button id="closeAssignBtn" class="ghost icon-close" type="button" aria-label="关闭分配窗口">×</button>
+          </header>
+          <p id="assignContext" class="assign-context"></p>
+          <label>接手咨询师
+            <select id="assignOwner" required></select>
+          </label>
+          <label>分配原因
+            <textarea id="assignReason" required maxlength="300" placeholder="例如：离职交接后重新分配，或主管资源池线索安排接手"></textarea>
+          </label>
+          <p id="assignStatus" class="import-status" role="status">请选择接手咨询师。</p>
+          <footer class="import-dialog-actions">
+            <button id="cancelAssignBtn" class="ghost" type="button">取消</button>
+            <button id="saveAssignBtn" type="submit">确认分配客户</button>
+          </footer>
+        </form>
       </dialog>
     </main>
     <script src="/static/role_navigation.js?v=role-access-20260713"></script>

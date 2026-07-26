@@ -114,6 +114,17 @@ function customerById(customerId) {
   return state.customers.find((item) => item.customer_id === customerId);
 }
 
+function isResourcePoolCustomer(customer) {
+  return Boolean(customer?.pool_manager_id) && customer.owner_id === customer.pool_manager_id;
+}
+
+function readonlyReason(customer) {
+  if (!customer || customer.can_edit) return "";
+  return isResourcePoolCustomer(customer)
+    ? "当前账号只能查看该资源池客户的邀约，不能登记结果或改期。"
+    : "该客户已分配给咨询师，管理角色只能查看邀约，不能代写到访、试听、爽约、取消或改期结果。";
+}
+
 function appointmentTypeLabel(type) {
   return type === "trial" ? "试听/测评" : "到访";
 }
@@ -277,8 +288,14 @@ async function openModal(eventId) {
     <div><span>记录类型</span><strong>正式邀约</strong></div>
     <div><span>安排说明</span><p>${item.notes || item.title || "暂无备注"}</p></div>
   `;
+  const reason = readonlyReason(customer);
+  $("modalReadonlyNotice").classList.toggle("hidden", !reason);
+  $("modalReadonlyNotice").textContent = reason;
   $("modalTime").value = toDatetimeLocalValue(new Date(item.scheduled_at));
   $("modalNotes").value = item.notes || "";
+  $("modalTime").disabled = Boolean(reason);
+  $("modalNotes").disabled = Boolean(reason);
+  $("saveTimeBtn").classList.toggle("hidden", Boolean(reason));
   $("openWorkbenchLink").classList.toggle("hidden", !item.customer_id);
   $("openCustomerLink").classList.toggle("hidden", !item.customer_id);
   const needsRecovery = ["no_show", "cancelled", "rescheduled"].includes(item.status);
@@ -291,7 +308,8 @@ async function openModal(eventId) {
     const taskId = appointmentRecoveryTaskId(item);
     $("openRecoveryLink").href = `/task-center?filter=appointment_recovery&taskId=${encodeURIComponent(taskId)}`;
   }
-  $("appointmentResultActions").classList.remove("hidden");
+  $("openWorkbenchLink").textContent = reason ? "查看跟进页" : "进入跟进页";
+  $("appointmentResultActions").classList.toggle("hidden", Boolean(reason));
   $("eventModal").classList.remove("hidden");
   $("appointmentHistory").innerHTML = `<p class="history-empty">正在加载变更记录...</p>`;
   const changes = await api(`/api/v1/appointments/${item.id}/history`);
@@ -309,6 +327,12 @@ function selectedTimeIso() {
 
 async function saveEventTime() {
   if (!state.selectedEvent) return;
+  const customer = customerById(state.selectedEvent.customer_id);
+  const reason = readonlyReason(customer);
+  if (reason) {
+    toast(reason);
+    return;
+  }
   const nextTime = selectedTimeIso();
   const target = new Date(nextTime).getTime();
   const conflicts = scheduledEvents().filter((item) => {
@@ -329,6 +353,12 @@ async function saveEventTime() {
 
 async function updateAppointmentResult(status) {
   if (!state.selectedEvent) return;
+  const customer = customerById(state.selectedEvent.customer_id);
+  const reason = readonlyReason(customer);
+  if (reason) {
+    toast(reason);
+    return;
+  }
   const payload = {
     status,
     result_notes: $("modalNotes").value,

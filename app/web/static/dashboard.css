@@ -86,6 +86,62 @@ body {
   outline: none;
 }
 
+.global-workspace-switcher {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) minmax(180px, 260px);
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.app-header .global-workspace-switcher {
+  grid-template-columns: minmax(160px, 240px) minmax(180px, 260px);
+  margin: 4px 0 0;
+}
+
+.workspace-current {
+  min-width: 0;
+  border-left: 3px solid var(--green);
+  padding: 5px 9px;
+  background: #f4faf6;
+}
+
+.workspace-current span,
+.workspace-current small,
+.global-workspace-switcher p {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.workspace-current strong {
+  display: block;
+  overflow: hidden;
+  margin: 2px 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.global-workspace-switcher select {
+  min-height: 36px;
+  padding: 7px 9px;
+  background: #ffffff;
+  font-size: 13px;
+}
+
+.global-workspace-switcher p {
+  grid-column: 1 / -1;
+  min-height: 16px;
+  margin: -4px 0 0;
+}
+
+.global-workspace-switcher p.error {
+  color: #a74439;
+  font-weight: 700;
+}
+
 button,
 input,
 select,
@@ -1708,6 +1764,27 @@ tbody tr.selected {
   .app-header .utility-nav {
     overflow-x: auto;
     flex-wrap: nowrap;
+  }
+
+  .global-app-nav,
+  .global-workspace-switcher,
+  .app-header .global-workspace-switcher {
+    grid-template-columns: 1fr;
+  }
+
+  .global-app-nav {
+    display: grid;
+    gap: 10px;
+    padding: 10px 16px;
+  }
+
+  .global-app-links {
+    width: 100%;
+  }
+
+  .global-workspace-switcher {
+    width: 100%;
+    margin-left: 0;
   }
 
   .compact-login {

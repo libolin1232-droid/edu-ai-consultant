@@ -78,6 +78,28 @@
   background: #fff;
 }
 
+.readonly-notice {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 14px;
+  border: 1px solid #d8dde2;
+  border-left: 4px solid #5b6580;
+  border-radius: 6px;
+  padding: 11px 13px;
+  background: #f6f8f9;
+}
+
+.readonly-notice strong,
+.readonly-notice span {
+  display: block;
+}
+
+.readonly-notice span {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
 .detail-page .panel {
   border: 1px solid var(--line);
   border-radius: 6px;

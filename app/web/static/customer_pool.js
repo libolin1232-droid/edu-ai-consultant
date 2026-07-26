@@ -4,6 +4,8 @@ const state = {
   priorities: [],
   hoverCard: null,
   currentUser: null,
+  users: [],
+  assigningCustomerId: "",
   importMapping: {},
   importHeaders: [],
   importPreviewToken: "",
@@ -17,6 +19,7 @@ const state = {
     subject: "",
     stage: "",
     followupStatus: "",
+    ownership: "",
   },
 };
 
@@ -24,6 +27,10 @@ const $ = (id) => document.getElementById(id);
 const queryParams = new URLSearchParams(window.location.search);
 const queryStages = new Set((queryParams.get("stages") || "").split(",").filter(Boolean));
 const queryLabel = queryParams.get("label") || "";
+const queryOwnership = queryParams.get("ownership") || "";
+if (["resource_pool", "assigned", "my_customer"].includes(queryOwnership)) {
+  state.filters.ownership = queryOwnership;
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -36,6 +43,15 @@ function escapeHtml(value) {
 
 function fallback(value) {
   return value === null || value === undefined || value === "" ? "未填写" : value;
+}
+
+function isManagerRole(role = state.currentUser?.role) {
+  return ["consultant_manager", "principal", "admin"].includes(role);
+}
+
+function userName(userId) {
+  const user = state.users.find((item) => item.user_id === userId);
+  return user?.name || "未识别";
 }
 
 function toast(message) {
@@ -133,6 +149,38 @@ function followupStatusLabel(item) {
   return labels[status] || status;
 }
 
+function isResourcePoolCustomer(item) {
+  return Boolean(item.pool_manager_id) && item.owner_id === item.pool_manager_id;
+}
+
+function ownershipStatus(item) {
+  if (isResourcePoolCustomer(item)) return "resource_pool";
+  if (item.owner_id === state.currentUser?.user_id) return "my_customer";
+  return "assigned";
+}
+
+function ownershipLabel(item) {
+  if (isResourcePoolCustomer(item)) {
+    const manager = userName(item.pool_manager_id);
+    return item.can_assign ? `我的资源池 · 可分配` : `主管资源池 · ${manager}`;
+  }
+  const owner = userName(item.owner_id);
+  if (state.currentUser?.role === "consultant" || item.owner_id === state.currentUser?.user_id) {
+    return `我负责 · ${owner}`;
+  }
+  return `已分配 · ${owner}`;
+}
+
+function readOnlyReason(item) {
+  if (item.can_edit) return "";
+  if (isManagerRole()) {
+    return isResourcePoolCustomer(item)
+      ? "该资源池客户不属于当前主管，当前仅可查看。"
+      : "客户已分配给咨询师，管理角色只能查看，不能代写资料、跟进、邀约或结果。";
+  }
+  return "当前账号只能维护本人客户。";
+}
+
 function ensureHoverCard() {
   if (state.hoverCard) return state.hoverCard;
   const card = document.createElement("aside");
@@ -208,6 +256,8 @@ function renderFilters() {
   fillSelectOptions("gradeFilter", uniqueOptions("student_grade"));
   fillSelectOptions("subjectFilter", uniqueOptions("intent_subject"));
   fillSelectOptions("stageFilter", uniqueOptions("current_stage"), stageLabel);
+  $("ownershipFilterField").classList.toggle("hidden", !isManagerRole());
+  $("ownershipFilter").value = state.filters.ownership;
 }
 
 function renderStats() {
@@ -286,41 +336,65 @@ function filteredCustomers() {
       (!state.filters.subject || item.intent_subject === state.filters.subject) &&
       (!state.filters.stage || item.current_stage === state.filters.stage) &&
       (!queryStages.size || queryStages.has(item.current_stage)) &&
-      (!state.filters.followupStatus || followupStatus(item) === state.filters.followupStatus);
+      (!state.filters.followupStatus || followupStatus(item) === state.filters.followupStatus) &&
+      (!state.filters.ownership || ownershipStatus(item) === state.filters.ownership);
     return keywordMatched && filtersMatched;
   });
+}
+
+function rowActions(item) {
+  const detailHref = `/customer-detail?customerId=${item.customer_id}`;
+  const actions = [`<a class="open-link" href="${detailHref}">详情</a>`];
+  if (item.can_edit) {
+    actions.push(`<a class="open-link" href="/followup-workbench?customerId=${item.customer_id}">跟进</a>`);
+    actions.push(`<a class="open-link" href="/customer-detail?customerId=${item.customer_id}&action=outcome">登记结果</a>`);
+  } else {
+    actions.push(`<span class="readonly-chip" title="${escapeHtml(readOnlyReason(item))}">只读</span>`);
+  }
+  if (item.can_assign) {
+    actions.push(`<button type="button" class="ghost assign-customer-btn" data-assign-customer="${escapeHtml(item.customer_id)}">分配</button>`);
+  }
+  return actions.join("");
 }
 
 function renderTable() {
   const rows = $("customerRows");
   const items = filteredCustomers();
   if (!items.length) {
-    rows.innerHTML = `<tr><td colspan="11">没有匹配客户。</td></tr>`;
+    const emptyMessage = state.filters.ownership === "resource_pool"
+      ? "当前没有匹配的主管资源池客户。离职交接或主管新建未指定负责人后，会进入这里等待分配。"
+      : state.filters.ownership === "assigned"
+        ? "当前没有匹配的已分配客户。"
+        : "没有匹配客户。";
+    rows.innerHTML = `<tr><td colspan="12">${emptyMessage}</td></tr>`;
     return;
   }
   rows.innerHTML = items
     .map(
       (item) => `
-        <tr data-customer-id="${item.customer_id}">
-          <td>${item.parent_name}</td>
-          <td>${item.student_name || "未填写"}</td>
-          <td>${item.phone}</td>
-          <td>${item.current_school || "未填写"}</td>
-          <td>${item.student_grade}</td>
-          <td>${item.intent_subject}</td>
-          <td>${stageLabel(item.current_stage)}</td>
-          <td>${item.current_score_level || "未填写"}</td>
+        <tr data-customer-id="${item.customer_id}" class="${!item.can_edit ? "readonly-row" : ""}">
+          <td>${escapeHtml(item.parent_name)}</td>
+          <td>${escapeHtml(item.student_name || "未填写")}</td>
+          <td>${escapeHtml(item.phone)}</td>
+          <td>${escapeHtml(item.current_school || "未填写")}</td>
+          <td>${escapeHtml(item.student_grade)}</td>
+          <td>${escapeHtml(item.intent_subject)}</td>
+          <td>${escapeHtml(stageLabel(item.current_stage))}</td>
+          <td>${escapeHtml(item.current_score_level || "未填写")}</td>
+          <td><span class="ownership-chip ${escapeHtml(ownershipStatus(item))}">${escapeHtml(ownershipLabel(item))}</span>${readOnlyReason(item) ? `<small class="readonly-reason">${escapeHtml(readOnlyReason(item))}</small>` : ""}</td>
           <td>${formatDateTime(item.last_followup_at)}</td>
           <td>${formatDateTime(item.next_followup_at)}</td>
-          <td class="row-actions">
-            <a class="open-link" href="/customer-detail?customerId=${item.customer_id}">详情</a>
-            <a class="open-link" href="/followup-workbench?customerId=${item.customer_id}">跟进</a>
-            <a class="open-link" href="/customer-detail?customerId=${item.customer_id}&action=outcome">登记结果</a>
-          </td>
+          <td class="row-actions">${rowActions(item)}</td>
         </tr>
       `,
     )
     .join("");
+  rows.querySelectorAll("[data-assign-customer]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openAssignDialog(button.dataset.assignCustomer);
+    });
+  });
   rows.querySelectorAll("tr[data-customer-id]").forEach((row) => {
     row.addEventListener("mouseenter", (event) => {
       const item = state.customers.find((entry) => entry.customer_id === row.dataset.customerId);
@@ -333,6 +407,72 @@ function renderTable() {
       window.location.href = `/customer-detail?customerId=${row.dataset.customerId}`;
     });
   });
+}
+
+function assignCandidates(customer) {
+  return state.users.filter(
+    (user) => user.role === "consultant" && user.status === "active" && user.user_id !== customer.owner_id,
+  );
+}
+
+function setAssignStatus(message, type = "") {
+  const node = $("assignStatus");
+  node.textContent = message;
+  node.className = `import-status ${type}`.trim();
+}
+
+function openAssignDialog(customerId) {
+  const customer = state.customers.find((item) => item.customer_id === customerId);
+  if (!customer) return;
+  if (!customer.can_assign) {
+    toast(readOnlyReason(customer) || "当前客户不能分配。");
+    return;
+  }
+  const candidates = assignCandidates(customer);
+  state.assigningCustomerId = customerId;
+  $("assignTitle").textContent = `分配客户 · ${customer.parent_name}`;
+  $("assignContext").textContent =
+    `当前客户在主管资源池中，分配后接手咨询师可以继续跟进；主管、校长和管理员只保留查看权限。`;
+  $("assignOwner").innerHTML = candidates.length
+    ? candidates.map((user) => `<option value="${escapeHtml(user.user_id)}">${escapeHtml(user.name)} · ${escapeHtml(user.mobile || "无手机号")}</option>`).join("")
+    : `<option value="">暂无启用中的咨询师</option>`;
+  $("assignOwner").disabled = !candidates.length;
+  $("saveAssignBtn").disabled = !candidates.length;
+  $("assignReason").value = "";
+  setAssignStatus(candidates.length ? "请选择接手咨询师并填写分配原因。" : "当前没有可接手的启用咨询师。", candidates.length ? "" : "error");
+  $("assignDialog").showModal();
+}
+
+function closeAssignDialog() {
+  $("assignDialog").close();
+}
+
+async function saveAssign(event) {
+  event.preventDefault();
+  const customerId = state.assigningCustomerId;
+  const reason = $("assignReason").value.trim();
+  if (reason.length < 2) {
+    setAssignStatus("请填写分配原因，便于后续追溯。", "error");
+    $("assignReason").focus();
+    return;
+  }
+  $("saveAssignBtn").disabled = true;
+  $("saveAssignBtn").textContent = "分配中...";
+  setAssignStatus("正在分配客户，并同步未来邀约和未完成任务...");
+  try {
+    await api(`/api/v1/customers/${customerId}/transfer-owner`, {
+      method: "POST",
+      body: JSON.stringify({ to_owner_id: $("assignOwner").value, reason }),
+    });
+    closeAssignDialog();
+    await loadData();
+    toast("客户已分配，未来邀约和未完成任务已同步给接手咨询师。");
+  } catch (error) {
+    setAssignStatus(error.message, "error");
+  } finally {
+    $("saveAssignBtn").disabled = false;
+    $("saveAssignBtn").textContent = "确认分配客户";
+  }
 }
 
 const importFieldOptions = [
@@ -680,11 +820,18 @@ async function loadData() {
     toast("请先从工作台登录。");
     return;
   }
+  state.currentUser = await api("/api/v1/users/me");
+  state.users = isManagerRole() ? await api("/api/v1/users") : [state.currentUser];
   state.customers = await api("/api/v1/customers");
   state.priorities = await api("/api/v1/followups/today-priorities");
   renderFilters();
   if (queryStages.size) {
     $("queryFilterBadge").textContent = `漏斗筛选：${queryLabel || "指定阶段"}`;
+    $("queryFilterBadge").classList.remove("hidden");
+  }
+  if (state.filters.ownership && isManagerRole()) {
+    $("queryFilterBadge").textContent =
+      state.filters.ownership === "resource_pool" ? "归属筛选：主管资源池" : "归属筛选：指定归属";
     $("queryFilterBadge").classList.remove("hidden");
   }
   renderStats();
@@ -695,6 +842,9 @@ async function loadData() {
 
 $("refreshBtn").addEventListener("click", () => loadData().catch((error) => toast(error.message)));
 $("openImportBtn").addEventListener("click", openImportDialog);
+$("closeAssignBtn").addEventListener("click", closeAssignDialog);
+$("cancelAssignBtn").addEventListener("click", closeAssignDialog);
+$("assignForm").addEventListener("submit", saveAssign);
 $("closeImportBtn").addEventListener("click", closeImportDialog);
 $("cancelImportBtn").addEventListener("click", closeImportDialog);
 $("previewCustomerImportBtn").addEventListener("click", () => previewCustomerImport(false));
@@ -750,6 +900,7 @@ $("keyword").addEventListener("input", (event) => {
   ["subjectFilter", "subject"],
   ["stageFilter", "stage"],
   ["followupStatusFilter", "followupStatus"],
+  ["ownershipFilter", "ownership"],
 ].forEach(([id, key]) => {
   $(id).addEventListener("change", (event) => {
     state.filters[key] = event.target.value;
@@ -759,6 +910,12 @@ $("keyword").addEventListener("input", (event) => {
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete("stages");
       cleanUrl.searchParams.delete("label");
+      window.history.replaceState({}, "", cleanUrl);
+    }
+    if (key === "ownership" && queryParams.get("ownership")) {
+      $("queryFilterBadge").classList.add("hidden");
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete("ownership");
       window.history.replaceState({}, "", cleanUrl);
     }
     renderTable();

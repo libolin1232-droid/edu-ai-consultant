@@ -64,6 +64,23 @@ function bindingCell(user) {
   return '<span class="tag">待绑定</span>';
 }
 
+function userName(userId) {
+  const user = users.find((item) => item.user_id === userId);
+  return user?.name || "直属主管";
+}
+
+function handoffCell(user) {
+  if (user.role !== "consultant" || user.status !== "inactive") return "";
+  if (!user.supervisor_user_id) {
+    return `<small class="handoff-note warning">已停用；接口未返回直属主管，无法展示资源池接收人。</small>`;
+  }
+  return `<small class="handoff-note">已停用；客户、未完成任务和未来有效邀约会进入 ${escapeHtml(userName(user.supervisor_user_id))} 的主管资源池。<a href="/customer-pool?ownership=resource_pool">去核对</a></small>`;
+}
+
+function statusCell(user) {
+  return `<span class="tag ${user.status === "active" ? "tag-active" : "tag-inactive"}">${user.status === "active" ? "启用" : "停用"}</span>${handoffCell(user)}`;
+}
+
 function renderTable() {
   const tbody = document.getElementById("userTableBody");
   const items = filteredUsers();
@@ -77,7 +94,7 @@ function renderTable() {
     return `<tr>
       <td><strong class="employee-name">${escapeHtml(user.name)}${isSelf ? "（当前账号）" : ""}</strong><small class="employee-contact">${escapeHtml(user.mobile || "未设置手机号")}${user.email ? ` · ${escapeHtml(user.email)}` : ""}</small></td>
       <td>${escapeHtml(roleLabels[user.role] || user.role)}</td>
-      <td><span class="tag ${user.status === "active" ? "tag-active" : "tag-inactive"}">${user.status === "active" ? "启用" : "停用"}</span></td>
+      <td>${statusCell(user)}</td>
       <td>${bindingCell(user)}</td>
       <td>${new Date(user.updated_at).toLocaleString("zh-CN")}</td>
       <td><div class="row-actions">
@@ -179,7 +196,12 @@ async function toggleStatus(user) {
   if (!window.confirm(`确认${action}“${user.name}”的账号？`)) return;
   try {
     await api(`/api/v1/users/${user.user_id}`, { method: "PATCH", body: JSON.stringify({ status: nextStatus }) });
-    setStatus(`账号已${action}。${nextStatus === "inactive" ? "该员工现有登录凭证也已失效。" : "该员工可以重新登录。"}`, false);
+    const handoffMessage = nextStatus === "inactive" && user.role === "consultant"
+      ? "如该咨询师有直属主管，客户、未完成任务和未来有效邀约已按后端规则进入主管资源池；具体客户请到客户池筛选“主管资源池”核对。"
+      : nextStatus === "inactive"
+        ? "该员工现有登录凭证也已失效。"
+        : "该员工可以重新登录。";
+    setStatus(`账号已${action}。${handoffMessage}`, false);
     await loadUsers();
   } catch (error) { setStatus(error.message, true); }
 }

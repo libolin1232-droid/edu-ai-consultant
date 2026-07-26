@@ -141,7 +141,7 @@
 
 .filter-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 10px;
   margin-bottom: 14px;
 }
@@ -171,6 +171,57 @@
   white-space: nowrap;
 }
 
+.row-actions button {
+  min-height: 32px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.readonly-row {
+  background: #fbfcfb;
+}
+
+.ownership-chip,
+.readonly-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ownership-chip.resource_pool {
+  color: #174f7a;
+  background: #e7f2f8;
+}
+
+.ownership-chip.assigned {
+  color: #725116;
+  background: #fff3d8;
+}
+
+.ownership-chip.my_customer {
+  color: #185f3d;
+  background: #e4f5ea;
+}
+
+.readonly-chip {
+  color: #5b6580;
+  background: #edf0f2;
+}
+
+.readonly-reason {
+  display: block;
+  max-width: 260px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+}
+
 .customer-import-dialog {
   width: min(1080px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
@@ -182,6 +233,16 @@
 
 .customer-import-dialog::backdrop {
   background: rgba(20, 35, 29, 0.48);
+}
+
+.assign-dialog {
+  width: min(620px, calc(100vw - 32px));
+}
+
+.assign-context {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.6;
 }
 
 .customer-import-shell {

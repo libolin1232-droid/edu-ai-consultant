@@ -9,6 +9,7 @@ const state = {
   appointments: [],
   knowledgeItems: [],
   adoptedKnowledgeIds: new Set(),
+  currentUser: null,
   currentSuggestionId: "",
   savedFollowupId: "",
   taskCompleted: false,
@@ -98,6 +99,48 @@ function stageLabel(stage) {
 
 function courseTypeLabel(value) {
   return { group_class: "班课", one_to_one: "一对一", undecided: "待评估班型" }[value] || "课程类型未确认";
+}
+
+function isManagerRole(role = state.currentUser?.role) {
+  return ["consultant_manager", "principal", "admin"].includes(role);
+}
+
+function isResourcePoolCustomer(customer = state.customer) {
+  return Boolean(customer?.pool_manager_id) && customer.owner_id === customer.pool_manager_id;
+}
+
+function readonlyReason() {
+  if (!state.customer || state.customer.can_edit) return "";
+  if (isManagerRole()) {
+    return isResourcePoolCustomer()
+      ? "该客户在主管资源池中，只有所属主管可维护和分配；当前账号只能查看历史。"
+      : "该客户已分配给咨询师，管理角色只能查看画像、历史和建议，不能代写跟进、采纳知识或生成新的业务记录。";
+  }
+  return "当前账号只能维护本人负责客户。";
+}
+
+function setFollowupReadOnly() {
+  const reason = readonlyReason();
+  $("readonlyNotice").classList.toggle("hidden", !reason);
+  $("readonlyNotice").innerHTML = reason ? `<strong>当前客户只读</strong><span>${escapeHtml(reason)}</span>` : "";
+  $("editProfileLink").classList.toggle("hidden", Boolean(reason));
+  [
+    "contactResult",
+    "invalidReason",
+    "summary",
+    "stage",
+    "objection",
+    "scheduledAt",
+    "nextFollowupAt",
+    "realReason",
+    "nextAction",
+  ].forEach((id) => {
+    const field = $(id);
+    if (field) field.disabled = Boolean(reason);
+  });
+  $("saveFollowupBtn").classList.toggle("hidden", Boolean(reason));
+  $("generateLatestSuggestionBtn").disabled = Boolean(reason) || $("generateLatestSuggestionBtn").disabled;
+  if (reason) $("generateLatestSuggestionBtn").title = reason;
 }
 
 function renderCustomerSwitcher() {
@@ -382,8 +425,10 @@ function renderKnowledgeItems() {
               <strong>${escapeHtml(item.title)}</strong>
             </div>
             <div class="knowledge-actions">
-              <button class="ghost small-btn copy-knowledge" data-id="${escapeHtml(item.knowledge_id)}">复制</button>
-              <button class="ghost small-btn adopt-knowledge" data-id="${escapeHtml(item.knowledge_id)}">
+              <button class="ghost small-btn copy-knowledge" data-id="${escapeHtml(item.knowledge_id)}" ${state.customer?.can_edit ? "" : "disabled"}>
+                复制
+              </button>
+              <button class="ghost small-btn adopt-knowledge" data-id="${escapeHtml(item.knowledge_id)}" ${state.customer?.can_edit ? "" : "disabled"}>
                 ${state.adoptedKnowledgeIds.has(item.knowledge_id) ? "已采纳" : "采纳"}
               </button>
             </div>
@@ -395,6 +440,7 @@ function renderKnowledgeItems() {
     })
     .join("");
   list.querySelectorAll(".copy-knowledge").forEach((button) => {
+    if (button.disabled) return;
     button.addEventListener("click", async () => {
       const item = state.knowledgeItems.find((entry) => entry.knowledge_id === button.dataset.id);
       if (!item) return;
@@ -405,6 +451,7 @@ function renderKnowledgeItems() {
   });
   list.querySelectorAll(".adopt-knowledge").forEach((button) => {
     button.disabled = state.adoptedKnowledgeIds.has(button.dataset.id);
+    if (!state.customer?.can_edit) button.disabled = true;
     button.addEventListener("click", async () => {
       await recordKnowledgeUsage(button.dataset.id, "adopted");
       state.adoptedKnowledgeIds.add(button.dataset.id);
@@ -517,6 +564,11 @@ function suggestionMatchesCurrentProfile(suggestion) {
 function updateLatestSuggestionButton() {
   const button = $("generateLatestSuggestionBtn");
   const latest = latestValidFollowup();
+  if (!state.customer?.can_edit) {
+    button.disabled = true;
+    button.title = readonlyReason();
+    return;
+  }
   button.disabled = !state.featureReadiness?.knowledge_ready || !latest;
   button.title = !state.featureReadiness?.knowledge_ready
     ? "请先补充学生年级和意向科目"
@@ -544,6 +596,7 @@ async function loadLatestExistingSuggestion() {
 }
 
 async function generateLatestSuggestion() {
+  if (!state.customer?.can_edit) throw new Error(readonlyReason());
   const latest = latestValidFollowup();
   if (!latest) throw new Error("请先保存一次有效沟通，再生成通话建议。");
   if (!state.featureReadiness?.knowledge_ready) throw new Error(state.featureReadiness?.message || "请先补充客户资料。");
@@ -568,6 +621,7 @@ async function loadPage() {
     toast("缺少客户 ID，请从客户池进入。");
     return;
   }
+  state.currentUser = await api("/api/v1/users/me");
   state.customers = await api("/api/v1/customers");
   state.customer = await api(`/api/v1/customers/${customerId}`);
   state.featureReadiness = await api(`/api/v1/customers/${customerId}/feature-readiness`);
@@ -585,6 +639,7 @@ async function loadPage() {
     $("nextFollowupAt").value = toDatetimeLocalValue(new Date(tomorrowIso()));
   }
   renderProfile();
+  setFollowupReadOnly();
   renderCustomerSwitcher();
   renderHistory();
   renderGoal();
@@ -660,6 +715,10 @@ function renderSuggestion(data) {
 }
 
 async function saveFollowup() {
+  if (!state.customer?.can_edit) {
+    toast(readonlyReason());
+    return;
+  }
   if (state.savedFollowupId) {
     toast("本次跟进已经保存，请勿重复提交。");
     return;
