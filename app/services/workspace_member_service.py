@@ -6,6 +6,7 @@ from app.models.customer import Customer
 from app.models.user import User, UserRole, UserStatus
 from app.models.workspace import (
     MembershipStatus,
+    Workspace,
     WorkspaceMembership,
     WorkspaceType,
 )
@@ -228,3 +229,77 @@ def change_workspace_member_role(
         },
     )
     return membership
+
+
+def transfer_workspace_ownership(
+    db: Session,
+    *,
+    actor: WorkspaceActor,
+    new_owner_user_id,
+    confirm_workspace_name: str,
+) -> tuple[WorkspaceMembership, WorkspaceMembership, User]:
+    if actor.workspace_type != WorkspaceType.TEAM:
+        raise ValueError("个人工作空间不能转让所有权。")
+    if not actor.is_workspace_owner:
+        raise PermissionError("只有当前机构所有者可以执行所有权交接。")
+    if confirm_workspace_name.strip() != actor.workspace_name:
+        raise ValueError("机构名称确认不一致，所有权交接未执行。")
+    if new_owner_user_id == actor.user_id:
+        raise ValueError("新所有者不能与当前所有者相同。")
+
+    db.scalar(
+        select(Workspace)
+        .where(Workspace.workspace_id == actor.workspace_id)
+        .with_for_update()
+    )
+    owners = list(
+        db.scalars(
+            select(WorkspaceMembership)
+            .where(
+                WorkspaceMembership.workspace_id == actor.workspace_id,
+                WorkspaceMembership.is_owner.is_(True),
+            )
+            .with_for_update()
+        ).all()
+    )
+    if len(owners) != 1 or owners[0].user_id != actor.user_id:
+        raise ValueError("当前机构所有者数据异常，请先由系统管理员检查。")
+
+    new_owner_membership = db.scalar(
+        select(WorkspaceMembership)
+        .where(
+            WorkspaceMembership.workspace_id == actor.workspace_id,
+            WorkspaceMembership.user_id == new_owner_user_id,
+            WorkspaceMembership.status == MembershipStatus.ACTIVE,
+        )
+        .with_for_update()
+    )
+    new_owner = db.get(User, new_owner_user_id)
+    if (
+        not new_owner_membership
+        or not new_owner
+        or new_owner.status != UserStatus.ACTIVE
+    ):
+        raise ValueError("新所有者必须是当前团队内启用中的成员。")
+
+    previous_owner_membership = owners[0]
+    previous_owner_membership.is_owner = False
+    new_owner_membership.is_owner = True
+    db.add(previous_owner_membership)
+    db.add(new_owner_membership)
+    db.flush()
+    add_audit_log(
+        db,
+        action="workspace.owner_transfer",
+        entity_type="workspace",
+        entity_id=actor.workspace_id,
+        actor_id=actor.user_id,
+        summary="交接机构所有者",
+        details={
+            "workspace_id": str(actor.workspace_id),
+            "previous_owner_user_id": str(actor.user_id),
+            "new_owner_user_id": str(new_owner_user_id),
+            "new_owner_role": new_owner_membership.role.value,
+        },
+    )
+    return previous_owner_membership, new_owner_membership, new_owner

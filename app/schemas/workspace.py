@@ -102,3 +102,22 @@ class WorkspaceInvitationPreview(BaseModel):
 
 class SupervisorUpdate(BaseModel):
     supervisor_user_id: UUID
+
+
+class WorkspaceOwnerTransferRequest(BaseModel):
+    new_owner_user_id: UUID
+    confirm_workspace_name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("confirm_workspace_name")
+    @classmethod
+    def strip_confirmation(cls, value: str) -> str:
+        return value.strip()
+
+
+class WorkspaceOwnerTransferResponse(BaseModel):
+    workspace_id: UUID
+    workspace_name: str
+    previous_owner_user_id: UUID
+    new_owner_user_id: UUID
+    new_owner_name: str
+    new_owner_role: UserRole
