@@ -14,6 +14,8 @@ from app.schemas.workspace import (
     WorkspaceInvitationCreate,
     WorkspaceInvitationCreated,
     WorkspaceInvitationItem,
+    WorkspaceOwnerTransferRequest,
+    WorkspaceOwnerTransferResponse,
 )
 from app.services.workspace_invitation_service import (
     WorkspaceInvitationError,
@@ -22,6 +24,7 @@ from app.services.workspace_invitation_service import (
     revoke_workspace_invitation,
 )
 from app.services.workspace_service import create_personal_workspace
+from app.services.workspace_member_service import transfer_workspace_ownership
 
 router = APIRouter()
 
@@ -141,3 +144,42 @@ def revoke_invitation(
         raise workspace_invitation_http_error(exc) from exc
     db.commit()
     return _invitation_item(invitation)
+
+
+@router.post(
+    "/owner-transfer",
+    response_model=WorkspaceOwnerTransferResponse,
+)
+def transfer_owner(
+    payload: WorkspaceOwnerTransferRequest,
+    db: Session = Depends(get_db),
+    current_user: WorkspaceActor = Depends(get_current_user),
+) -> WorkspaceOwnerTransferResponse:
+    try:
+        previous_membership, new_membership, new_owner = (
+            transfer_workspace_ownership(
+                db,
+                actor=current_user,
+                new_owner_user_id=payload.new_owner_user_id,
+                confirm_workspace_name=payload.confirm_workspace_name,
+            )
+        )
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    db.commit()
+    return WorkspaceOwnerTransferResponse(
+        workspace_id=current_user.workspace_id,
+        workspace_name=current_user.workspace_name,
+        previous_owner_user_id=previous_membership.user_id,
+        new_owner_user_id=new_membership.user_id,
+        new_owner_name=new_owner.name,
+        new_owner_role=new_membership.role,
+    )

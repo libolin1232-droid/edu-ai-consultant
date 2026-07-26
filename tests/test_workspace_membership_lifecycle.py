@@ -92,6 +92,7 @@ class WorkspaceMembershipLifecycleTestCase(unittest.TestCase):
         self.manager_a_id = self.manager_a.user_id
         self.manager_b_id = self.manager_b.user_id
         self.consultant_id = self.consultant.user_id
+        self.outsider_id = self.outsider.user_id
         self.team_id = self.team.workspace_id
         db.commit()
         db.close()
@@ -361,6 +362,114 @@ class WorkspaceMembershipLifecycleTestCase(unittest.TestCase):
             json={"status": "inactive"},
         )
         self.assertEqual(new_manager_deactivate.status_code, 200, new_manager_deactivate.text)
+
+    def test_owner_transfer_changes_high_privilege_immediately_and_is_audited(self) -> None:
+        admin_headers = self.headers("13850000000", "admin-test")
+        manager_headers = self.headers("13850000001", "manager-a-test")
+
+        transferred = self.client.post(
+            "/api/v1/workspaces/owner-transfer",
+            headers=admin_headers,
+            json={
+                "new_owner_user_id": str(self.manager_a_id),
+                "confirm_workspace_name": "测试机构",
+            },
+        )
+        self.assertEqual(transferred.status_code, 200, transferred.text)
+        self.assertEqual(
+            transferred.json()["previous_owner_user_id"],
+            str(self.admin_id),
+        )
+        self.assertEqual(
+            transferred.json()["new_owner_user_id"],
+            str(self.manager_a_id),
+        )
+
+        manager_workspaces = self.client.get(
+            "/api/v1/auth/workspaces",
+            headers=manager_headers,
+        )
+        self.assertTrue(manager_workspaces.json()[0]["is_owner"])
+        admin_workspaces = self.client.get(
+            "/api/v1/auth/workspaces",
+            headers=admin_headers,
+        )
+        self.assertFalse(admin_workspaces.json()[0]["is_owner"])
+
+        old_owner_retry = self.client.post(
+            "/api/v1/workspaces/owner-transfer",
+            headers=admin_headers,
+            json={
+                "new_owner_user_id": str(self.manager_b_id),
+                "confirm_workspace_name": "测试机构",
+            },
+        )
+        self.assertEqual(old_owner_retry.status_code, 403, old_owner_retry.text)
+
+        db = self.session_factory()
+        audit = db.scalar(
+            select(OperationAuditLog).where(
+                OperationAuditLog.action == "workspace.owner_transfer"
+            )
+        )
+        self.assertIsNotNone(audit)
+        self.assertEqual(
+            audit.details["new_owner_user_id"],
+            str(self.manager_a_id),
+        )
+        db.close()
+
+    def test_owner_transfer_requires_exact_confirmation_and_active_team_member(self) -> None:
+        admin_headers = self.headers("13850000000", "admin-test")
+
+        wrong_confirmation = self.client.post(
+            "/api/v1/workspaces/owner-transfer",
+            headers=admin_headers,
+            json={
+                "new_owner_user_id": str(self.manager_a_id),
+                "confirm_workspace_name": "错误机构名称",
+            },
+        )
+        self.assertEqual(
+            wrong_confirmation.status_code,
+            422,
+            wrong_confirmation.text,
+        )
+
+        self_transfer = self.client.post(
+            "/api/v1/workspaces/owner-transfer",
+            headers=admin_headers,
+            json={
+                "new_owner_user_id": str(self.admin_id),
+                "confirm_workspace_name": "测试机构",
+            },
+        )
+        self.assertEqual(self_transfer.status_code, 422, self_transfer.text)
+
+        outside_team = self.client.post(
+            "/api/v1/workspaces/owner-transfer",
+            headers=admin_headers,
+            json={
+                "new_owner_user_id": str(self.outsider_id),
+                "confirm_workspace_name": "测试机构",
+            },
+        )
+        self.assertEqual(outside_team.status_code, 422, outside_team.text)
+
+        personal_headers = self.headers("13850000004", "outsider-test")
+        personal_transfer = self.client.post(
+            "/api/v1/workspaces/owner-transfer",
+            headers=personal_headers,
+            json={
+                "new_owner_user_id": str(self.admin_id),
+                "confirm_workspace_name": "个人使用者的个人工作空间",
+            },
+        )
+        self.assertEqual(
+            personal_transfer.status_code,
+            422,
+            personal_transfer.text,
+        )
 
 
 if __name__ == "__main__":

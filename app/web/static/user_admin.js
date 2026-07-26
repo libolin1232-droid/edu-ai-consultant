@@ -26,12 +26,20 @@ function isTeamWorkspace() {
   return currentUser?.workspace_type === "team";
 }
 
+function isWorkspaceOwner() {
+  return Boolean(currentUser?.is_workspace_owner);
+}
+
+function canAccessOrganizationSettings() {
+  return isWorkspaceOwner() || managerRoles.has(currentUser?.role);
+}
+
 function isOwnerOrPrincipalAdmin() {
-  return currentUser?.is_workspace_owner || ["principal", "admin"].includes(currentUser?.role);
+  return isWorkspaceOwner() || ["principal", "admin"].includes(currentUser?.role);
 }
 
 function allowedRoles() {
-  if (currentUser.role === "admin") return ["consultant", "consultant_manager", "principal", "admin"];
+  if (isWorkspaceOwner() || currentUser.role === "admin") return ["consultant", "consultant_manager", "principal", "admin"];
   if (currentUser.role === "principal") return ["consultant", "consultant_manager"];
   return ["consultant"];
 }
@@ -75,6 +83,12 @@ function setInviteStatus(message, isError = false) {
   element.classList.toggle("error", isError);
 }
 
+function setOwnerTransferStatus(message, isError = false) {
+  const element = document.getElementById("ownerTransferStatus");
+  element.textContent = message;
+  element.classList.toggle("error", isError);
+}
+
 function renderSummary() {
   document.getElementById("totalMetric").textContent = String(users.length);
   document.getElementById("activeMetric").textContent = String(users.filter((user) => user.status === "active").length);
@@ -99,6 +113,11 @@ function bindingCell(user) {
   if (type === "real") return `<span class="tag tag-real">真实绑定</span><small class="binding-detail">${escapeHtml(user.feishu_open_id)}</small>`;
   if (type === "demo") return `<span class="tag tag-demo">演示绑定</span><small class="binding-detail">${escapeHtml(user.feishu_open_id)}</small>`;
   return '<span class="tag">待绑定</span>';
+}
+
+function roleCell(user) {
+  const ownerTag = user.is_workspace_owner ? '<span class="tag tag-owner">机构所有者</span>' : "";
+  return `<span>${escapeHtml(roleLabels[user.role] || user.role)}</span>${ownerTag}`;
 }
 
 function handoffCell(user) {
@@ -131,7 +150,7 @@ function renderTable() {
     const isSelf = user.user_id === currentUser.user_id;
     return `<tr>
       <td><strong class="employee-name">${escapeHtml(user.name)}${isSelf ? "（当前账号）" : ""}</strong><small class="employee-contact">${escapeHtml(user.mobile || "未设置手机号")}${user.email ? ` · ${escapeHtml(user.email)}` : ""}</small></td>
-      <td>${escapeHtml(roleLabels[user.role] || user.role)}</td>
+      <td>${roleCell(user)}</td>
       <td>${supervisorCell(user)}</td>
       <td>${statusCell(user)}</td>
       <td>${bindingCell(user)}</td>
@@ -169,12 +188,51 @@ function renderInvitationTable() {
   }).join("");
 }
 
+function ownerTransferCandidates() {
+  return users.filter((user) => user.status === "active" && user.user_id !== currentUser.user_id && !user.is_workspace_owner);
+}
+
+function renderOwnerTransfer() {
+  const section = document.getElementById("ownerTransferSection");
+  const notice = document.getElementById("ownerTransferNotice");
+  const actions = document.getElementById("ownerTransferActions");
+  const badge = document.getElementById("ownerTransferBadge");
+  const button = document.getElementById("openOwnerTransferBtn");
+  const workspaceLabel = document.getElementById("ownerTransferWorkspaceLabel");
+  section.classList.toggle("owner-transfer-locked", !isWorkspaceOwner());
+  actions.classList.add("hidden");
+  button.disabled = true;
+  workspaceLabel.textContent = currentUser?.workspace_name || "当前机构";
+  setOwnerTransferStatus("");
+
+  if (!isTeamWorkspace()) {
+    badge.textContent = "团队空间可用";
+    notice.textContent = "当前是个人空间，不能执行机构所有者交接。请先切换到团队空间。";
+    return;
+  }
+  if (!isWorkspaceOwner()) {
+    badge.textContent = "无所有者权限";
+    notice.textContent = "当前账号不是机构所有者，只能查看成员和邀请，不能发起所有者交接。";
+    return;
+  }
+
+  const candidates = ownerTransferCandidates();
+  badge.textContent = "高风险操作";
+  notice.textContent = `当前机构：${currentUser.workspace_name}。请选择当前团队内启用成员作为新所有者，并输入完整机构名称确认。`;
+  actions.classList.remove("hidden");
+  button.disabled = candidates.length === 0;
+  if (!candidates.length) {
+    setOwnerTransferStatus("当前团队没有可接收所有权的启用成员。请先启用或邀请成员后再交接。", true);
+  }
+}
+
 async function loadOrganization() {
   users = await api("/api/v1/users");
   invitations = isTeamWorkspace() ? await api("/api/v1/workspaces/invitations") : [];
   renderSummary();
   renderRoleSelects();
   renderSupervisorOptions();
+  renderOwnerTransfer();
   renderTable();
   renderInvitationTable();
 }
@@ -199,6 +257,15 @@ function supervisorOptions(selected = "", includePlaceholder = false) {
   }
   const placeholder = includePlaceholder ? '<option value="">请选择直属主管</option>' : "";
   return `${placeholder}${supervisors.map((user) => `<option value="${escapeHtml(user.user_id)}" ${user.user_id === selected ? "selected" : ""}>${escapeHtml(user.name)} · ${escapeHtml(user.mobile || "无手机号")}</option>`).join("")}`;
+}
+
+function ownerTransferTargetOptions(selected = "") {
+  const candidates = ownerTransferCandidates();
+  const placeholder = '<option value="">请选择当前团队启用成员</option>';
+  return `${placeholder}${candidates.map((user) => {
+    const label = `${user.name} · ${roleLabels[user.role] || user.role} · ${user.mobile || "无手机号"}`;
+    return `<option value="${escapeHtml(user.user_id)}" ${user.user_id === selected ? "selected" : ""}>${escapeHtml(label)}</option>`;
+  }).join("")}`;
 }
 
 function renderSupervisorOptions() {
@@ -394,6 +461,84 @@ async function toggleStatus(user) {
   } catch (error) { setStatus(error.message, true); }
 }
 
+function openOwnerTransferDialog() {
+  const candidates = ownerTransferCandidates();
+  if (!isTeamWorkspace()) {
+    setOwnerTransferStatus("个人空间不能执行机构所有者交接。", true);
+    return;
+  }
+  if (!isWorkspaceOwner()) {
+    setOwnerTransferStatus("只有当前机构所有者可以执行所有权交接。", true);
+    return;
+  }
+  if (!candidates.length) {
+    setOwnerTransferStatus("当前团队没有可接收所有权的启用成员。", true);
+    return;
+  }
+  document.getElementById("ownerTransferForm").reset();
+  document.getElementById("ownerTransferTarget").innerHTML = ownerTransferTargetOptions();
+  document.getElementById("ownerTransferDialogWorkspace").textContent = currentUser.workspace_name;
+  document.getElementById("ownerTransferDialogCurrentOwner").textContent = `${currentUser.name} · ${roleLabels[currentUser.role] || currentUser.role}`;
+  document.getElementById("ownerTransferConfirmHint").textContent = `请输入完整机构名称“${currentUser.workspace_name}”后才能提交。`;
+  document.getElementById("ownerTransferError").textContent = "";
+  validateOwnerTransferForm();
+  document.getElementById("ownerTransferDialog").showModal();
+}
+
+function validateOwnerTransferForm() {
+  const targetId = document.getElementById("ownerTransferTarget").value;
+  const confirmName = document.getElementById("ownerTransferConfirmName").value.trim();
+  const ready = Boolean(targetId) && confirmName === currentUser?.workspace_name;
+  document.getElementById("ownerTransferSubmitBtn").disabled = !ready;
+}
+
+function showAccessDenied(message = "当前账号没有管理权限。") {
+  document.getElementById("adminContent").classList.add("hidden");
+  document.getElementById("accessDenied").classList.remove("hidden");
+  document.getElementById("accessDeniedMessage").textContent = message;
+}
+
+async function submitOwnerTransfer(event) {
+  event.preventDefault();
+  const button = document.getElementById("ownerTransferSubmitBtn");
+  const targetId = document.getElementById("ownerTransferTarget").value;
+  const target = users.find((user) => user.user_id === targetId);
+  if (!target) {
+    document.getElementById("ownerTransferError").textContent = "请选择当前团队内启用成员。";
+    return;
+  }
+  button.disabled = true;
+  document.getElementById("ownerTransferError").textContent = "";
+  setOwnerTransferStatus("正在提交所有者交接...");
+  try {
+    const result = await api("/api/v1/workspaces/owner-transfer", {
+      method: "POST",
+      body: JSON.stringify({
+        new_owner_user_id: target.user_id,
+        confirm_workspace_name: document.getElementById("ownerTransferConfirmName").value,
+      }),
+    });
+    document.getElementById("ownerTransferDialog").close();
+    currentUser = await api("/api/v1/users/me");
+    localStorage.setItem("eduAiUser", JSON.stringify(currentUser));
+    if (globalThis.AppWorkspaceNav?.refresh) await globalThis.AppWorkspaceNav.refresh();
+    const successMessage = `机构所有者已交接给 ${result.new_owner_name}。当前账号已立即失去所有者专属权限。`;
+    setStatus(successMessage, false);
+    setOwnerTransferStatus(successMessage, false);
+    if (!canAccessOrganizationSettings()) {
+      showAccessDenied(`${successMessage} 当前账号没有组织管理入口权限。`);
+      return;
+    }
+    await loadOrganization();
+  } catch (error) {
+    document.getElementById("ownerTransferError").textContent = error.message;
+    setOwnerTransferStatus(error.message, true);
+    validateOwnerTransferForm();
+  } finally {
+    if (document.getElementById("ownerTransferDialog").open) validateOwnerTransferForm();
+  }
+}
+
 function askConfirmation(title, message, okText = "确认") {
   const dialog = document.getElementById("confirmDialog");
   document.getElementById("confirmTitle").textContent = title;
@@ -438,11 +583,16 @@ document.getElementById("inviteForm").addEventListener("submit", createInvitatio
 document.getElementById("userForm").addEventListener("submit", saveUser);
 document.getElementById("passwordForm").addEventListener("submit", resetPassword);
 document.getElementById("supervisorForm").addEventListener("submit", saveSupervisor);
+document.getElementById("openOwnerTransferBtn").addEventListener("click", openOwnerTransferDialog);
+document.getElementById("ownerTransferForm").addEventListener("submit", submitOwnerTransfer);
+document.getElementById("ownerTransferTarget").addEventListener("change", validateOwnerTransferForm);
+document.getElementById("ownerTransferConfirmName").addEventListener("input", validateOwnerTransferForm);
 document.getElementById("showPassword").addEventListener("change", (event) => { document.getElementById("userPassword").type = event.target.checked ? "text" : "password"; });
 document.getElementById("showNewPassword").addEventListener("change", (event) => { document.getElementById("newPassword").type = event.target.checked ? "text" : "password"; });
 document.querySelectorAll("[data-close-user]").forEach((button) => button.addEventListener("click", () => document.getElementById("userDialog").close()));
 document.querySelectorAll("[data-close-password]").forEach((button) => button.addEventListener("click", () => document.getElementById("passwordDialog").close()));
 document.querySelectorAll("[data-close-supervisor]").forEach((button) => button.addEventListener("click", () => document.getElementById("supervisorDialog").close()));
+document.querySelectorAll("[data-close-owner-transfer]").forEach((button) => button.addEventListener("click", () => document.getElementById("ownerTransferDialog").close()));
 document.getElementById("confirmForm").addEventListener("submit", (event) => {
   event.preventDefault();
   settleConfirmation(true);
@@ -454,7 +604,7 @@ async function initialize() {
   try {
     if (!token) throw new Error("未登录");
     currentUser = await api("/api/v1/users/me");
-    if (!managerRoles.has(currentUser.role)) throw new Error("无管理权限");
+    if (!canAccessOrganizationSettings()) throw new Error("无管理权限");
     document.getElementById("systemAdminLink")?.classList.toggle("hidden", currentUser.role !== "admin");
     document.getElementById("workspaceNotice").textContent = isTeamWorkspace()
       ? `${currentUser.workspace_name} · 团队空间：可管理成员、邀请和直属主管。`
@@ -464,8 +614,7 @@ async function initialize() {
     await loadOrganization();
   } catch (error) {
     page.classList.remove("access-checking");
-    document.getElementById("adminContent").classList.add("hidden");
-    document.getElementById("accessDenied").classList.remove("hidden");
+    showAccessDenied(error.message === "未登录" ? "请先登录后再进入组织设置。" : "当前账号没有组织管理权限。");
   }
 }
 

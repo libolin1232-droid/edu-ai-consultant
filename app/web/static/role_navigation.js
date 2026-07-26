@@ -95,7 +95,7 @@
   }
 
   function setVisibility(user) {
-    const allowed = managerRoles.has(user?.role);
+    const allowed = Boolean(user?.is_workspace_owner) || managerRoles.has(user?.role);
     document.querySelectorAll(".manager-only").forEach((item) => {
       item.classList.toggle("hidden", !allowed);
     });
