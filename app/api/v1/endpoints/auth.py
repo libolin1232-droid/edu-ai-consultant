@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
+from app.api.errors import workspace_invitation_http_error
 from app.core.security import create_access_token, verify_password
 from app.core.workspace_context import WorkspaceActor
 from app.models.user import User, UserStatus
@@ -20,6 +21,16 @@ from app.schemas.auth import (
     WorkspaceSwitchRequest,
 )
 from app.schemas.user import CurrentUserResponse
+from app.schemas.workspace import (
+    WorkspaceInvitationAccept,
+    WorkspaceInvitationPreview,
+    WorkspaceInvitationPreviewRequest,
+)
+from app.services.workspace_invitation_service import (
+    WorkspaceInvitationError,
+    accept_workspace_invitation,
+    preview_workspace_invitation,
+)
 
 router = APIRouter()
 
@@ -129,6 +140,48 @@ def feishu_login(payload: FeishuLoginRequest, db: Session = Depends(get_db)) -> 
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is inactive.")
 
     membership, workspace = _active_membership(db, user_id=user.user_id)
+    token = create_access_token(
+        subject=str(user.user_id),
+        workspace_id=workspace.workspace_id,
+    )
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        user=_current_user_response(user, membership, workspace),
+    )
+
+
+@router.post("/invitation-preview", response_model=WorkspaceInvitationPreview)
+def invitation_preview(
+    payload: WorkspaceInvitationPreviewRequest,
+    db: Session = Depends(get_db),
+) -> WorkspaceInvitationPreview:
+    try:
+        preview = preview_workspace_invitation(
+            db,
+            invite_token=payload.invite_token,
+        )
+    except WorkspaceInvitationError as exc:
+        raise workspace_invitation_http_error(exc) from exc
+    return WorkspaceInvitationPreview(**preview)
+
+
+@router.post("/accept-invitation", response_model=TokenResponse)
+def accept_invitation(
+    payload: WorkspaceInvitationAccept,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    try:
+        user, membership, workspace, _ = accept_workspace_invitation(
+            db,
+            invite_token=payload.invite_token,
+            password=payload.password,
+            name=payload.name,
+        )
+    except WorkspaceInvitationError as exc:
+        db.rollback()
+        raise workspace_invitation_http_error(exc) from exc
+    db.commit()
     token = create_access_token(
         subject=str(user.user_id),
         workspace_id=workspace.workspace_id,

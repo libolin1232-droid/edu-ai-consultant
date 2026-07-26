@@ -11,6 +11,7 @@ from app.models.workspace import (
     WorkspaceStatus,
     WorkspaceType,
 )
+from app.services.system_service import add_audit_log
 
 
 def create_workspace(
@@ -109,3 +110,48 @@ def list_active_workspace_users(
     if roles:
         stmt = stmt.where(WorkspaceMembership.role.in_(roles))
     return list(db.scalars(stmt.order_by(User.created_at.asc())).all())
+
+
+def create_personal_workspace(
+    db: Session,
+    *,
+    user: User,
+    name: str | None = None,
+) -> tuple[Workspace, WorkspaceMembership]:
+    existing = db.execute(
+        select(Workspace, WorkspaceMembership)
+        .join(
+            WorkspaceMembership,
+            WorkspaceMembership.workspace_id == Workspace.workspace_id,
+        )
+        .where(
+            WorkspaceMembership.user_id == user.user_id,
+            Workspace.workspace_type == WorkspaceType.PERSONAL,
+        )
+        .limit(1)
+    ).one_or_none()
+    if existing:
+        raise ValueError("当前账号已经拥有个人工作空间。")
+
+    workspace = create_workspace(
+        db,
+        name=name or f"{user.name}的个人工作空间",
+        workspace_type=WorkspaceType.PERSONAL,
+    )
+    membership = add_workspace_member(
+        db,
+        workspace_id=workspace.workspace_id,
+        user=user,
+        role=UserRole.CONSULTANT,
+        is_owner=True,
+    )
+    add_audit_log(
+        db,
+        action="workspace.personal_create",
+        entity_type="workspace",
+        entity_id=workspace.workspace_id,
+        actor_id=user.user_id,
+        summary="创建个人工作空间",
+        details={"workspace_name": workspace.name},
+    )
+    return workspace, membership

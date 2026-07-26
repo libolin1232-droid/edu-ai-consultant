@@ -13,11 +13,13 @@ from app.api.v1.endpoints import (
     system,
     tasks,
     users,
+    workspaces,
 )
 
 api_router = APIRouter()
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
 api_router.include_router(users.router, prefix="/users", tags=["users"])
+api_router.include_router(workspaces.router, prefix="/workspaces", tags=["workspaces"])
 api_router.include_router(customer_imports.router, prefix="/customers", tags=["customer-import"])
 api_router.include_router(customers.router, prefix="/customers", tags=["customers"])
 api_router.include_router(followups.router, prefix="/followups", tags=["followups"])

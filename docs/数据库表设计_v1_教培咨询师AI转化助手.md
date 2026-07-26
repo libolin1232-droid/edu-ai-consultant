@@ -18,6 +18,24 @@
 - `is_owner`：是否机构所有者
 - `supervisor_user_id`：咨询师直属主管
 
+### `workspace_invitations`
+
+- `invitation_id` UUID PK
+- `workspace_id`：目标团队工作空间
+- `mobile`：受邀手机号
+- `role`：加入团队后的角色
+- `supervisor_user_id`：咨询师加入后的直属主管，其他角色为空
+- `token_hash`：一次性邀请码的 SHA-256，不保存原文
+- `status`：`pending`、`accepted`、`revoked`、`expired`
+- `invited_by`、`accepted_by`
+- `expires_at`、`accepted_at`
+- `created_at`、`updated_at`
+
+关键规则：
+- 邀请记录按工作空间隔离。
+- 同一团队、同一手机号只能存在一条尚未过期的待接受邀请。
+- 接受或撤销后的邀请码不能再次使用。
+
 ### 机构作用域字段
 
 - `customers` 增加 `workspace_id`、`pool_manager_id`。

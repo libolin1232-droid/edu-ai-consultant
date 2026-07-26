@@ -1,5 +1,21 @@
 # 教培咨询师 AI 转化助手 API 接口清单 v1
 
+## 2026-07-26 当前已实现补充：组织成员生命周期
+
+- `POST /api/v1/workspaces/personal`：当前账号自助创建唯一个人工作空间。
+- `GET /api/v1/workspaces/invitations`：查看当前团队邀请；普通主管只看自己创建的邀请。
+- `POST /api/v1/workspaces/invitations`：创建团队邀请，返回只展示一次的 `invite_token`。
+- `POST /api/v1/workspaces/invitations/{invitation_id}/revoke`：撤销尚未接受的邀请。
+- `POST /api/v1/auth/invitation-preview`：使用邀请码查看机构名称、脱敏手机号、角色、有效期和是否已有账号。
+- `POST /api/v1/auth/accept-invitation`：新账号创建后加入，已有账号验证原密码后加入，并返回绑定目标团队的令牌。
+- `PATCH /api/v1/users/{user_id}/supervisor`：调整咨询师直属主管。
+
+安全与权限：
+- 数据库只保存邀请码哈希，接口日志和操作审计不记录邀请码原文。
+- 主管只能邀请、管理和停用自己的直属咨询师；校长、管理员和机构所有者可以调整跨主管归属。
+- 创建咨询师必须指定有效直属主管；主管仍有在职咨询师时不能停用。
+- 机构所有者不能直接停用或修改角色，需要先完成所有者交接。
+
 ## 2026-07-24 当前已实现补充：工作空间与客户归属
 
 - `POST /api/v1/auth/login` 可选传入 `workspace_id`，返回绑定该空间的令牌。

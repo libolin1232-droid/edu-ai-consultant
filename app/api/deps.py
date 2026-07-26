@@ -95,6 +95,8 @@ def get_current_user(
 def require_manager_or_admin(
     current_user: WorkspaceActor = Depends(get_current_user),
 ) -> WorkspaceActor:
+    if current_user.is_workspace_owner:
+        return current_user
     allowed_roles = {
         UserRole.PRINCIPAL,
         UserRole.CONSULTANT_MANAGER,

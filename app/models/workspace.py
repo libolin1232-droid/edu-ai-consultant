@@ -1,11 +1,20 @@
 from enum import Enum
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, Enum as SAEnum, ForeignKey, String, UniqueConstraint
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum as SAEnum,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base_class import Base, TimestampMixin
+from app.db.base_class import Base, TimestampMixin, WorkspaceScopedMixin
 from app.models.user import UserRole
 
 
@@ -22,6 +31,13 @@ class WorkspaceStatus(str, Enum):
 class MembershipStatus(str, Enum):
     ACTIVE = "active"
     INACTIVE = "inactive"
+
+
+class InvitationStatus(str, Enum):
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REVOKED = "revoked"
+    EXPIRED = "expired"
 
 
 class Workspace(Base, TimestampMixin):
@@ -82,4 +98,58 @@ class WorkspaceMembership(Base, TimestampMixin):
         ForeignKey("users.user_id"),
         nullable=True,
         index=True,
+    )
+
+
+class WorkspaceInvitation(Base, TimestampMixin, WorkspaceScopedMixin):
+    __tablename__ = "workspace_invitations"
+
+    invitation_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+    )
+    mobile: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    role: Mapped[UserRole] = mapped_column(
+        SAEnum(UserRole, name="workspace_invitation_role"),
+        nullable=False,
+    )
+    supervisor_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.user_id"),
+        nullable=True,
+        index=True,
+    )
+    token_hash: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    status: Mapped[InvitationStatus] = mapped_column(
+        SAEnum(InvitationStatus, name="workspace_invitation_status"),
+        nullable=False,
+        default=InvitationStatus.PENDING,
+        index=True,
+    )
+    invited_by: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.user_id"),
+        nullable=False,
+        index=True,
+    )
+    accepted_by: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.user_id"),
+        nullable=True,
+        index=True,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        index=True,
+    )
+    accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )

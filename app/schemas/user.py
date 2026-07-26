@@ -55,6 +55,7 @@ class UserCreate(BaseModel):
     email: str | None = Field(default=None, max_length=100)
     role: UserRole = UserRole.CONSULTANT
     password: str = Field(min_length=8, max_length=72)
+    supervisor_user_id: UUID | None = None
     feishu_open_id: str | None = Field(default=None, max_length=100)
     feishu_union_id: str | None = Field(default=None, max_length=100)
 
