@@ -84,6 +84,8 @@ class UserAdminTestCase(unittest.TestCase):
 
     def test_manager_creates_consultant_and_duplicate_binding_is_blocked(self) -> None:
         manager_headers = self.headers("13830000001", "manager-test")
+        users = self.client.get("/api/v1/users", headers=manager_headers).json()
+        manager = next(item for item in users if item["mobile"] == "13830000001")
         created = self.client.post(
             "/api/v1/users",
             headers=manager_headers,
@@ -92,6 +94,7 @@ class UserAdminTestCase(unittest.TestCase):
                 "mobile": "13830000010",
                 "role": "consultant",
                 "password": "new-pass-123",
+                "supervisor_user_id": manager["user_id"],
                 "feishu_open_id": "ou_real_new_consultant",
             },
         )
@@ -113,6 +116,7 @@ class UserAdminTestCase(unittest.TestCase):
                 "mobile": "13830000011",
                 "role": "consultant",
                 "password": "new-pass-456",
+                "supervisor_user_id": manager["user_id"],
                 "feishu_open_id": "ou_real_new_consultant",
             },
         )
@@ -264,6 +268,7 @@ class UserAdminTestCase(unittest.TestCase):
                 "mobile": "13830000020",
                 "role": "consultant",
                 "password": "replacement-test",
+                "supervisor_user_id": manager["user_id"],
             },
         )
         self.assertEqual(replacement.status_code, 201, replacement.text)
@@ -315,19 +320,34 @@ class UserAdminTestCase(unittest.TestCase):
         self.assertEqual(forbidden_list.status_code, 403, forbidden_list.text)
 
         page = self.client.get("/user-admin")
+        accept_page = self.client.get("/accept-invitation")
         script = self.client.get("/static/user_admin.js")
+        accept_script = self.client.get("/static/accept_invitation.js")
         self.assertEqual(page.status_code, 200)
+        self.assertEqual(accept_page.status_code, 200)
         self.assertEqual(script.status_code, 200)
+        self.assertEqual(accept_script.status_code, 200)
         html = page.content.decode("utf-8")
+        accept_html = accept_page.content.decode("utf-8")
         javascript = script.content.decode("utf-8")
         self.assertIn('id="createBtn"', html)
         self.assertIn('id="passwordDialog"', html)
+        self.assertIn('id="inviteForm"', html)
+        self.assertIn('id="invitationTableBody"', html)
+        self.assertIn('id="supervisorDialog"', html)
+        self.assertIn('id="userSupervisor"', html)
+        self.assertIn("接受团队邀请", accept_html)
+        self.assertIn('id="previewForm"', accept_html)
         self.assertIn("/reset-password", javascript)
         self.assertIn("/api/v1/users", javascript)
+        self.assertIn("/api/v1/workspaces/invitations", javascript)
+        self.assertIn("/supervisor", javascript)
         self.assertIn("handoffCell", javascript)
         self.assertIn("主管资源池", javascript)
         self.assertIn("/customer-pool?ownership=resource_pool", javascript)
         self.assertIn("接口未返回直属主管", javascript)
+        self.assertIn("/api/v1/auth/invitation-preview", accept_script.content.decode("utf-8"))
+        self.assertIn("/api/v1/auth/accept-invitation", accept_script.content.decode("utf-8"))
 
 
 if __name__ == "__main__":

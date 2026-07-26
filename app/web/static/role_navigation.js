@@ -18,7 +18,7 @@
     { label: "任务", href: "/task-center", match: ["/task-center"] },
     { label: "主管", href: "/manager-dashboard", match: ["/manager-dashboard"], className: "manager-only hidden" },
     { label: "知识库", href: "/knowledge-admin", match: ["/knowledge-admin"], className: "manager-only hidden" },
-    { label: "账号", href: "/user-admin", match: ["/user-admin"], className: "manager-only hidden" },
+    { label: "组织", href: "/user-admin", match: ["/user-admin"], className: "manager-only hidden" },
     { label: "系统", href: "/system-admin", match: ["/system-admin"], className: "admin-only hidden" },
   ];
 

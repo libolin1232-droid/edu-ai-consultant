@@ -1,9 +1,13 @@
 const token = localStorage.getItem("eduAiToken") || "";
 const managerRoles = new Set(["principal", "consultant_manager", "admin"]);
 const roleLabels = { consultant: "咨询师", consultant_manager: "主管", principal: "校长", admin: "管理员" };
+const invitationStatusLabels = { pending: "待接受", accepted: "已接受", revoked: "已撤销", expired: "已过期" };
 let currentUser = null;
 let users = [];
+let invitations = [];
 let passwordTargetId = null;
+let supervisorTargetId = null;
+let confirmResolver = null;
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[char]);
@@ -18,6 +22,14 @@ async function api(path, options = {}) {
   return response.json();
 }
 
+function isTeamWorkspace() {
+  return currentUser?.workspace_type === "team";
+}
+
+function isOwnerOrPrincipalAdmin() {
+  return currentUser?.is_workspace_owner || ["principal", "admin"].includes(currentUser?.role);
+}
+
 function allowedRoles() {
   if (currentUser.role === "admin") return ["consultant", "consultant_manager", "principal", "admin"];
   if (currentUser.role === "principal") return ["consultant", "consultant_manager"];
@@ -25,7 +37,25 @@ function allowedRoles() {
 }
 
 function canManage(user) {
-  return user.user_id === currentUser.user_id || allowedRoles().includes(user.role);
+  if (user.user_id === currentUser.user_id) return true;
+  if (currentUser.is_workspace_owner) return true;
+  if (currentUser.role === "consultant_manager") {
+    return user.role === "consultant" && user.supervisor_user_id === currentUser.user_id;
+  }
+  return allowedRoles().includes(user.role);
+}
+
+function canAdjustSupervisor(user) {
+  return user.role === "consultant" && user.status === "active" && canManage(user);
+}
+
+function activeSupervisors() {
+  return users.filter((user) => user.role === "consultant_manager" && user.status === "active");
+}
+
+function supervisorName(userId) {
+  const user = users.find((item) => item.user_id === userId);
+  return user?.name || "未返回姓名";
 }
 
 function bindingType(user) {
@@ -39,11 +69,18 @@ function setStatus(message, isError = false) {
   element.classList.toggle("error", isError);
 }
 
+function setInviteStatus(message, isError = false) {
+  const element = document.getElementById("inviteStatus");
+  element.textContent = message;
+  element.classList.toggle("error", isError);
+}
+
 function renderSummary() {
   document.getElementById("totalMetric").textContent = String(users.length);
   document.getElementById("activeMetric").textContent = String(users.filter((user) => user.status === "active").length);
   document.getElementById("boundMetric").textContent = String(users.filter((user) => bindingType(user) === "real").length);
   document.getElementById("unboundMetric").textContent = String(users.filter((user) => bindingType(user) !== "real").length);
+  document.getElementById("pendingInviteMetric").textContent = String(invitations.filter((item) => item.status === "pending").length);
 }
 
 function filteredUsers() {
@@ -64,28 +101,29 @@ function bindingCell(user) {
   return '<span class="tag">待绑定</span>';
 }
 
-function userName(userId) {
-  const user = users.find((item) => item.user_id === userId);
-  return user?.name || "直属主管";
-}
-
 function handoffCell(user) {
   if (user.role !== "consultant" || user.status !== "inactive") return "";
   if (!user.supervisor_user_id) {
     return `<small class="handoff-note warning">已停用；接口未返回直属主管，无法展示资源池接收人。</small>`;
   }
-  return `<small class="handoff-note">已停用；客户、未完成任务和未来有效邀约会进入 ${escapeHtml(userName(user.supervisor_user_id))} 的主管资源池。<a href="/customer-pool?ownership=resource_pool">去核对</a></small>`;
+  return `<small class="handoff-note">已停用；客户、未完成任务和未来有效邀约会进入 ${escapeHtml(supervisorName(user.supervisor_user_id))} 的主管资源池。<a href="/customer-pool?ownership=resource_pool">去核对</a></small>`;
 }
 
 function statusCell(user) {
   return `<span class="tag ${user.status === "active" ? "tag-active" : "tag-inactive"}">${user.status === "active" ? "启用" : "停用"}</span>${handoffCell(user)}`;
 }
 
+function supervisorCell(user) {
+  if (user.role !== "consultant") return '<span class="tag">无需设置</span>';
+  if (!user.supervisor_user_id) return '<span class="tag tag-revoked">未设置</span><small class="supervisor-detail">后端要求在职咨询师必须设置直属主管</small>';
+  return `<span class="tag tag-active">${escapeHtml(supervisorName(user.supervisor_user_id))}</span>`;
+}
+
 function renderTable() {
   const tbody = document.getElementById("userTableBody");
   const items = filteredUsers();
   if (!items.length) {
-    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">当前筛选条件下没有员工账号</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-state">当前筛选条件下没有成员</td></tr>';
     return;
   }
   tbody.innerHTML = items.map((user) => {
@@ -94,11 +132,13 @@ function renderTable() {
     return `<tr>
       <td><strong class="employee-name">${escapeHtml(user.name)}${isSelf ? "（当前账号）" : ""}</strong><small class="employee-contact">${escapeHtml(user.mobile || "未设置手机号")}${user.email ? ` · ${escapeHtml(user.email)}` : ""}</small></td>
       <td>${escapeHtml(roleLabels[user.role] || user.role)}</td>
+      <td>${supervisorCell(user)}</td>
       <td>${statusCell(user)}</td>
       <td>${bindingCell(user)}</td>
       <td>${new Date(user.updated_at).toLocaleString("zh-CN")}</td>
       <td><div class="row-actions">
         <button type="button" data-edit="${user.user_id}" ${manageable ? "" : "disabled"}>编辑</button>
+        <button type="button" data-supervisor="${user.user_id}" ${canAdjustSupervisor(user) ? "" : "disabled"}>直属主管</button>
         <button type="button" data-password="${user.user_id}" ${manageable ? "" : "disabled"}>重置密码</button>
         <button type="button" class="${user.status === "active" ? "danger" : ""}" data-toggle-status="${user.user_id}" ${manageable && !isSelf ? "" : "disabled"}>${user.status === "active" ? "停用" : "启用"}</button>
       </div></td>
@@ -106,10 +146,42 @@ function renderTable() {
   }).join("");
 }
 
-async function loadUsers() {
+function renderInvitationTable() {
+  const tbody = document.getElementById("invitationTableBody");
+  if (!isTeamWorkspace()) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">个人空间没有团队邀请。请切换到团队空间后管理成员邀请。</td></tr>';
+    return;
+  }
+  if (!invitations.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">暂无邀请。创建邀请后，邀请码只会在创建成功时显示一次。</td></tr>';
+    return;
+  }
+  tbody.innerHTML = invitations.map((item) => {
+    const canRevoke = item.status === "pending";
+    return `<tr>
+      <td><strong>${escapeHtml(item.mobile)}</strong><small class="invite-detail">创建于 ${new Date(item.created_at).toLocaleString("zh-CN")}</small></td>
+      <td>${escapeHtml(roleLabels[item.role] || item.role)}</td>
+      <td>${item.supervisor_user_id ? escapeHtml(supervisorName(item.supervisor_user_id)) : "无需设置"}</td>
+      <td><span class="tag tag-${escapeHtml(item.status)}">${escapeHtml(invitationStatusLabels[item.status] || item.status)}</span></td>
+      <td>${new Date(item.expires_at).toLocaleString("zh-CN")}</td>
+      <td><div class="row-actions"><button type="button" class="danger" data-revoke-invitation="${item.invitation_id}" ${canRevoke ? "" : "disabled"}>撤销邀请</button></div></td>
+    </tr>`;
+  }).join("");
+}
+
+async function loadOrganization() {
   users = await api("/api/v1/users");
+  invitations = isTeamWorkspace() ? await api("/api/v1/workspaces/invitations") : [];
   renderSummary();
+  renderRoleSelects();
+  renderSupervisorOptions();
   renderTable();
+  renderInvitationTable();
+}
+
+function renderRoleSelects() {
+  const options = allowedRoles().map((role) => `<option value="${role}">${roleLabels[role]}</option>`).join("");
+  document.getElementById("inviteRole").innerHTML = options;
 }
 
 function fillRoleOptions(selectedRole = "consultant", selfEdit = false) {
@@ -120,13 +192,39 @@ function fillRoleOptions(selectedRole = "consultant", selfEdit = false) {
   select.disabled = selfEdit;
 }
 
+function supervisorOptions(selected = "", includePlaceholder = false) {
+  let supervisors = activeSupervisors();
+  if (currentUser.role === "consultant_manager" && !currentUser.is_workspace_owner) {
+    supervisors = supervisors.filter((user) => user.user_id === currentUser.user_id);
+  }
+  const placeholder = includePlaceholder ? '<option value="">请选择直属主管</option>' : "";
+  return `${placeholder}${supervisors.map((user) => `<option value="${escapeHtml(user.user_id)}" ${user.user_id === selected ? "selected" : ""}>${escapeHtml(user.name)} · ${escapeHtml(user.mobile || "无手机号")}</option>`).join("")}`;
+}
+
+function renderSupervisorOptions() {
+  const inviteRole = document.getElementById("inviteRole").value || "consultant";
+  const inviteField = document.getElementById("inviteSupervisorField");
+  inviteField.classList.toggle("hidden", inviteRole !== "consultant");
+  document.getElementById("inviteSupervisor").innerHTML = supervisorOptions("", isOwnerOrPrincipalAdmin());
+  document.getElementById("inviteSupervisor").required = inviteRole === "consultant" && isOwnerOrPrincipalAdmin();
+}
+
+function syncUserSupervisorField(selected = "") {
+  const role = document.getElementById("userRole").value;
+  const field = document.getElementById("supervisorField");
+  const select = document.getElementById("userSupervisor");
+  field.classList.toggle("hidden", role !== "consultant");
+  select.required = role === "consultant";
+  select.innerHTML = supervisorOptions(selected, isOwnerOrPrincipalAdmin());
+}
+
 function openUserDialog(user = null) {
   const editing = Boolean(user);
   const selfEdit = editing && user.user_id === currentUser.user_id;
   document.getElementById("userForm").reset();
   document.getElementById("formError").textContent = "";
   document.getElementById("editingUserId").value = user?.user_id || "";
-  document.getElementById("userDialogTitle").textContent = editing ? "编辑员工账号" : "新增员工";
+  document.getElementById("userDialogTitle").textContent = editing ? "编辑成员账号" : "新增成员";
   document.getElementById("saveUserBtn").textContent = editing ? "保存修改" : "创建账号";
   document.getElementById("userName").value = user?.name || "";
   document.getElementById("userMobile").value = user?.mobile || "";
@@ -135,6 +233,7 @@ function openUserDialog(user = null) {
   document.getElementById("userUnionId").value = user?.feishu_union_id || "";
   document.getElementById("userStatus").value = user?.status || "active";
   fillRoleOptions(user?.role || "consultant", selfEdit);
+  syncUserSupervisorField(user?.supervisor_user_id || "");
   document.getElementById("statusField").classList.toggle("hidden", !editing);
   document.getElementById("userStatus").disabled = selfEdit;
   document.getElementById("passwordField").classList.toggle("hidden", editing);
@@ -148,25 +247,109 @@ async function saveUser(event) {
   event.preventDefault();
   const id = document.getElementById("editingUserId").value;
   const button = document.getElementById("saveUserBtn");
+  const role = document.getElementById("userRole").value;
+  const supervisorId = document.getElementById("userSupervisor").value;
   const payload = {
     name: document.getElementById("userName").value,
     mobile: document.getElementById("userMobile").value,
     email: document.getElementById("userEmail").value || null,
-    role: document.getElementById("userRole").value,
+    role,
     feishu_open_id: document.getElementById("userOpenId").value || null,
     feishu_union_id: document.getElementById("userUnionId").value || null,
   };
+  if (role === "consultant") payload.supervisor_user_id = supervisorId || null;
   if (id) payload.status = document.getElementById("userStatus").value;
   else payload.password = document.getElementById("userPassword").value;
   button.disabled = true;
   document.getElementById("formError").textContent = "";
   try {
-    await api(id ? `/api/v1/users/${id}` : "/api/v1/users", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
+    const saved = await api(id ? `/api/v1/users/${id}` : "/api/v1/users", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
+    if (id && role === "consultant" && supervisorId && supervisorId !== saved.supervisor_user_id) {
+      await api(`/api/v1/users/${id}/supervisor`, { method: "PATCH", body: JSON.stringify({ supervisor_user_id: supervisorId }) });
+    }
     document.getElementById("userDialog").close();
-    setStatus(id ? "员工账号已更新，新的角色、状态和飞书绑定已生效。" : "员工账号已创建，可以使用手机号和初始密码登录。", false);
-    await loadUsers();
+    setStatus(id ? "成员账号已更新，新的角色、状态、直属主管和飞书绑定已生效。" : "成员账号已创建，可以使用手机号和初始密码登录。", false);
+    await loadOrganization();
   } catch (error) { document.getElementById("formError").textContent = error.message; }
   finally { button.disabled = false; }
+}
+
+function openSupervisorDialog(user) {
+  const options = activeSupervisors();
+  if (!options.length) {
+    setStatus("当前没有启用中的主管，无法调整直属主管。", true);
+    return;
+  }
+  supervisorTargetId = user.user_id;
+  document.getElementById("supervisorUserLabel").textContent = `${user.name} · ${user.mobile || "无手机号"}`;
+  document.getElementById("supervisorError").textContent = "";
+  document.getElementById("supervisorSelect").innerHTML = supervisorOptions(user.supervisor_user_id || "", false);
+  document.getElementById("supervisorDialog").showModal();
+}
+
+async function saveSupervisor(event) {
+  event.preventDefault();
+  const user = users.find((item) => item.user_id === supervisorTargetId);
+  const supervisor = users.find((item) => item.user_id === document.getElementById("supervisorSelect").value);
+  const button = document.getElementById("saveSupervisorBtn");
+  if (!user || !supervisor) return;
+  button.disabled = true;
+  document.getElementById("supervisorError").textContent = "";
+  try {
+    await api(`/api/v1/users/${user.user_id}/supervisor`, { method: "PATCH", body: JSON.stringify({ supervisor_user_id: supervisor.user_id }) });
+    document.getElementById("supervisorDialog").close();
+    setStatus(`已把 ${user.name} 的直属主管调整为 ${supervisor.name}。`, false);
+    await loadOrganization();
+  } catch (error) { document.getElementById("supervisorError").textContent = error.message; }
+  finally { button.disabled = false; }
+}
+
+async function createInvitation(event) {
+  event.preventDefault();
+  if (!isTeamWorkspace()) {
+    setInviteStatus("个人空间不能创建团队邀请，请先切换到团队空间。", true);
+    return;
+  }
+  const button = document.getElementById("createInviteBtn");
+  const role = document.getElementById("inviteRole").value;
+  const payload = {
+    mobile: document.getElementById("inviteMobile").value,
+    role,
+    expires_in_days: Number(document.getElementById("inviteExpires").value),
+  };
+  if (role === "consultant") payload.supervisor_user_id = document.getElementById("inviteSupervisor").value || null;
+  button.disabled = true;
+  setInviteStatus("正在创建邀请...");
+  try {
+    const created = await api("/api/v1/workspaces/invitations", { method: "POST", body: JSON.stringify(payload) });
+    document.getElementById("inviteForm").reset();
+    renderSupervisorOptions();
+    document.getElementById("latestInviteToken").value = created.invite_token;
+    document.getElementById("inviteTokenPanel").classList.remove("hidden");
+    setInviteStatus("邀请已创建。邀请码只显示这一次，受邀人可在邀请接受页预览后加入。", false);
+    invitations = await api("/api/v1/workspaces/invitations");
+    renderSummary();
+    renderInvitationTable();
+  } catch (error) { setInviteStatus(error.message, true); }
+  finally { button.disabled = false; }
+}
+
+async function revokeInvitation(invitationId) {
+  const invitation = invitations.find((item) => item.invitation_id === invitationId);
+  if (!invitation) return;
+  const confirmed = await askConfirmation(
+    "撤销邀请",
+    `确认撤销发给 ${invitation.mobile} 的邀请？撤销后该邀请码不能再加入团队。`,
+    "确认撤销",
+  );
+  if (!confirmed) return;
+  try {
+    await api(`/api/v1/workspaces/invitations/${invitationId}/revoke`, { method: "POST" });
+    setInviteStatus("邀请已撤销，原邀请码不能再使用。", false);
+    invitations = await api("/api/v1/workspaces/invitations");
+    renderSummary();
+    renderInvitationTable();
+  } catch (error) { setInviteStatus(error.message, true); }
 }
 
 function openPasswordDialog(user) {
@@ -193,39 +376,78 @@ async function resetPassword(event) {
 async function toggleStatus(user) {
   const nextStatus = user.status === "active" ? "inactive" : "active";
   const action = nextStatus === "inactive" ? "停用" : "启用";
-  if (!window.confirm(`确认${action}“${user.name}”的账号？`)) return;
+  const confirmed = await askConfirmation(
+    `${action}成员`,
+    `确认${action}“${user.name}”的账号？`,
+    `确认${action}`,
+  );
+  if (!confirmed) return;
   try {
     await api(`/api/v1/users/${user.user_id}`, { method: "PATCH", body: JSON.stringify({ status: nextStatus }) });
     const handoffMessage = nextStatus === "inactive" && user.role === "consultant"
       ? "如该咨询师有直属主管，客户、未完成任务和未来有效邀约已按后端规则进入主管资源池；具体客户请到客户池筛选“主管资源池”核对。"
       : nextStatus === "inactive"
-        ? "该员工现有登录凭证也已失效。"
-        : "该员工可以重新登录。";
+        ? "该成员现有登录凭证也已失效。"
+        : "该成员可以重新登录。";
     setStatus(`账号已${action}。${handoffMessage}`, false);
-    await loadUsers();
+    await loadOrganization();
   } catch (error) { setStatus(error.message, true); }
+}
+
+function askConfirmation(title, message, okText = "确认") {
+  const dialog = document.getElementById("confirmDialog");
+  document.getElementById("confirmTitle").textContent = title;
+  document.getElementById("confirmMessage").textContent = message;
+  document.getElementById("confirmOkBtn").textContent = okText;
+  dialog.showModal();
+  return new Promise((resolve) => {
+    confirmResolver = resolve;
+  });
+}
+
+function settleConfirmation(value) {
+  document.getElementById("confirmDialog").close();
+  if (confirmResolver) confirmResolver(value);
+  confirmResolver = null;
 }
 
 document.getElementById("userTableBody").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button || button.disabled) return;
-  const id = button.dataset.edit || button.dataset.password || button.dataset.toggleStatus;
+  const id = button.dataset.edit || button.dataset.password || button.dataset.toggleStatus || button.dataset.supervisor;
   const user = users.find((item) => item.user_id === id);
   if (!user) return;
   if (button.dataset.edit) openUserDialog(user);
+  if (button.dataset.supervisor) openSupervisorDialog(user);
   if (button.dataset.password) openPasswordDialog(user);
   if (button.dataset.toggleStatus) toggleStatus(user);
 });
 
+document.getElementById("invitationTableBody").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-revoke-invitation]");
+  if (!button || button.disabled) return;
+  revokeInvitation(button.dataset.revokeInvitation);
+});
+
 document.querySelectorAll("#searchInput, #roleFilter, #statusFilter, #bindingFilter").forEach((element) => element.addEventListener("input", renderTable));
 document.getElementById("createBtn").addEventListener("click", () => openUserDialog());
-document.getElementById("refreshBtn").addEventListener("click", () => loadUsers().catch((error) => setStatus(error.message, true)));
+document.getElementById("refreshBtn").addEventListener("click", () => loadOrganization().catch((error) => setStatus(error.message, true)));
+document.getElementById("userRole").addEventListener("change", () => syncUserSupervisorField());
+document.getElementById("inviteRole").addEventListener("change", renderSupervisorOptions);
+document.getElementById("inviteForm").addEventListener("submit", createInvitation);
 document.getElementById("userForm").addEventListener("submit", saveUser);
 document.getElementById("passwordForm").addEventListener("submit", resetPassword);
+document.getElementById("supervisorForm").addEventListener("submit", saveSupervisor);
 document.getElementById("showPassword").addEventListener("change", (event) => { document.getElementById("userPassword").type = event.target.checked ? "text" : "password"; });
 document.getElementById("showNewPassword").addEventListener("change", (event) => { document.getElementById("newPassword").type = event.target.checked ? "text" : "password"; });
 document.querySelectorAll("[data-close-user]").forEach((button) => button.addEventListener("click", () => document.getElementById("userDialog").close()));
 document.querySelectorAll("[data-close-password]").forEach((button) => button.addEventListener("click", () => document.getElementById("passwordDialog").close()));
+document.querySelectorAll("[data-close-supervisor]").forEach((button) => button.addEventListener("click", () => document.getElementById("supervisorDialog").close()));
+document.getElementById("confirmForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  settleConfirmation(true);
+});
+document.querySelectorAll("[data-confirm-cancel]").forEach((button) => button.addEventListener("click", () => settleConfirmation(false)));
 
 async function initialize() {
   const page = document.querySelector(".user-admin-page");
@@ -234,8 +456,12 @@ async function initialize() {
     currentUser = await api("/api/v1/users/me");
     if (!managerRoles.has(currentUser.role)) throw new Error("无管理权限");
     document.getElementById("systemAdminLink")?.classList.toggle("hidden", currentUser.role !== "admin");
+    document.getElementById("workspaceNotice").textContent = isTeamWorkspace()
+      ? `${currentUser.workspace_name} · 团队空间：可管理成员、邀请和直属主管。`
+      : "当前是个人空间：只能查看个人空间身份，不能创建团队邀请或成员。";
+    document.getElementById("inviteForm").classList.toggle("hidden", !isTeamWorkspace());
     page.classList.remove("access-checking");
-    await loadUsers();
+    await loadOrganization();
   } catch (error) {
     page.classList.remove("access-checking");
     document.getElementById("adminContent").classList.add("hidden");

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>接受团队邀请</title>
+    <link rel="stylesheet" href="/static/accept_invitation.css?v=invite-20260726" />
+  </head>
+  <body>
+    <main class="invite-page">
+      <section class="invite-shell">
+        <header>
+          <p class="eyebrow">Workspace Invitation</p>
+          <h1>接受团队邀请</h1>
+          <p>先核对机构、手机号和角色，再决定是否加入团队空间。</p>
+        </header>
+
+        <form id="previewForm" class="invite-card">
+          <label>邀请码
+            <textarea id="inviteToken" required minlength="20" maxlength="200" rows="3" placeholder="粘贴主管发给你的邀请码"></textarea>
+          </label>
+          <button id="previewBtn" class="primary" type="submit">预览邀请</button>
+          <p id="previewStatus" class="status-message" role="status"></p>
+        </form>
+
+        <section id="previewPanel" class="invite-card hidden" aria-live="polite">
+          <div class="preview-grid">
+            <div><span>机构</span><strong id="workspaceName">-</strong></div>
+            <div><span>手机号</span><strong id="maskedMobile">-</strong></div>
+            <div><span>角色</span><strong id="inviteRoleLabel">-</strong></div>
+            <div><span>有效期</span><strong id="inviteExpiresAt">-</strong></div>
+          </div>
+          <p id="accountHint" class="account-hint"></p>
+          <form id="acceptForm" class="accept-form">
+            <label id="nameField">姓名
+              <input id="inviteName" maxlength="50" placeholder="新账号需要填写姓名" />
+            </label>
+            <label>登录密码
+              <input id="invitePassword" required minlength="8" maxlength="72" type="password" autocomplete="current-password" />
+            </label>
+            <label class="check-row"><input id="showInvitePassword" type="checkbox" />显示密码</label>
+            <button id="acceptBtn" class="primary" type="submit">确认加入团队</button>
+            <p id="acceptStatus" class="status-message" role="status"></p>
+          </form>
+        </section>
+      </section>
+    </main>
+    <script src="/static/accept_invitation.js?v=invite-20260726"></script>
+  </body>
+</html>
