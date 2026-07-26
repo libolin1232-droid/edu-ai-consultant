@@ -76,6 +76,7 @@ class SystemOperationsTestCase(unittest.TestCase):
         db.commit()
         self.customer_id = str(self.customer.customer_id)
         self.consultant_id = self.consultant.user_id
+        self.manager_id = self.manager.user_id
         db.close()
 
         session_factory = self.session_factory
@@ -128,6 +129,7 @@ class SystemOperationsTestCase(unittest.TestCase):
                 "mobile": "13860000010",
                 "role": "consultant",
                 "password": "audit-pass-123",
+                "supervisor_user_id": str(self.manager_id),
             },
         )
         self.assertEqual(created.status_code, 201, created.text)

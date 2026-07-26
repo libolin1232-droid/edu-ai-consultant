@@ -17,29 +17,33 @@ from app.schemas.user import (
     UserListItem,
     UserUpdate,
 )
+from app.schemas.workspace import SupervisorUpdate
 from app.services.system_service import add_audit_log
-from app.services.workspace_member_service import deactivate_workspace_member
+from app.services.workspace_member_service import (
+    change_workspace_member_role,
+    deactivate_workspace_member,
+    manageable_member_roles,
+    set_consultant_supervisor,
+)
 from app.services.workspace_service import add_workspace_member
 
 router = APIRouter()
-
-
-def _manageable_roles(current_user: WorkspaceActor) -> set[UserRole]:
-    if current_user.role == UserRole.ADMIN:
-        return set(UserRole)
-    if current_user.role == UserRole.PRINCIPAL:
-        return {UserRole.CONSULTANT_MANAGER, UserRole.CONSULTANT}
-    return {UserRole.CONSULTANT}
 
 
 def _can_manage_user(
     current_user: WorkspaceActor,
     target_membership: WorkspaceMembership,
 ) -> bool:
-    return (
-        current_user.user_id == target_membership.user_id
-        or target_membership.role in _manageable_roles(current_user)
-    )
+    if current_user.user_id == target_membership.user_id:
+        return True
+    if current_user.is_workspace_owner:
+        return True
+    if current_user.role == UserRole.CONSULTANT_MANAGER:
+        return (
+            target_membership.role == UserRole.CONSULTANT
+            and target_membership.supervisor_user_id == current_user.user_id
+        )
+    return target_membership.role in manageable_member_roles(current_user)
 
 
 def _require_manage_user(
@@ -138,7 +142,12 @@ def create_user(
     db: Session = Depends(get_db),
     current_user: WorkspaceActor = Depends(require_manager_or_admin),
 ) -> UserListItem:
-    if payload.role not in _manageable_roles(current_user):
+    if current_user.is_personal_workspace:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="个人工作空间不能创建团队成员。",
+        )
+    if payload.role not in manageable_member_roles(current_user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权创建该角色账号。")
     _ensure_unique_fields(
         db,
@@ -164,13 +173,36 @@ def create_user(
         workspace_id=current_user.workspace_id,
         user=user,
         role=payload.role,
-        supervisor_user_id=(
-            current_user.user_id
-            if current_user.role == UserRole.CONSULTANT_MANAGER
-            and payload.role == UserRole.CONSULTANT
-            else None
-        ),
     )
+    if payload.role == UserRole.CONSULTANT:
+        supervisor_user_id = payload.supervisor_user_id
+        if (
+            current_user.role == UserRole.CONSULTANT_MANAGER
+            and not current_user.is_workspace_owner
+        ):
+            supervisor_user_id = current_user.user_id
+        if supervisor_user_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="创建咨询师时必须设置直属主管。",
+            )
+        try:
+            set_consultant_supervisor(
+                db,
+                actor=current_user,
+                membership=membership,
+                supervisor_user_id=supervisor_user_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+    elif payload.supervisor_user_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="只有咨询师需要设置直属主管。",
+        )
     add_audit_log(
         db,
         action="user.create",
@@ -214,7 +246,11 @@ def update_user(
         if values.get("status") == UserStatus.INACTIVE:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="不能停用当前登录账号。")
     new_role = values.get("role")
-    if new_role and new_role != membership.role and new_role not in _manageable_roles(current_user):
+    if (
+        new_role
+        and new_role != membership.role
+        and new_role not in manageable_member_roles(current_user)
+    ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权授予该角色。")
     if "name" in values and not values["name"]:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="姓名不能为空。")
@@ -232,8 +268,28 @@ def update_user(
     membership_role = values.pop("role", None)
     for field, value in values.items():
         setattr(user, field, value)
+    if (
+        membership_role
+        and membership_role != membership.role
+        and membership_status is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="角色和停用状态不能在同一次操作中修改。",
+        )
     if membership_role:
-        membership.role = membership_role
+        try:
+            change_workspace_member_role(
+                db,
+                actor=current_user,
+                membership=membership,
+                new_role=membership_role,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
         user.role = membership_role
     if membership_status == UserStatus.INACTIVE:
         try:
@@ -343,4 +399,38 @@ def update_feishu_binding(
     )
     db.commit()
     db.refresh(user)
+    return _user_list_item(user, membership)
+
+
+@router.patch("/{user_id}/supervisor", response_model=UserListItem)
+def update_user_supervisor(
+    user_id: UUID,
+    payload: SupervisorUpdate,
+    db: Session = Depends(get_db),
+    current_user: WorkspaceActor = Depends(require_manager_or_admin),
+) -> UserListItem:
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+    membership = _membership_for_user(
+        db,
+        current_user=current_user,
+        user_id=user_id,
+    )
+    try:
+        set_consultant_supervisor(
+            db,
+            actor=current_user,
+            membership=membership,
+            supervisor_user_id=payload.supervisor_user_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    db.commit()
     return _user_list_item(user, membership)
