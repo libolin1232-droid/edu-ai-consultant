@@ -59,6 +59,10 @@ class CustomerOwnerTransferRequest(BaseModel):
     reason: str = Field(min_length=2, max_length=300)
 
 
+class CustomerOwnerBulkTransferRequest(CustomerOwnerTransferRequest):
+    customer_ids: list[UUID] = Field(min_length=1, max_length=100)
+
+
 class CustomerOwnerTransferResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -69,6 +73,12 @@ class CustomerOwnerTransferResponse(BaseModel):
     changed_by: UUID
     reason: str
     transferred_at: datetime
+
+
+class CustomerOwnerBulkTransferResponse(BaseModel):
+    transferred_count: int
+    customer_ids: list[UUID]
+    transfers: list[CustomerOwnerTransferResponse]
 
 
 class CustomerListItem(BaseModel):

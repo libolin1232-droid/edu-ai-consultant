@@ -14,7 +14,11 @@ button.primary { background: var(--green); border-color: var(--green); color: #f
 .summary-grid span { display: block; color: var(--muted); font-size: 13px; } .summary-grid strong { display: block; margin-top: 7px; font-size: 24px; }
 .notification-toolbar { padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .scene-picker { display: flex; gap: 18px; flex-wrap: wrap; } .scene-picker label { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; } .scene-picker input { width: 17px; height: 17px; accent-color: var(--green); }
-.status-message { min-height: 22px; color: var(--muted); } .status-message.error { color: var(--red); }
+.status-message { min-height: 22px; color: var(--muted); } .status-message.error { color: var(--red); } .status-message.warning { color: var(--amber); }
+.dispatch-details { margin: 10px 0 0; padding: 12px 14px; border-left: 4px solid var(--amber); background: var(--amber-soft); }
+.dispatch-details strong { display: block; margin-bottom: 6px; }
+.dispatch-details ul { margin: 0; padding-left: 20px; }
+.dispatch-details li + li { margin-top: 5px; }
 .content-section { margin-top: 32px; } .notification-list, .delivery-list { margin-top: 14px; border-top: 1px solid var(--line); }
 .notification-card { padding: 18px 0; border-bottom: 1px solid var(--line); } .notification-card header { justify-content: space-between; gap: 12px; align-items: flex-start; }
 .notification-card p { margin: 12px 0; line-height: 1.65; white-space: pre-line; } .notification-meta { color: var(--muted); font-size: 13px; } .notification-meta.blocked { color: var(--red); }

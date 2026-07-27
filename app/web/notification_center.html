@@ -37,11 +37,12 @@
           </div>
           <div class="command-row">
             <button id="previewBtn" class="primary" type="button">生成预览</button>
-            <button id="recordPreviewBtn" type="button">记录预览</button>
-            <button id="sendLiveBtn" class="danger" type="button" disabled>确认发送</button>
+            <button id="recordPreviewBtn" type="button">保存本次预览记录</button>
+            <button id="sendLiveBtn" class="danger" type="button" disabled>确认真实发送</button>
           </div>
         </section>
         <p id="statusMessage" class="status-message" role="status"></p>
+        <div id="dispatchDetails" class="dispatch-details hidden" role="status"></div>
         <section class="content-section">
           <header><div><p class="eyebrow">Preview</p><h2>本次通知</h2></div></header>
           <div id="candidateList" class="notification-list empty-state">尚未生成预览</div>
@@ -53,6 +54,6 @@
       </div>
     </main>
     <script src="/static/role_navigation.js?v=global-nav-20260724"></script>
-    <script src="/static/notification_center.js?v=notification-center-20260715"></script>
+    <script src="/static/notification_center.js?v=notification-feedback-20260727"></script>
   </body>
 </html>

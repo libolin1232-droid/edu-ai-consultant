@@ -86,6 +86,8 @@ def transfer_customer_owner(
     to_owner: User,
     changed_by: UUID,
     reason: str,
+    *,
+    commit: bool = True,
 ) -> CustomerOwnerTransfer:
     if customer.owner_id == to_owner.user_id:
         raise ValueError("新负责人不能与当前负责人相同。")
@@ -140,8 +142,9 @@ def transfer_customer_owner(
             "pending_tasks_moved": len(pending_tasks),
         },
     )
-    db.commit()
-    db.refresh(transfer)
+    if commit:
+        db.commit()
+        db.refresh(transfer)
     return transfer
 
 

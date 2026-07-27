@@ -492,9 +492,10 @@ function validateOwnerTransferForm() {
   document.getElementById("ownerTransferSubmitBtn").disabled = !ready;
 }
 
-function showAccessDenied(message = "当前账号没有管理权限。") {
+function showAccessDenied(message = "当前账号没有管理权限。", title = "当前账号没有管理权限") {
   document.getElementById("adminContent").classList.add("hidden");
   document.getElementById("accessDenied").classList.remove("hidden");
+  document.getElementById("accessDeniedTitle").textContent = title;
   document.getElementById("accessDeniedMessage").textContent = message;
 }
 
@@ -614,7 +615,16 @@ async function initialize() {
     await loadOrganization();
   } catch (error) {
     page.classList.remove("access-checking");
-    showAccessDenied(error.message === "未登录" ? "请先登录后再进入组织设置。" : "当前账号没有组织管理权限。");
+    if (error.message === "未登录") {
+      showAccessDenied("请先登录后再进入组织设置。", "尚未登录");
+    } else if (currentUser && canAccessOrganizationSettings()) {
+      showAccessDenied(
+        `账号权限校验已通过，但组织数据加载失败：${error.message}。请刷新页面；如果仍然出现，请检查当前服务是否已更新。`,
+        "组织数据加载失败",
+      );
+    } else {
+      showAccessDenied("当前账号没有组织管理权限。");
+    }
   }
 }
 

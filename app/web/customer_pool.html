@@ -113,10 +113,20 @@
               </select>
             </label>
           </div>
+          <div id="batchAssignBar" class="batch-assign-bar hidden">
+            <label>
+              <input id="selectVisibleCustomers" type="checkbox" />
+              选择当前筛选结果中的可分配客户
+            </label>
+            <strong id="selectedCustomerCount">已选择 0 位</strong>
+            <button id="clearSelectedCustomersBtn" class="ghost" type="button">清空选择</button>
+            <button id="openBatchAssignBtn" type="button" disabled>批量分配</button>
+          </div>
           <div class="table-wrap large-table">
             <table>
               <thead>
                 <tr>
+                  <th class="select-column"><span class="sr-only">选择</span></th>
                   <th>家长</th>
                   <th>学生</th>
                   <th>电话</th>
@@ -246,6 +256,7 @@
             <button id="closeAssignBtn" class="ghost icon-close" type="button" aria-label="关闭分配窗口">×</button>
           </header>
           <p id="assignContext" class="assign-context"></p>
+          <p id="assignCustomerSummary" class="assign-customer-summary"></p>
           <label>接手咨询师
             <select id="assignOwner" required></select>
           </label>
@@ -262,6 +273,6 @@
     </main>
     <script src="/static/role_navigation.js?v=role-access-20260713"></script>
     <script src="/static/app_shared.js?v=shared-safety-20260715"></script>
-    <script src="/static/customer_pool.js?v=customer-history-20260715"></script>
+    <script src="/static/customer_pool.js?v=batch-assign-20260727"></script>
   </body>
 </html>

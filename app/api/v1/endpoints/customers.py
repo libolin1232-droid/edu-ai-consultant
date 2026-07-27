@@ -13,6 +13,8 @@ from app.schemas.customer import (
     CustomerCreate,
     CustomerFeatureReadinessResponse,
     CustomerListItem,
+    CustomerOwnerBulkTransferRequest,
+    CustomerOwnerBulkTransferResponse,
     CustomerOwnerTransferRequest,
     CustomerOwnerTransferResponse,
     CustomerProfileCompletenessResponse,
@@ -259,6 +261,68 @@ def transfer_customer_owner_endpoint(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     return CustomerOwnerTransferResponse.model_validate(transfer)
+
+
+@router.post("/actions/bulk-transfer-owner", response_model=CustomerOwnerBulkTransferResponse)
+def bulk_transfer_customer_owner_endpoint(
+    payload: CustomerOwnerBulkTransferRequest,
+    db: Session = Depends(get_db),
+    current_user: WorkspaceActor = Depends(require_manager_or_admin),
+) -> CustomerOwnerBulkTransferResponse:
+    customer_ids = list(dict.fromkeys(payload.customer_ids))
+    customers: list[Customer] = []
+    for customer_id in customer_ids:
+        customer = db.get(Customer, customer_id)
+        if not customer or customer.is_deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="批量分配中包含不存在的客户，本次未分配任何客户。",
+            )
+        if not can_access_customer(current_user, customer, CustomerAction.ASSIGN):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"{customer.parent_name}不在当前账号可分配的资源池中，本次未分配任何客户。",
+            )
+        customers.append(customer)
+
+    try:
+        to_owner, _ = require_active_consultant_member(
+            db,
+            workspace_id=current_user.workspace_id,
+            user_id=payload.to_owner_id,
+        )
+        transfers = [
+            transfer_customer_owner(
+                db=db,
+                customer=customer,
+                to_owner=to_owner,
+                changed_by=current_user.user_id,
+                reason=payload.reason,
+                commit=False,
+            )
+            for customer in customers
+        ]
+        db.commit()
+        for transfer in transfers:
+            db.refresh(transfer)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"{exc} 本次未分配任何客户。",
+        ) from exc
+    except Exception:
+        db.rollback()
+        raise
+
+    return CustomerOwnerBulkTransferResponse(
+        transferred_count=len(transfers),
+        customer_ids=[transfer.customer_id for transfer in transfers],
+        transfers=[
+            CustomerOwnerTransferResponse.model_validate(transfer)
+            for transfer in transfers
+        ],
+    )
 
 
 @router.post("/{customer_id}/reactivate", response_model=CustomerResponse)

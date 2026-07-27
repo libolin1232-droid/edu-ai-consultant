@@ -88,10 +88,23 @@ class CustomerTransferTestCase(unittest.TestCase):
             current_stage=CustomerStage.FIRST_CONTACT,
             owner_id=old_owner.user_id,
         )
-        db.add_all([customer, assigned_customer])
+        second_pool_customer = Customer(
+            workspace_id=workspace.workspace_id,
+            parent_name="Second Pool Parent",
+            student_grade="初三",
+            intent_subject="物理",
+            lead_source=LeadSource.AD_LEAD,
+            phone="13971000002",
+            current_stage=CustomerStage.NEW_LEAD,
+            owner_id=manager.user_id,
+            pool_manager_id=manager.user_id,
+        )
+        db.add_all([customer, assigned_customer, second_pool_customer])
         db.commit()
         db.refresh(customer)
+        db.refresh(second_pool_customer)
         self.customer_id = str(customer.customer_id)
+        self.second_pool_customer_id = str(second_pool_customer.customer_id)
         self.manager_id = str(manager.user_id)
         self.old_owner_id = str(old_owner.user_id)
         self.new_owner_id = str(new_owner.user_id)
@@ -232,6 +245,51 @@ class CustomerTransferTestCase(unittest.TestCase):
         self.assertEqual(moved_manual[0]["assigned_to"], self.new_owner_id)
         old_tasks = self.client.get("/api/v1/tasks", headers=old_headers).json()["items"]
         self.assertFalse(any(item.get("customer_id") == self.customer_id for item in old_tasks))
+
+    def test_bulk_transfer_is_atomic_and_moves_multiple_pool_customers(self) -> None:
+        manager_headers = self.headers("13871000001", "manager-test")
+        rejected = self.client.post(
+            "/api/v1/customers/actions/bulk-transfer-owner",
+            headers=manager_headers,
+            json={
+                "customer_ids": [self.customer_id, self.assigned_customer_id],
+                "to_owner_id": self.new_owner_id,
+                "reason": "批量安排接手",
+            },
+        )
+        self.assertEqual(rejected.status_code, 403, rejected.text)
+        unchanged = self.client.get(
+            f"/api/v1/customers/{self.customer_id}",
+            headers=manager_headers,
+        )
+        self.assertEqual(unchanged.status_code, 200, unchanged.text)
+        self.assertEqual(unchanged.json()["owner_id"], self.manager_id)
+
+        transferred = self.client.post(
+            "/api/v1/customers/actions/bulk-transfer-owner",
+            headers=manager_headers,
+            json={
+                "customer_ids": [self.customer_id, self.second_pool_customer_id],
+                "to_owner_id": self.new_owner_id,
+                "reason": "批量安排接手",
+            },
+        )
+        self.assertEqual(transferred.status_code, 200, transferred.text)
+        self.assertEqual(transferred.json()["transferred_count"], 2)
+        self.assertEqual(
+            set(transferred.json()["customer_ids"]),
+            {self.customer_id, self.second_pool_customer_id},
+        )
+
+        new_owner_headers = self.headers("13871000003", "new-owner-test")
+        for customer_id in [self.customer_id, self.second_pool_customer_id]:
+            customer = self.client.get(
+                f"/api/v1/customers/{customer_id}",
+                headers=new_owner_headers,
+            )
+            self.assertEqual(customer.status_code, 200, customer.text)
+            self.assertEqual(customer.json()["owner_id"], self.new_owner_id)
+            self.assertIsNone(customer.json()["pool_manager_id"])
 
 
 if __name__ == "__main__":

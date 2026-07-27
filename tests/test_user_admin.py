@@ -340,6 +340,7 @@ class UserAdminTestCase(unittest.TestCase):
         self.assertIn('id="ownerTransferDialog"', html)
         self.assertIn('id="ownerTransferTarget"', html)
         self.assertIn('id="ownerTransferConfirmName"', html)
+        self.assertIn('id="accessDeniedTitle"', html)
         self.assertIn("机构所有者交接", html)
         self.assertIn("这是高风险操作", html)
         self.assertIn("接受团队邀请", accept_html)
@@ -357,6 +358,8 @@ class UserAdminTestCase(unittest.TestCase):
         self.assertIn("主管资源池", javascript)
         self.assertIn("/customer-pool?ownership=resource_pool", javascript)
         self.assertIn("接口未返回直属主管", javascript)
+        self.assertIn("组织数据加载失败", javascript)
+        self.assertIn("账号权限校验已通过", javascript)
         self.assertIn("/api/v1/auth/invitation-preview", accept_script.content.decode("utf-8"))
         self.assertIn("/api/v1/auth/accept-invitation", accept_script.content.decode("utf-8"))
 

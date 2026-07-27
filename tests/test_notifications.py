@@ -223,9 +223,14 @@ class NotificationFlowTestCase(unittest.TestCase):
         html = page.content.decode("utf-8")
         javascript = script.content.decode("utf-8")
         self.assertIn('id="sendLiveBtn"', html)
+        self.assertIn('id="dispatchDetails"', html)
+        self.assertIn("确认真实发送", html)
         self.assertIn('href="/task-center"', html)
         self.assertIn("/api/v1/notifications/preview", javascript)
         self.assertIn("/api/v1/notifications/dispatch", javascript)
+        self.assertIn("scrollIntoView", javascript)
+        self.assertIn("本次没有重复发送", javascript)
+        self.assertIn("error_message", javascript)
 
     def test_due_scan_excludes_already_sent_and_unbound_messages(self) -> None:
         db = self.session_factory()

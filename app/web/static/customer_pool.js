@@ -5,7 +5,8 @@ const state = {
   hoverCard: null,
   currentUser: null,
   users: [],
-  assigningCustomerId: "",
+  selectedCustomerIds: new Set(),
+  assigningCustomerIds: [],
   importMapping: {},
   importHeaders: [],
   importPreviewToken: "",
@@ -358,22 +359,53 @@ function rowActions(item) {
   return actions.join("");
 }
 
+function selectedAssignableCustomers() {
+  return state.customers.filter(
+    (item) => item.can_assign && state.selectedCustomerIds.has(item.customer_id),
+  );
+}
+
+function updateBatchAssignBar(items = filteredCustomers()) {
+  const visibleAssignable = items.filter((item) => item.can_assign);
+  const selected = selectedAssignableCustomers();
+  const selectedVisible = visibleAssignable.filter((item) => state.selectedCustomerIds.has(item.customer_id));
+  $("batchAssignBar").classList.toggle("hidden", !visibleAssignable.length && !selected.length);
+  $("selectedCustomerCount").textContent = `已选择 ${selected.length} 位`;
+  $("openBatchAssignBtn").disabled = !selected.length;
+  $("clearSelectedCustomersBtn").disabled = !selected.length;
+  $("selectVisibleCustomers").checked =
+    Boolean(visibleAssignable.length) && selectedVisible.length === visibleAssignable.length;
+  $("selectVisibleCustomers").indeterminate =
+    selectedVisible.length > 0 && selectedVisible.length < visibleAssignable.length;
+}
+
 function renderTable() {
   const rows = $("customerRows");
   const items = filteredCustomers();
+  state.selectedCustomerIds = new Set(
+    [...state.selectedCustomerIds].filter((customerId) =>
+      state.customers.some((item) => item.customer_id === customerId && item.can_assign),
+    ),
+  );
   if (!items.length) {
     const emptyMessage = state.filters.ownership === "resource_pool"
       ? "当前没有匹配的主管资源池客户。离职交接或主管新建未指定负责人后，会进入这里等待分配。"
       : state.filters.ownership === "assigned"
         ? "当前没有匹配的已分配客户。"
         : "没有匹配客户。";
-    rows.innerHTML = `<tr><td colspan="12">${emptyMessage}</td></tr>`;
+    rows.innerHTML = `<tr><td colspan="13">${emptyMessage}</td></tr>`;
+    updateBatchAssignBar(items);
     return;
   }
   rows.innerHTML = items
     .map(
       (item) => `
         <tr data-customer-id="${item.customer_id}" class="${!item.can_edit ? "readonly-row" : ""}">
+          <td class="select-column">${
+            item.can_assign
+              ? `<input class="customer-select" type="checkbox" data-select-customer="${escapeHtml(item.customer_id)}" aria-label="选择${escapeHtml(item.parent_name)}" ${state.selectedCustomerIds.has(item.customer_id) ? "checked" : ""} />`
+              : ""
+          }</td>
           <td>${escapeHtml(item.parent_name)}</td>
           <td>${escapeHtml(item.student_name || "未填写")}</td>
           <td>${escapeHtml(item.phone)}</td>
@@ -390,6 +422,13 @@ function renderTable() {
       `,
     )
     .join("");
+  rows.querySelectorAll("[data-select-customer]").forEach((checkbox) => {
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) state.selectedCustomerIds.add(checkbox.dataset.selectCustomer);
+      else state.selectedCustomerIds.delete(checkbox.dataset.selectCustomer);
+      updateBatchAssignBar(items);
+    });
+  });
   rows.querySelectorAll("[data-assign-customer]").forEach((button) => {
     button.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -404,15 +443,17 @@ function renderTable() {
     row.addEventListener("mousemove", moveHoverCard);
     row.addEventListener("mouseleave", hideCustomerIntro);
     row.addEventListener("click", (event) => {
-      if (event.target.closest("a, button")) return;
+      if (event.target.closest("a, button, input")) return;
       window.location.href = `/customer-detail?customerId=${row.dataset.customerId}`;
     });
   });
+  updateBatchAssignBar(items);
 }
 
-function assignCandidates(customer) {
+function assignCandidates(customers) {
+  const currentOwnerIds = new Set(customers.map((customer) => customer.owner_id));
   return state.users.filter(
-    (user) => user.role === "consultant" && user.status === "active" && user.user_id !== customer.owner_id,
+    (user) => user.role === "consultant" && user.status === "active" && !currentOwnerIds.has(user.user_id),
   );
 }
 
@@ -422,18 +463,26 @@ function setAssignStatus(message, type = "") {
   node.className = `import-status ${type}`.trim();
 }
 
-function openAssignDialog(customerId) {
-  const customer = state.customers.find((item) => item.customer_id === customerId);
-  if (!customer) return;
-  if (!customer.can_assign) {
-    toast(readOnlyReason(customer) || "当前客户不能分配。");
+function openAssignDialog(customerIds) {
+  const ids = Array.isArray(customerIds) ? customerIds : [customerIds];
+  const customers = ids
+    .map((customerId) => state.customers.find((item) => item.customer_id === customerId))
+    .filter(Boolean);
+  if (!customers.length) return;
+  const blockedCustomer = customers.find((customer) => !customer.can_assign);
+  if (blockedCustomer) {
+    toast(readOnlyReason(blockedCustomer) || "所选客户中包含不能分配的客户。");
     return;
   }
-  const candidates = assignCandidates(customer);
-  state.assigningCustomerId = customerId;
-  $("assignTitle").textContent = `分配客户 · ${customer.parent_name}`;
+  const candidates = assignCandidates(customers);
+  state.assigningCustomerIds = customers.map((customer) => customer.customer_id);
+  $("assignTitle").textContent =
+    customers.length === 1 ? `分配客户 · ${customers[0].parent_name}` : `批量分配 ${customers.length} 位客户`;
   $("assignContext").textContent =
-    `当前客户在主管资源池中，分配后接手咨询师可以继续跟进；主管、校长和管理员只保留查看权限。`;
+    `分配后接手咨询师可以继续跟进，未完成任务和未来邀约会同步迁移；主管、校长和管理员只保留查看权限。`;
+  $("assignCustomerSummary").textContent = customers
+    .map((customer) => `${customer.parent_name} · ${customer.student_grade}${customer.intent_subject}`)
+    .join("；");
   $("assignOwner").innerHTML = candidates.length
     ? candidates.map((user) => `<option value="${escapeHtml(user.user_id)}">${escapeHtml(user.name)} · ${escapeHtml(user.mobile || "无手机号")}</option>`).join("")
     : `<option value="">暂无启用中的咨询师</option>`;
@@ -446,11 +495,12 @@ function openAssignDialog(customerId) {
 
 function closeAssignDialog() {
   $("assignDialog").close();
+  state.assigningCustomerIds = [];
 }
 
 async function saveAssign(event) {
   event.preventDefault();
-  const customerId = state.assigningCustomerId;
+  const customerIds = state.assigningCustomerIds;
   const reason = $("assignReason").value.trim();
   if (reason.length < 2) {
     setAssignStatus("请填写分配原因，便于后续追溯。", "error");
@@ -461,13 +511,25 @@ async function saveAssign(event) {
   $("saveAssignBtn").textContent = "分配中...";
   setAssignStatus("正在分配客户，并同步未来邀约和未完成任务...");
   try {
-    await api(`/api/v1/customers/${customerId}/transfer-owner`, {
-      method: "POST",
-      body: JSON.stringify({ to_owner_id: $("assignOwner").value, reason }),
-    });
+    if (customerIds.length === 1) {
+      await api(`/api/v1/customers/${customerIds[0]}/transfer-owner`, {
+        method: "POST",
+        body: JSON.stringify({ to_owner_id: $("assignOwner").value, reason }),
+      });
+    } else {
+      await api("/api/v1/customers/actions/bulk-transfer-owner", {
+        method: "POST",
+        body: JSON.stringify({
+          customer_ids: customerIds,
+          to_owner_id: $("assignOwner").value,
+          reason,
+        }),
+      });
+    }
     closeAssignDialog();
+    state.selectedCustomerIds.clear();
     await loadData();
-    toast("客户已分配，未来邀约和未完成任务已同步给接手咨询师。");
+    toast(`${customerIds.length} 位客户已分配，未来邀约和未完成任务已同步给接手咨询师。`);
   } catch (error) {
     setAssignStatus(error.message, "error");
   } finally {
@@ -846,6 +908,22 @@ $("openImportBtn").addEventListener("click", openImportDialog);
 $("closeAssignBtn").addEventListener("click", closeAssignDialog);
 $("cancelAssignBtn").addEventListener("click", closeAssignDialog);
 $("assignForm").addEventListener("submit", saveAssign);
+$("selectVisibleCustomers").addEventListener("change", (event) => {
+  filteredCustomers()
+    .filter((item) => item.can_assign)
+    .forEach((item) => {
+      if (event.target.checked) state.selectedCustomerIds.add(item.customer_id);
+      else state.selectedCustomerIds.delete(item.customer_id);
+    });
+  renderTable();
+});
+$("clearSelectedCustomersBtn").addEventListener("click", () => {
+  state.selectedCustomerIds.clear();
+  renderTable();
+});
+$("openBatchAssignBtn").addEventListener("click", () => {
+  openAssignDialog(selectedAssignableCustomers().map((item) => item.customer_id));
+});
 $("closeImportBtn").addEventListener("click", closeImportDialog);
 $("cancelImportBtn").addEventListener("click", closeImportDialog);
 $("previewCustomerImportBtn").addEventListener("click", () => previewCustomerImport(false));

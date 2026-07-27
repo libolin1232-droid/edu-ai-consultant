@@ -150,6 +150,45 @@
   gap: 5px;
 }
 
+.batch-assign-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #c9d8cf;
+  background: #f3f8f5;
+}
+
+.batch-assign-bar label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+}
+
+.batch-assign-bar input,
+.customer-select {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--green);
+}
+
+.batch-assign-bar button {
+  min-height: 34px;
+  padding: 7px 11px;
+}
+
+.select-column {
+  width: 38px;
+  text-align: center;
+}
+
+.select-column input {
+  vertical-align: middle;
+}
+
 .large-table {
   max-height: none;
 }
@@ -243,6 +282,17 @@
   margin: 0;
   color: var(--muted);
   line-height: 1.6;
+}
+
+.assign-customer-summary {
+  max-height: 120px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: #f8faf8;
+  color: var(--ink);
+  line-height: 1.55;
 }
 
 .customer-import-shell {
@@ -563,6 +613,15 @@
   .import-dialog-actions {
     align-items: stretch;
     flex-wrap: wrap;
+  }
+
+  .batch-assign-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .batch-assign-bar label {
+    margin-right: 0;
   }
 
   .customer-import-dialog {

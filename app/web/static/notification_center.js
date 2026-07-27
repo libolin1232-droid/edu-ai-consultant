@@ -2,6 +2,7 @@ const token = localStorage.getItem("eduAiToken") || "";
 const managerRoles = new Set(["principal", "consultant_manager", "admin"]);
 const sceneLabels = { overdue_followup: "逾期跟进", appointment_reminder: "邀约前提醒", appointment_recovery: "爽约挽回", manager_daily_report: "主管日报" };
 const statusLabels = { preview: "预览", sent: "已发送", failed: "失败", skipped: "已跳过" };
+let lastCandidates = [];
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[char]);
@@ -27,6 +28,7 @@ function actionHref(item) {
 }
 
 function renderCandidates(items) {
+  lastCandidates = items;
   document.getElementById("candidateMetric").textContent = String(items.length);
   document.getElementById("blockedMetric").textContent = String(items.filter((item) => !item.can_send).length);
   const container = document.getElementById("candidateList");
@@ -63,10 +65,31 @@ function renderDeliveries(items) {
     </div>`).join("");
 }
 
-function setStatus(message, isError = false) {
+function setStatus(message, type = "") {
   const element = document.getElementById("statusMessage");
   element.textContent = message;
-  element.classList.toggle("error", isError);
+  element.classList.toggle("error", type === "error");
+  element.classList.toggle("warning", type === "warning");
+}
+
+function candidateName(recipientUserId) {
+  return lastCandidates.find((item) => item.recipient_user_id === recipientUserId)?.recipient_name || "未知接收人";
+}
+
+function renderDispatchDetails(result) {
+  const container = document.getElementById("dispatchDetails");
+  const notable = result.items.filter((item) => item.status === "skipped" || item.status === "failed");
+  if (!notable.length) {
+    container.classList.add("hidden");
+    container.innerHTML = "";
+    return;
+  }
+  container.innerHTML = `
+    <strong>${result.failed ? "以下通知发送失败或被跳过：" : "以下通知未重复发送："}</strong>
+    <ul>${notable.map((item) => `
+      <li>${escapeHtml(candidateName(item.recipient_user_id))} · ${escapeHtml(item.title)}：${escapeHtml(item.error_message || statusLabels[item.status] || item.status)}</li>
+    `).join("")}</ul>`;
+  container.classList.remove("hidden");
 }
 
 async function loadConfig() {
@@ -79,27 +102,45 @@ async function loadDeliveries() {
   renderDeliveries(await api("/api/v1/notifications/deliveries?limit=100"));
 }
 
-async function preview() {
+async function preview(focusResults = false) {
   const scenes = selectedScenes();
-  if (!scenes.length) return setStatus("请至少选择一个通知场景。", true);
+  if (!scenes.length) return setStatus("请至少选择一个通知场景。", "error");
   setStatus("正在生成通知预览…");
+  document.getElementById("dispatchDetails").classList.add("hidden");
   try {
     const items = await api("/api/v1/notifications/preview", { method: "POST", body: JSON.stringify({ scenes }) });
     renderCandidates(items);
-    setStatus(`已生成 ${items.length} 条通知，其中 ${items.filter((item) => !item.can_send).length} 条尚未绑定真实飞书账号。`);
-  } catch (error) { setStatus(error.message, true); }
+    const blocked = items.filter((item) => !item.can_send);
+    const reasons = [...new Set(blocked.map((item) => item.blocked_reason).filter(Boolean))];
+    setStatus(
+      items.length
+        ? `已在下方生成 ${items.length} 条完整预览；当前可发送 ${items.length - blocked.length} 条，受限 ${blocked.length} 条${reasons.length ? `（${reasons.join("；")}）` : ""}。`
+        : "当前业务数据没有形成需要发送的通知。",
+      blocked.length ? "warning" : "",
+    );
+    if (focusResults) {
+      document.getElementById("candidateList").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  } catch (error) { setStatus(error.message, "error"); }
 }
 
 async function dispatch(confirmLive) {
   const scenes = selectedScenes();
-  if (!scenes.length) return setStatus("请至少选择一个通知场景。", true);
+  if (!scenes.length) return setStatus("请至少选择一个通知场景。", "error");
   if (confirmLive && !window.confirm("确认向已绑定的真实飞书账号发送本批通知？")) return;
   setStatus(confirmLive ? "正在发送…" : "正在记录预览…");
   try {
     const result = await api("/api/v1/notifications/dispatch", { method: "POST", body: JSON.stringify({ scenes, confirm_live: confirmLive }) });
-    setStatus(`本次共 ${result.total} 条：发送 ${result.sent}，预览 ${result.previewed}，跳过 ${result.skipped}，失败 ${result.failed}。`);
+    renderDispatchDetails(result);
+    const summary = `本次共 ${result.total} 条：发送 ${result.sent}，预览 ${result.previewed}，跳过 ${result.skipped}，失败 ${result.failed}。`;
+    setStatus(
+      result.skipped === result.total && result.total > 0
+        ? `${summary} 本次没有重复发送，请查看下方具体原因。`
+        : summary,
+      result.failed ? "error" : result.skipped ? "warning" : "",
+    );
     await loadDeliveries();
-  } catch (error) { setStatus(error.message, true); }
+  } catch (error) { setStatus(error.message, "error"); }
 }
 
 async function initialize() {
@@ -111,7 +152,7 @@ async function initialize() {
     document.getElementById("systemAdminLink")?.classList.toggle("hidden", user.role !== "admin");
     page.classList.remove("access-checking");
     await Promise.all([loadConfig(), loadDeliveries()]);
-    await preview();
+    await preview(false);
   } catch (error) {
     page.classList.remove("access-checking");
     document.getElementById("notificationContent").classList.add("hidden");
@@ -119,7 +160,7 @@ async function initialize() {
   }
 }
 
-document.getElementById("previewBtn").addEventListener("click", preview);
+document.getElementById("previewBtn").addEventListener("click", () => preview(true));
 document.getElementById("recordPreviewBtn").addEventListener("click", () => dispatch(false));
 document.getElementById("sendLiveBtn").addEventListener("click", () => dispatch(true));
 document.getElementById("refreshBtn").addEventListener("click", initialize);
