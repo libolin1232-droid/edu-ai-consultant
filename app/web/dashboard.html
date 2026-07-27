@@ -107,7 +107,7 @@
             </div>
           </section>
 
-          <div class="home-insight">
+          <div id="homeInsight" class="home-insight">
             <div><span>今日经营提示</span><strong id="homeActionSuggestion">登录后生成今日提示。</strong></div>
             <a href="/followup-calendar">查看邀约日历</a>
           </div>
@@ -213,12 +213,12 @@
                   <option value="other">其他（自定义）</option>
                 </select>
               </label>
-              <label id="customObjectionField" class="wide hidden">自定义主抗拒点
-                <input id="customObjection" placeholder="请记录本次特殊情况" />
+              <label id="customObjectionField" class="wide hidden">其他抗拒点说明
+                <input id="customObjection" placeholder="例如：家里临时有事、决策人没在场、需要等成绩出来" />
               </label>
               <label>下次动作<input id="nextAction" value="确认周末到店测评时间" /></label>
-              <label id="appointmentAtField" class="hidden">正式邀约时间<input id="appointmentAt" type="datetime-local" /></label>
-              <label>下次跟进时间<input id="nextFollowupAt" type="datetime-local" /></label>
+              <label id="appointmentAtField" class="hidden">正式邀约时间<input id="appointmentAt" type="datetime-local" /><small class="field-help">仅在已约定到访、试听或测评时间时填写，会同步到邀约日历。</small></label>
+              <label id="nextFollowupAtField">下次跟进时间<input id="nextFollowupAt" type="datetime-local" /><small class="field-help">尚未形成正式邀约时填写，用于提醒下次联系。</small></label>
             </div>
             <button id="createFollowupBtn">提交首次跟进</button>
             <div id="followupSaveStatus" class="flow-status hidden" aria-live="polite"></div>

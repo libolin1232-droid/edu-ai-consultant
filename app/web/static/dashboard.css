@@ -221,6 +221,13 @@ label {
   font-size: 13px;
 }
 
+.field-help {
+  display: block;
+  color: #7a867f;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .shell {
   display: block;
   min-height: 100vh;
@@ -599,6 +606,21 @@ label {
   border-left: 4px solid var(--amber);
   padding: 14px 16px;
   background: #fffaf0;
+}
+
+.home-insight.is-empty {
+  border-left-color: #5b6580;
+  background: #f7f9fa;
+}
+
+.home-insight.is-risk {
+  border-left-color: #a74439;
+  background: #fff4f1;
+}
+
+.home-insight.is-normal {
+  border-left-color: var(--green);
+  background: #f5fbf7;
 }
 
 .home-operating-grid,

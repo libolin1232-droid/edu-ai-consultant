@@ -533,6 +533,12 @@ function renderAppointments() {
       const statusChanges = [...(state.appointmentChanges[item.appointment_id] || [])]
         .reverse()
         .filter((change) => change.from_status !== change.to_status);
+      const statusFlow = statusChanges.length
+        ? statusChanges.map((change) => appointmentStatusLabel(change.to_status))
+        : [appointmentStatusLabel(item.status)];
+      if (statusFlow[statusFlow.length - 1] !== appointmentStatusLabel(item.status)) {
+        statusFlow.push(appointmentStatusLabel(item.status));
+      }
       const resultHistory = statusChanges.length
         ? statusChanges.map((change) => `
             <div class="appointment-result-entry">
@@ -551,6 +557,7 @@ function renderAppointments() {
       return `
         <article class="timeline-item ${item.appointment_type === "trial" ? "trial" : ""} ${warning ? "warning" : ""}">
           <span>${formatDateTime(item.scheduled_at)} · ${appointmentTypeLabel(item.appointment_type)}</span>
+          <div class="appointment-status-flow" aria-label="邀约状态流转">${statusFlow.map((label) => `<strong>${escapeHtml(label)}</strong>`).join("<span>→</span>")}</div>
           <div class="appointment-result-history">${resultHistory}</div>
         </article>
       `;

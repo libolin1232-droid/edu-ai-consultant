@@ -251,6 +251,12 @@ function renderMetrics() {
   } else if (overview?.weekly_review?.action_suggestions?.length) {
     action = overview.weekly_review.action_suggestions[0];
   }
+  const insight = $("homeInsight");
+  if (insight) {
+    insight.classList.toggle("is-empty", (overview?.total_customers || 0) === 0);
+    insight.classList.toggle("is-risk", (overview?.total_customers || 0) > 0 && (tasks.overdue_count || 0) > 0);
+    insight.classList.toggle("is-normal", (overview?.total_customers || 0) > 0 && (tasks.overdue_count || 0) === 0);
+  }
   setText("homeActionSuggestion", action);
   renderOperatingOverview();
 }
@@ -1095,6 +1101,7 @@ function updateInitialFollowupFields() {
   const stage = $("stage").value;
   const scheduleMode = isInitialScheduleStage(stage);
   $("appointmentAtField").classList.toggle("hidden", !scheduleMode);
+  $("nextFollowupAtField")?.classList.toggle("hidden", scheduleMode);
   if (scheduleMode && !$("appointmentAt").value) {
     $("appointmentAt").value = toDatetimeLocalValue(new Date(tomorrowIso()));
   }

@@ -180,8 +180,9 @@
   position: fixed;
   inset: 0;
   display: grid;
-  place-items: center;
-  padding: 20px;
+  align-items: start;
+  justify-items: center;
+  padding: clamp(16px, 5vh, 44px) 20px 20px;
   background: rgba(18, 45, 33, 0.34);
   z-index: 100;
 }
@@ -192,8 +193,9 @@
 
 .modal-card {
   width: min(640px, 100%);
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - clamp(32px, 10vh, 88px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: 8px;
   padding: 18px;
   background: white;
@@ -202,14 +204,14 @@
 
 .modal-card header {
   position: sticky;
-  top: -18px;
+  top: 0;
   z-index: 2;
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin: -18px -18px 14px;
   border-bottom: 1px solid var(--line);
-  padding: 18px 0 12px;
+  padding: 18px 18px 12px;
   background: white;
 }
 
@@ -283,6 +285,7 @@
 
 .modal-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   margin-top: 14px;
@@ -338,6 +341,28 @@
 #cancelBtn {
   color: #9b3f35;
   background: #fff0ee;
+}
+
+@media (max-width: 520px) {
+  .modal {
+    padding: 10px;
+  }
+
+  .modal-card {
+    max-height: calc(100dvh - 20px);
+    padding: 14px;
+  }
+
+  .modal-card header {
+    align-items: flex-start;
+    margin: -14px -14px 12px;
+    padding: 14px 14px 10px;
+  }
+
+  .modal-actions a,
+  .modal-actions button {
+    flex: 1 1 150px;
+  }
 }
 
 #noShowBtn:hover,

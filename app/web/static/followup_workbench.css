@@ -50,6 +50,14 @@
 #generateLatestSuggestionBtn {
   width: 100%;
   margin-top: 10px;
+  border: 1px solid var(--green);
+  color: #ffffff;
+  background: var(--green);
+  font-weight: 700;
+}
+
+#generateLatestSuggestionBtn:hover {
+  background: #17643f;
 }
 
 .call-goal {

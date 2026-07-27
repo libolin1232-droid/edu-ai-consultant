@@ -108,14 +108,16 @@
                 <option value="other">其他（自定义）</option>
               </select>
             </label>
-            <label id="customObjectionField" class="valid-only hidden">自定义主抗拒点
-              <input id="customObjection" placeholder="请记录本次特殊情况" />
+            <label id="customObjectionField" class="valid-only hidden">其他抗拒点说明
+              <input id="customObjection" placeholder="例如：家里临时有事、决策人没在场、需要等成绩出来" />
             </label>
-            <label id="scheduleField" class="hidden">来访/试听时间
+            <label id="scheduleField" class="hidden">正式邀约时间
               <input id="scheduledAt" type="datetime-local" />
+              <small class="field-help">已约定到访、试听或测评时填写，会同步到邀约日历。</small>
             </label>
             <label id="nextFollowupField">下次联系时间
               <input id="nextFollowupAt" type="datetime-local" />
+              <small class="field-help">还没有正式约定时间时填写，用于生成下次联系提醒。</small>
             </label>
             <label class="valid-only">注意事项<input id="realReason" placeholder="例如：决策人未参与、需要先确认时间" /></label>
             <label>下一步动作<input id="nextAction" placeholder="例如：明日上午再次电话联系" /></label>
