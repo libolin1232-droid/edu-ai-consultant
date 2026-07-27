@@ -36,6 +36,7 @@ const objectionLabels = {
   demand_not_urgent: "需求不紧急",
   just_asking: "仅咨询了解",
   insufficient_information: "信息不足",
+  other: "其他（自定义）",
 };
 
 const reviewStatusLabels = {

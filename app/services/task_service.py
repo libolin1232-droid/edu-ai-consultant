@@ -119,6 +119,7 @@ def _manual_task_to_item(task: ManualTask, customer: Customer | None, now: datet
 
 
 STAGE_TASK_STAGES = {
+    CustomerStage.CONTACTED_WAIT_TRIAL,
     CustomerStage.VISITED_WAIT_TRIAL,
     CustomerStage.TRIAL_WAIT_PLAN,
     CustomerStage.QUOTED_WAIT_CLOSE,
@@ -131,17 +132,26 @@ def _append_stage_tasks(
     active_appointment_types: set[AppointmentType],
 ) -> bool:
     base = _customer_task_base(customer)
-    if customer.current_stage == CustomerStage.VISITED_WAIT_TRIAL:
+    if customer.current_stage in {CustomerStage.CONTACTED_WAIT_TRIAL, CustomerStage.VISITED_WAIT_TRIAL}:
         if AppointmentType.TRIAL in active_appointment_types:
             return False
+        direct_to_trial = customer.current_stage == CustomerStage.CONTACTED_WAIT_TRIAL
         items.append(
             TaskItemResponse(
                 task_id=f"stage-trial-{customer.customer_id}",
                 task_type="schedule_trial",
                 priority="medium",
-                title="到访后待安排试听",
-                reason="客户已经到访，但还没有形成正式试听或测评邀约。",
-                suggested_action="进入跟进页，补充到访反馈并确认试听或测评时间。",
+                title="已沟通待安排试听" if direct_to_trial else "到访后待安排试听",
+                reason=(
+                    "客户已同意直接试听或测评，但还没有形成正式邀约。"
+                    if direct_to_trial
+                    else "客户已经到访，但还没有形成正式试听或测评邀约。"
+                ),
+                suggested_action=(
+                    "进入跟进页，确认试听或测评时间并保存正式邀约。"
+                    if direct_to_trial
+                    else "进入跟进页，补充到访反馈并确认试听或测评时间。"
+                ),
                 source_type="customer_stage",
                 **base,
             )

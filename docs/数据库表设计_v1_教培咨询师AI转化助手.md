@@ -83,9 +83,11 @@
 
 关键说明：
 - 跟进工作台保存到访/试听计划时，会通过 `source_followup_id` 关联来源跟进并创建正式邀约。
+- `contacted_wait_trial` 表示沟通后直接预约试听/测评，保存后创建 `trial` 正式邀约，不要求先经过普通到访阶段。
 - 日历登记 `arrived` 会推进客户阶段到 `visited_wait_trial`。
 - 日历登记 `completed` 且类型为 `trial` 时，会推进客户阶段到 `trial_wait_plan`。
 - 爽约、取消、改期暂不直接进入流失，后续适合进入任务中心继续跟进。
+- 客户详情读取 `customer_appointment_changes`，按时间分别展示“已到访”“试听完成”等状态变化，不用最终状态覆盖过程历史。
 
 ## 2026-07-10 当前已实现补充：`customer_task_resolutions` 任务处理记录表
 

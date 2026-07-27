@@ -640,6 +640,7 @@ def analyze_knowledge_gaps(db: Session) -> dict[str, list[dict[str, object]]]:
     followup_rows = dict(
         db.execute(
             select(CustomerFollowup.primary_objection, func.count(CustomerFollowup.followup_id))
+            .where(CustomerFollowup.customer_id.in_(select(Customer.customer_id)))
             .group_by(CustomerFollowup.primary_objection)
         ).all()
     )

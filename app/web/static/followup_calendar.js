@@ -4,6 +4,7 @@ const state = {
   appointments: [],
   weekStart: startOfWeek(new Date()),
   selectedEvent: null,
+  modalBusy: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -311,14 +312,26 @@ async function openModal(eventId) {
   $("openWorkbenchLink").textContent = reason ? "查看跟进页" : "进入跟进页";
   $("appointmentResultActions").classList.toggle("hidden", Boolean(reason));
   $("eventModal").classList.remove("hidden");
+  document.body.classList.add("modal-open");
   $("appointmentHistory").innerHTML = `<p class="history-empty">正在加载变更记录...</p>`;
   const changes = await api(`/api/v1/appointments/${item.id}/history`);
   if (state.selectedEvent?.id === item.id) renderAppointmentHistory(changes);
 }
 
 function closeModal() {
+  if (state.modalBusy) return;
   $("eventModal").classList.add("hidden");
+  document.body.classList.remove("modal-open");
   state.selectedEvent = null;
+}
+
+function setModalBusy(busy) {
+  state.modalBusy = busy;
+  ["closeModalBtn", "saveTimeBtn", "arrivedBtn", "completedBtn", "noShowBtn", "cancelBtn", "rescheduleBtn"]
+    .forEach((id) => {
+      const control = $(id);
+      if (control) control.disabled = busy;
+    });
 }
 
 function selectedTimeIso() {
@@ -353,6 +366,7 @@ async function saveEventTime() {
 
 async function updateAppointmentResult(status) {
   if (!state.selectedEvent) return;
+  if (state.modalBusy) return;
   const customer = customerById(state.selectedEvent.customer_id);
   const reason = readonlyReason(customer);
   if (reason) {
@@ -366,13 +380,20 @@ async function updateAppointmentResult(status) {
   if (status === "rescheduled") {
     payload.rescheduled_to = selectedTimeIso();
   }
-  await api(`/api/v1/appointments/${state.selectedEvent.id}`, {
-    method: "PATCH",
-    body: JSON.stringify(payload),
-  });
-  toast("邀约结果已登记。");
-  closeModal();
-  await loadData();
+  setModalBusy(true);
+  try {
+    await api(`/api/v1/appointments/${state.selectedEvent.id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    toast(`已登记：${statusLabel(status)}。`);
+    $("eventModal").classList.add("hidden");
+    document.body.classList.remove("modal-open");
+    state.selectedEvent = null;
+    await loadData();
+  } finally {
+    setModalBusy(false);
+  }
 }
 
 async function loadData() {
@@ -409,6 +430,12 @@ $("todayBtn").addEventListener("click", () => {
   renderCalendar();
 });
 $("closeModalBtn").addEventListener("click", closeModal);
+$("eventModal").addEventListener("click", (event) => {
+  if (event.target === $("eventModal")) closeModal();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("eventModal").classList.contains("hidden")) closeModal();
+});
 $("saveTimeBtn").addEventListener("click", () => saveEventTime().catch((error) => toast(error.message)));
 $("arrivedBtn").addEventListener("click", () => updateAppointmentResult("arrived").catch((error) => toast(error.message)));
 $("completedBtn").addEventListener("click", () => updateAppointmentResult("completed").catch((error) => toast(error.message)));

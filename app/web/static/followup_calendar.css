@@ -183,12 +183,16 @@
   place-items: center;
   padding: 20px;
   background: rgba(18, 45, 33, 0.34);
-  z-index: 20;
+  z-index: 100;
+}
+
+.modal-open {
+  overflow: hidden;
 }
 
 .modal-card {
   width: min(640px, 100%);
-  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 32px);
   overflow-y: auto;
   border-radius: 8px;
   padding: 18px;
@@ -197,10 +201,16 @@
 }
 
 .modal-card header {
+  position: sticky;
+  top: -18px;
+  z-index: 2;
   display: flex;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  padding: 18px 0 12px;
+  background: white;
 }
 
 .modal-body {

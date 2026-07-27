@@ -89,6 +89,7 @@
                 <option value="new_lead">新线索待跟进</option>
                 <option value="first_contact">首次接触中</option>
                 <option value="contacted_wait_invite">已建立联系待邀约</option>
+                <option value="contacted_wait_trial">已沟通待试听/测评</option>
                 <option value="invited_wait_visit">已邀约待到访</option>
                 <option value="visited_wait_trial">已到访待试听</option>
                 <option value="trial_wait_plan">已试听待方案</option>
@@ -104,7 +105,11 @@
                 <option value="studying_elsewhere">已在别家补习</option>
                 <option value="distance_far">距离太远</option>
                 <option value="progress_mismatch_need_custom_class">进度不匹配需组班</option>
+                <option value="other">其他（自定义）</option>
               </select>
+            </label>
+            <label id="customObjectionField" class="valid-only hidden">自定义主抗拒点
+              <input id="customObjection" placeholder="请记录本次特殊情况" />
             </label>
             <label id="scheduleField" class="hidden">来访/试听时间
               <input id="scheduledAt" type="datetime-local" />
@@ -143,7 +148,6 @@
                 <span>本客户推荐知识</span>
                 <strong id="knowledgeCount">匹配中...</strong>
               </div>
-              <button id="refreshKnowledgeBtn" class="ghost small-btn">更新</button>
             </div>
             <div id="knowledgeList" class="knowledge-list">
               <div class="profile-empty">正在根据客户画像匹配话术和知识点。</div>
@@ -171,6 +175,6 @@
     </main>
     <script src="/static/role_navigation.js?v=role-access-20260713"></script>
     <script src="/static/app_shared.js?v=20260715"></script>
-    <script src="/static/followup_workbench.js?v=workflow-mainline-20260716"></script>
+    <script src="/static/followup_workbench.js?v=consultant-acceptance-20260727"></script>
   </body>
 </html>

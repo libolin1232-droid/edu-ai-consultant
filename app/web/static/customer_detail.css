@@ -336,6 +336,24 @@
   margin-bottom: 5px;
 }
 
+.appointment-result-history {
+  display: grid;
+  gap: 8px;
+}
+
+.appointment-result-entry {
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+}
+
+.appointment-result-entry:last-child {
+  border-left-color: var(--green);
+}
+
+.appointment-result-entry strong {
+  margin-bottom: 3px;
+}
+
 .empty-state {
   color: var(--muted);
   line-height: 1.7;

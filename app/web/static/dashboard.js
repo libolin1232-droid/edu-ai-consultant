@@ -88,7 +88,10 @@ function resetCustomerFormForNext() {
   $("createCustomerBtn").textContent = "创建客户";
   $("createCustomerBtn").dataset.mode = "create";
   $("summary").value = "";
+  $("customObjection").value = "";
+  $("appointmentAt").value = "";
   setDefaultNextFollowupTime();
+  updateInitialFollowupFields();
   $("followupSaveStatus").classList.add("hidden");
   $("followupSaveStatus").innerHTML = "";
   $("createFollowupBtn").classList.remove("is-confirmed");
@@ -240,7 +243,14 @@ function renderMetrics() {
   setText("homeValidRate", percent(overview?.valid_contact_rate || 0));
   setText("homeWonCustomers", overview?.won_customers || 0);
   setText("homeTaskBadge", tasks.total ? `${tasks.total} 项待处理` : "已清空");
-  const action = overview?.action_suggestions?.[0] || "登录后根据客户、任务和跟进数据生成今日经营提示。";
+  let action = overview?.action_suggestions?.[0] || "登录后根据客户、任务和跟进数据生成今日经营提示。";
+  if ((overview?.total_customers || 0) === 0) {
+    action = "当前暂无客户，请先新建或导入客户；形成真实跟进后再生成经营判断。";
+  } else if ((tasks.overdue_count || 0) > 0) {
+    action = `当前有 ${tasks.overdue_count} 条超期任务，建议先完成这些真实待办，再处理常规跟进。`;
+  } else if (overview?.weekly_review?.action_suggestions?.length) {
+    action = overview.weekly_review.action_suggestions[0];
+  }
   setText("homeActionSuggestion", action);
   renderOperatingOverview();
 }
@@ -249,7 +259,7 @@ function funnelStages(key) {
   const groups = {
     new: ["new_lead", "first_contact"],
     contacted: ["contacted_wait_invite"],
-    invited: ["invited_wait_visit"],
+    invited: ["contacted_wait_trial", "invited_wait_visit"],
     visited: ["visited_wait_trial"],
     trial: ["trial_wait_plan"],
     closing: ["quoted_wait_close"],
@@ -513,7 +523,7 @@ function setReviewPeriod(period) {
 function priorityBuckets() {
   return {
     close: state.priorities.filter((item) => ["quoted_wait_close", "visited_wait_trial"].includes(item.current_stage)).length,
-    trial: state.priorities.filter((item) => ["contacted_wait_invite", "invited_wait_visit"].includes(item.current_stage)).length,
+    trial: state.priorities.filter((item) => ["contacted_wait_invite", "contacted_wait_trial", "invited_wait_visit"].includes(item.current_stage)).length,
     trust: state.priorities.filter((item) => item.last_objection === "consultant_not_trusted").length,
     overdue: state.priorities.filter((item) => item.is_overdue).length,
   };
@@ -524,6 +534,7 @@ function stageLabel(stage) {
     new_lead: "新线索",
     first_contact: "首次接触",
     contacted_wait_invite: "待邀约",
+    contacted_wait_trial: "已沟通待试听",
     invited_wait_visit: "待到访",
     visited_wait_trial: "待试听",
     trial_wait_plan: "待方案",
@@ -549,6 +560,7 @@ function objectionLabel(objection) {
     demand_not_urgent: "需求不紧急",
     just_asking: "仅咨询了解",
     insufficient_information: "信息不足",
+    other: "其他（自定义）",
   };
   return labels[objection] || "待判断";
 }
@@ -671,6 +683,7 @@ function renderTaskFollowupEditor(task, customerLine, stageText) {
         <label>当前阶段
           <select id="taskStage">
             <option value="contacted_wait_invite">已建立联系待邀约</option>
+            <option value="contacted_wait_trial">已沟通待试听/测评</option>
             <option value="invited_wait_visit">已邀约待到访</option>
             <option value="visited_wait_trial">已到访待试听</option>
             <option value="trial_wait_plan">试听后待方案</option>
@@ -882,8 +895,8 @@ async function createTaskFollowup() {
         surface_feedback: "已在今日任务中完成本次跟进。",
         primary_objection: $("taskObjection").value,
         guessed_real_reason: "待根据本次沟通继续观察。",
-        willing_to_visit: ["invited_wait_visit", "visited_wait_trial"].includes($("taskStage").value),
-        willing_to_trial: $("taskStage").value === "visited_wait_trial",
+        willing_to_visit: ["contacted_wait_trial", "invited_wait_visit", "visited_wait_trial"].includes($("taskStage").value),
+        willing_to_trial: ["contacted_wait_trial", "visited_wait_trial"].includes($("taskStage").value),
         communication_summary: summary,
         next_action: $("taskNextAction").value,
         next_followup_at: new Date($("taskNextFollowupAt").value).toISOString(),
@@ -1063,12 +1076,34 @@ function toDatetimeLocalValue(date) {
 }
 
 function selectedNextFollowupIso() {
-  const value = $("nextFollowupAt").value;
-  return value ? new Date(value).toISOString() : tomorrowIso();
+  const field = isInitialScheduleStage($("stage").value) ? $("appointmentAt") : $("nextFollowupAt");
+  if (!field.value) {
+    throw new Error(isInitialScheduleStage($("stage").value) ? "请填写正式邀约时间。" : "请填写下次跟进时间。");
+  }
+  return new Date(field.value).toISOString();
 }
 
 function setDefaultNextFollowupTime() {
   $("nextFollowupAt").value = toDatetimeLocalValue(new Date(tomorrowIso()));
+}
+
+function isInitialScheduleStage(stage) {
+  return ["contacted_wait_trial", "invited_wait_visit", "visited_wait_trial"].includes(stage);
+}
+
+function updateInitialFollowupFields() {
+  const stage = $("stage").value;
+  const scheduleMode = isInitialScheduleStage(stage);
+  $("appointmentAtField").classList.toggle("hidden", !scheduleMode);
+  if (scheduleMode && !$("appointmentAt").value) {
+    $("appointmentAt").value = toDatetimeLocalValue(new Date(tomorrowIso()));
+  }
+  if (!scheduleMode) {
+    $("appointmentAt").value = "";
+  }
+  const customObjection = $("objection").value === "other";
+  $("customObjectionField").classList.toggle("hidden", !customObjection);
+  if (!customObjection) $("customObjection").value = "";
 }
 
 async function createFollowup() {
@@ -1081,6 +1116,10 @@ async function createFollowup() {
   const summary = $("summary").value.trim();
   if (!summary) {
     throw new Error("请先填写本次沟通摘要。");
+  }
+  const customObjection = $("objection").value === "other" ? $("customObjection").value.trim() : "";
+  if ($("objection").value === "other" && !customObjection) {
+    throw new Error("选择其他抗拒点时，请填写具体情况。");
   }
 
   const button = $("createFollowupBtn");
@@ -1096,11 +1135,11 @@ async function createFollowup() {
         channel: "phone",
         is_valid_contact: true,
         stage_at_followup: stage,
-        surface_feedback: "家长表示需要再确认。",
+        surface_feedback: summary,
         primary_objection: $("objection").value,
-        guessed_real_reason: "对机构专业度和匹配方案仍需建立信任。",
-        willing_to_visit: ["invited_wait_visit", "visited_wait_trial"].includes(stage),
-        willing_to_trial: stage === "visited_wait_trial",
+        guessed_real_reason: customObjection || null,
+        willing_to_visit: isInitialScheduleStage(stage) ? true : null,
+        willing_to_trial: ["contacted_wait_trial", "visited_wait_trial"].includes(stage) ? true : null,
         communication_summary: summary,
         next_action: $("nextAction").value,
         next_followup_at: selectedNextFollowupIso(),
@@ -1108,7 +1147,7 @@ async function createFollowup() {
       }),
     });
     state.selectedFollowupId = data.followup_id;
-    const appointmentCreated = ["invited_wait_visit", "visited_wait_trial"].includes(stage);
+    const appointmentCreated = isInitialScheduleStage(stage);
     await refreshData();
     markFirstFollowupSaved(customerId, stage, appointmentCreated);
     toast("首次跟进已保存，当前仍停留在这位客户。");
@@ -1190,6 +1229,8 @@ document.querySelectorAll("[data-module-link]").forEach((link) => {
 document.querySelectorAll("[data-conversion-days]").forEach((button) => {
   button.addEventListener("click", () => loadConversionHistory(Number(button.dataset.conversionDays)).catch((error) => toast(error.message)));
 });
+$("stage").addEventListener("change", updateInitialFollowupFields);
+$("objection").addEventListener("change", updateInitialFollowupFields);
 
 renderCustomers();
 renderMetrics();
@@ -1197,6 +1238,7 @@ renderReview();
 renderConversionHistory();
 setActiveModule("home");
 setDefaultNextFollowupTime();
+updateInitialFollowupFields();
 syncFlowState();
 syncRoleNavigation();
 if (state.token) {

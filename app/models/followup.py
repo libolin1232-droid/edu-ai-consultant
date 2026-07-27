@@ -39,6 +39,7 @@ class PrimaryObjection(str, Enum):
     DEMAND_NOT_URGENT = "demand_not_urgent"
     JUST_ASKING = "just_asking"
     INSUFFICIENT_INFORMATION = "insufficient_information"
+    OTHER = "other"
 
 
 class TrustLevel(str, Enum):

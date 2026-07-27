@@ -19,6 +19,7 @@ ACTIVE_STAGE_RANK = {
     CustomerStage.NEW_LEAD: 0,
     CustomerStage.FIRST_CONTACT: 1,
     CustomerStage.CONTACTED_WAIT_INVITE: 2,
+    CustomerStage.CONTACTED_WAIT_TRIAL: 3,
     CustomerStage.INVITED_WAIT_VISIT: 3,
     CustomerStage.VISITED_WAIT_TRIAL: 4,
     CustomerStage.TRIAL_WAIT_PLAN: 5,
@@ -73,6 +74,7 @@ def list_appointment_changes(db: Session, appointment_id: UUID) -> list[Customer
 def sync_appointment_from_followup(db: Session, followup: CustomerFollowup) -> CustomerAppointment | None:
     stage_to_type = {
         CustomerStage.INVITED_WAIT_VISIT: AppointmentType.VISIT,
+        CustomerStage.CONTACTED_WAIT_TRIAL: AppointmentType.TRIAL,
         CustomerStage.VISITED_WAIT_TRIAL: AppointmentType.TRIAL,
     }
     appointment_type = stage_to_type.get(followup.stage_at_followup)

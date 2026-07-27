@@ -127,6 +127,44 @@ class ConversionJourneyTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_direct_trial_stage_creates_trial_appointment(self) -> None:
+        next_at = datetime.now(timezone.utc) + timedelta(days=1)
+        self.create_followup("contacted_wait_trial", next_at)
+
+        appointments = self.appointments()
+        self.assertEqual(len(appointments), 1)
+        self.assertEqual(appointments[0]["appointment_type"], "trial")
+        self.assertEqual(self.customer_stage(), "contacted_wait_trial")
+        self.assertEqual(self.customer_tasks(), [])
+
+    def test_arrival_and_trial_completion_keep_separate_history_entries(self) -> None:
+        next_at = datetime.now(timezone.utc) + timedelta(days=1)
+        self.create_followup("contacted_wait_trial", next_at)
+        appointment = self.appointments()[0]
+        appointment_url = f"/api/v1/appointments/{appointment['appointment_id']}"
+
+        arrived = self.client.patch(
+            appointment_url,
+            headers=self.headers,
+            json={"status": "arrived", "result_notes": "家长和学生已经到校"},
+        )
+        self.assertEqual(arrived.status_code, 200, arrived.text)
+        completed = self.client.patch(
+            appointment_url,
+            headers=self.headers,
+            json={"status": "completed", "result_notes": "试听完成并记录反馈"},
+        )
+        self.assertEqual(completed.status_code, 200, completed.text)
+
+        history = self.client.get(f"{appointment_url}/history", headers=self.headers)
+        self.assertEqual(history.status_code, 200, history.text)
+        transitions = [
+            (item["from_status"], item["to_status"])
+            for item in reversed(history.json())
+            if item["from_status"] != item["to_status"]
+        ]
+        self.assertEqual(transitions, [("scheduled", "arrived"), ("arrived", "completed")])
+
     def test_visit_trial_plan_and_quote_progress_without_duplicate_tasks_or_regression(self) -> None:
         now = datetime.now(timezone.utc)
         self.create_followup("invited_wait_visit", now + timedelta(hours=2))

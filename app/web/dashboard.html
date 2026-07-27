@@ -198,6 +198,7 @@
               <label>当前阶段
                 <select id="stage">
                   <option value="contacted_wait_invite">已建立联系待邀约</option>
+                  <option value="contacted_wait_trial">已沟通待试听/测评</option>
                   <option value="invited_wait_visit">已邀约待到访</option>
                   <option value="visited_wait_trial">已到访待试听</option>
                 </select>
@@ -209,10 +210,15 @@
                   <option value="price_high">价格太高</option>
                   <option value="studying_elsewhere">已在别家补习</option>
                   <option value="distance_far">距离太远</option>
+                  <option value="other">其他（自定义）</option>
                 </select>
               </label>
+              <label id="customObjectionField" class="wide hidden">自定义主抗拒点
+                <input id="customObjection" placeholder="请记录本次特殊情况" />
+              </label>
               <label>下次动作<input id="nextAction" value="确认周末到店测评时间" /></label>
-              <label>下次跟进/到访时间<input id="nextFollowupAt" type="datetime-local" /></label>
+              <label id="appointmentAtField" class="hidden">正式邀约时间<input id="appointmentAt" type="datetime-local" /></label>
+              <label>下次跟进时间<input id="nextFollowupAt" type="datetime-local" /></label>
             </div>
             <button id="createFollowupBtn">提交首次跟进</button>
             <div id="followupSaveStatus" class="flow-status hidden" aria-live="polite"></div>
@@ -320,6 +326,6 @@
       </main>
     </div>
     <script src="/static/role_navigation.js?v=role-access-20260713"></script>
-    <script src="/static/dashboard.js?v=create-followup-confirmation-v2-20260721"></script>
+    <script src="/static/dashboard.js?v=consultant-acceptance-20260727"></script>
   </body>
 </html>

@@ -549,9 +549,11 @@
 ### 跟进与邀约联动规则
 
 - 创建或更新跟进时，若 `stage_at_followup = invited_wait_visit`，系统自动创建或更新一条 `visit` 正式邀约。
+- 若 `stage_at_followup = contacted_wait_trial`，表示沟通后直接预约试听/测评，系统自动创建或更新一条 `trial` 正式邀约。
 - 若 `stage_at_followup = visited_wait_trial`，系统自动创建或更新一条 `trial` 正式邀约。
 - 正式邀约通过 `source_followup_id` 与跟进记录关联，同一跟进不会重复创建邀约。
 - 邀约时间使用跟进的 `next_followup_at`，接口返回时统一补充 UTC 时区标记。
+- `primary_objection = other` 时，前端必须要求填写具体情况，并通过 `guessed_real_reason` 保留原文供历史查看。
 
 ## 7. 学科语料接口
 

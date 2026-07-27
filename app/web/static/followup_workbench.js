@@ -86,6 +86,7 @@ function stageLabel(stage) {
     new_lead: "新线索待跟进",
     first_contact: "首次接触中",
     contacted_wait_invite: "已建立联系待邀约",
+    contacted_wait_trial: "已沟通待试听/测评",
     invited_wait_visit: "已邀约待到访",
     visited_wait_trial: "已到访待试听",
     trial_wait_plan: "已试听待方案",
@@ -130,6 +131,7 @@ function setFollowupReadOnly() {
     "summary",
     "stage",
     "objection",
+    "customObjection",
     "scheduledAt",
     "nextFollowupAt",
     "realReason",
@@ -181,7 +183,7 @@ function renderWorkbenchCustomerList(query = "") {
     : `<div class="profile-empty">没有匹配的客户。</div>`;
 }
 
-function objectionLabel(objection) {
+function objectionLabel(objection, customText = "") {
   const labels = {
     consultant_not_trusted: "专业信任不足",
     need_consideration: "考虑一下",
@@ -189,6 +191,7 @@ function objectionLabel(objection) {
     studying_elsewhere: "已在别家",
     distance_far: "距离太远",
     progress_mismatch_need_custom_class: "进度不匹配需组班",
+    other: customText ? `其他：${customText}` : "其他（自定义）",
   };
   return labels[objection] || objection || "待判断";
 }
@@ -243,7 +246,7 @@ function invalidReasonLabel(reason) {
 }
 
 function isScheduleStage(stage) {
-  return ["invited_wait_visit", "visited_wait_trial"].includes(stage);
+  return ["contacted_wait_trial", "invited_wait_visit", "visited_wait_trial"].includes(stage);
 }
 
 function toDatetimeLocalValue(date) {
@@ -264,16 +267,26 @@ function updateStageFields() {
   const scheduleMode = validContact && isScheduleStage(stage);
   document.querySelectorAll(".valid-only").forEach((node) => node.classList.toggle("hidden", !validContact));
   $("invalidReasonField").classList.toggle("hidden", validContact);
-  $("objectionField").classList.toggle("hidden", !validContact || scheduleMode);
+  $("objectionField").classList.toggle("hidden", !validContact);
+  const customObjectionMode = validContact && $("objection").value === "other";
+  $("customObjectionField").classList.toggle("hidden", !customObjectionMode);
   $("scheduleField").classList.toggle("hidden", !scheduleMode);
   $("nextFollowupField").classList.toggle("hidden", scheduleMode);
   if (scheduleMode && !$("scheduledAt").value) {
     $("scheduledAt").value = defaultScheduleValue();
   }
+  if (!scheduleMode) {
+    $("scheduledAt").value = "";
+  }
+  if (!customObjectionMode) {
+    $("customObjection").value = "";
+  }
   if (!validContact && !$("nextAction").value.trim()) {
     $("nextAction").value = "按约定时间再次联系";
   } else if (stage === "invited_wait_visit") {
     $("nextAction").value = "确认来访时间并提前发送测评价值说明";
+  } else if (stage === "contacted_wait_trial") {
+    $("nextAction").value = "确认试听/测评时间并提醒家长携带近期试卷";
   } else if (stage === "visited_wait_trial") {
     $("nextAction").value = "确认试听/测评时间并提醒家长携带试卷";
   }
@@ -341,7 +354,7 @@ function renderHistory() {
     sortTime: new Date(item.followup_time).getTime(),
     html: `
         <article class="timeline-item">
-          <span>${new Date(item.followup_time).toLocaleString("zh-CN")} · ${escapeHtml(objectionLabel(item.primary_objection))}</span>
+          <span>${new Date(item.followup_time).toLocaleString("zh-CN")} · ${escapeHtml(objectionLabel(item.primary_objection, item.guessed_real_reason))}</span>
           <strong>${escapeHtml(item.next_action)}</strong>
           <p>${escapeHtml(item.communication_summary || item.surface_feedback)}</p>
         </article>
@@ -396,7 +409,6 @@ function renderTalkingPoint() {
 function renderKnowledgeItems() {
   const list = $("knowledgeList");
   const ready = state.featureReadiness?.knowledge_ready;
-  $("refreshKnowledgeBtn").disabled = !ready;
   if (!ready) {
     $("knowledgeCount").textContent = "待补资料";
     list.innerHTML = `<div class="profile-empty">${escapeHtml(state.featureReadiness?.message || "先补充客户基础资料。")}<br /><a href="/customer-detail?customerId=${encodeURIComponent(customerId)}&action=profile">去补充客户资料</a></div>`;
@@ -523,9 +535,7 @@ async function loadKnowledgeRecommendations() {
     return;
   }
   const latest = state.followups[0];
-  const objection = isScheduleStage($("stage").value)
-    ? latest?.primary_objection || "need_consideration"
-    : $("objection").value || latest?.primary_objection;
+  const objection = $("objection").value || latest?.primary_objection;
   const data = await api("/api/v1/knowledge/recommendations", {
     method: "POST",
     body: JSON.stringify({
@@ -665,6 +675,7 @@ function lockSavedFollowupForm() {
     "summary",
     "stage",
     "objection",
+    "customObjection",
     "scheduledAt",
     "nextFollowupAt",
     "realReason",
@@ -728,6 +739,12 @@ async function saveFollowup() {
   if (validContact && !$("summary").value.trim()) {
     throw new Error("有效沟通请填写通话速记。");
   }
+  const customObjection = validContact && $("objection").value === "other"
+    ? $("customObjection").value.trim()
+    : "";
+  if (validContact && $("objection").value === "other" && !customObjection) {
+    throw new Error("选择其他抗拒点时，请填写具体情况。");
+  }
   if (!$("nextAction").value.trim()) {
     throw new Error("请填写下一步动作。");
   }
@@ -755,13 +772,11 @@ async function saveFollowup() {
         is_valid_contact: validContact,
         invalid_reason: invalidReason,
         stage_at_followup: validContact ? $("stage").value : state.customer.current_stage,
-        surface_feedback: validContact ? "电话沟通后记录" : invalidReasonLabel(invalidReason),
-        primary_objection: validContact
-          ? (isScheduleStage($("stage").value) ? "need_consideration" : $("objection").value)
-          : "insufficient_information",
-        guessed_real_reason: validContact ? $("realReason").value.trim() || null : null,
-        willing_to_visit: validContact && $("stage").value === "invited_wait_visit" ? true : null,
-        willing_to_trial: validContact && $("stage").value === "visited_wait_trial" ? true : null,
+        surface_feedback: validContact ? $("summary").value.trim() : invalidReasonLabel(invalidReason),
+        primary_objection: validContact ? $("objection").value : "insufficient_information",
+        guessed_real_reason: validContact ? customObjection || $("realReason").value.trim() || null : null,
+        willing_to_visit: validContact && isScheduleStage($("stage").value) ? true : null,
+        willing_to_trial: validContact && ["contacted_wait_trial", "visited_wait_trial"].includes($("stage").value) ? true : null,
         communication_summary: $("summary").value.trim() || null,
         next_action: $("nextAction").value,
         next_followup_at: nextFollowupAt,
@@ -804,7 +819,6 @@ async function saveFollowup() {
 }
 
 $("refreshBtn").addEventListener("click", () => loadPage().catch((error) => toast(error.message)));
-$("refreshKnowledgeBtn").addEventListener("click", () => loadKnowledgeRecommendations().catch((error) => toast(error.message)));
 $("generateLatestSuggestionBtn").addEventListener("click", () => generateLatestSuggestion().catch((error) => toast(error.message)));
 $("saveFollowupBtn").addEventListener("click", () => saveFollowup().catch((error) => toast(error.message)));
 $("retrySuggestionBtn").addEventListener("click", () => {
@@ -826,7 +840,10 @@ $("stage").addEventListener("change", () => {
   updateStageFields();
   loadKnowledgeRecommendations().catch((error) => toast(error.message));
 });
-$("objection").addEventListener("change", () => loadKnowledgeRecommendations().catch((error) => toast(error.message)));
+$("objection").addEventListener("change", () => {
+  updateStageFields();
+  loadKnowledgeRecommendations().catch((error) => toast(error.message));
+});
 $("customerSwitcher").addEventListener("change", (event) => {
   window.location.href = `/followup-workbench?customerId=${encodeURIComponent(event.target.value)}`;
 });

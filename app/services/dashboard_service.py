@@ -30,6 +30,7 @@ STAGE_LABELS = {
     "new_lead": "新线索",
     "first_contact": "首次接触",
     "contacted_wait_invite": "待邀约",
+    "contacted_wait_trial": "已沟通待试听",
     "invited_wait_visit": "待到访",
     "visited_wait_trial": "待试听",
     "trial_wait_plan": "待方案",
@@ -52,12 +53,13 @@ OBJECTION_LABELS = {
     "demand_not_urgent": "需求不紧急",
     "just_asking": "仅咨询了解",
     "insufficient_information": "信息不足",
+    "other": "其他（自定义）",
 }
 
 FUNNEL_GROUPS = [
     ("new", "新线索", {CustomerStage.NEW_LEAD, CustomerStage.FIRST_CONTACT}),
     ("contacted", "已联系", {CustomerStage.CONTACTED_WAIT_INVITE}),
-    ("invited", "已邀约", {CustomerStage.INVITED_WAIT_VISIT}),
+    ("invited", "已邀约", {CustomerStage.INVITED_WAIT_VISIT, CustomerStage.CONTACTED_WAIT_TRIAL}),
     ("visited", "已到访", {CustomerStage.VISITED_WAIT_TRIAL}),
     ("trial", "已试听", {CustomerStage.TRIAL_WAIT_PLAN}),
     ("closing", "待成交", {CustomerStage.QUOTED_WAIT_CLOSE}),
@@ -76,6 +78,7 @@ PROGRESS_STAGE_RANK = {
     CustomerStage.NEW_LEAD: 0,
     CustomerStage.FIRST_CONTACT: 0,
     CustomerStage.CONTACTED_WAIT_INVITE: 1,
+    CustomerStage.CONTACTED_WAIT_TRIAL: 2,
     CustomerStage.INVITED_WAIT_VISIT: 2,
     CustomerStage.VISITED_WAIT_TRIAL: 3,
     CustomerStage.TRIAL_WAIT_PLAN: 4,
@@ -179,6 +182,7 @@ def get_conversion_history(db: Session, current_user: User, days: int = 30) -> d
             trend_sets[index]["new_customers"].add(customer.customer_id)
 
     trend_stage_keys = {
+        CustomerStage.CONTACTED_WAIT_TRIAL: "invited",
         CustomerStage.INVITED_WAIT_VISIT: "invited",
         CustomerStage.VISITED_WAIT_TRIAL: "visited",
         CustomerStage.TRIAL_WAIT_PLAN: "trial",
@@ -297,9 +301,10 @@ def _customer_scope(stmt, current_user: User):
 
 
 def _followup_scope(stmt, current_user: User):
+    customer_ids = select(Customer.customer_id).where(Customer.is_deleted.is_(False))
     if current_user.role == UserRole.CONSULTANT:
-        return stmt.where(CustomerFollowup.consultant_id == current_user.user_id)
-    return stmt
+        customer_ids = customer_ids.where(Customer.owner_id == current_user.user_id)
+    return stmt.where(CustomerFollowup.customer_id.in_(customer_ids))
 
 
 def _outcome_scope(stmt, current_user: User):
@@ -319,9 +324,10 @@ def _outcome_history_scope(stmt, current_user: User):
 
 
 def _appointment_scope(stmt, current_user: User):
+    customer_ids = select(Customer.customer_id).where(Customer.is_deleted.is_(False))
     if current_user.role == UserRole.CONSULTANT:
-        return stmt.where(CustomerAppointment.consultant_id == current_user.user_id)
-    return stmt
+        customer_ids = customer_ids.where(Customer.owner_id == current_user.user_id)
+    return stmt.where(CustomerAppointment.customer_id.in_(customer_ids))
 
 
 def _count_customers(db: Session, current_user: User, stage: CustomerStage | None = None) -> int:
@@ -496,11 +502,14 @@ def _loss_reason_distribution(
 
 
 def _action_suggestions(
+    total_customers: int,
     trust_risk_count: int,
     school_gap_count: int,
     knowledge_gap_count: int,
     objection_distribution: list[dict[str, int | str]],
 ) -> list[str]:
+    if not total_customers:
+        return ["当前暂无客户，请先新建或导入客户；形成真实跟进后再生成经营判断。"]
     suggestions = []
     if trust_risk_count:
         suggestions.append("专业信任不足仍是重点风险，建议优先复盘学科解释和测评价值话术。")
@@ -686,7 +695,11 @@ def get_dashboard_overview(db: Session, current_user: User) -> dict:
 
     gaps = analyze_knowledge_gaps(db)
     school_gap_count = sum(1 for item in gaps["school_gaps"] if not item["has_knowledge"])
-    objection_gap_count = sum(1 for item in gaps["objection_gaps"] if not item["has_knowledge"])
+    objection_gap_count = sum(
+        1
+        for item in gaps["objection_gaps"]
+        if int(item["followup_count"]) > 0 and not item["has_knowledge"]
+    )
     knowledge_gap_count = school_gap_count + objection_gap_count
     objection_distribution = _objection_distribution(db, current_user)
     review_end_at = datetime.now(timezone.utc)
@@ -719,6 +732,7 @@ def get_dashboard_overview(db: Session, current_user: User) -> dict:
         "objection_distribution": objection_distribution,
         "loss_reason_distribution": _loss_reason_distribution(db, current_user),
         "action_suggestions": _action_suggestions(
+            total_customers=total_customers,
             trust_risk_count=trust_risk_count,
             school_gap_count=school_gap_count,
             knowledge_gap_count=knowledge_gap_count,

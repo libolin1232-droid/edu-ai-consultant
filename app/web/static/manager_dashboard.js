@@ -374,7 +374,7 @@ function funnelStages(key) {
   const groups = {
     new: ["new_lead", "first_contact"],
     contacted: ["contacted_wait_invite"],
-    invited: ["invited_wait_visit"],
+    invited: ["contacted_wait_trial", "invited_wait_visit"],
     visited: ["visited_wait_trial"],
     trial: ["trial_wait_plan"],
     closing: ["quoted_wait_close"],

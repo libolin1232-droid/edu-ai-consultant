@@ -77,6 +77,7 @@ function stageLabel(stage) {
     new_lead: "新线索",
     first_contact: "首次接触",
     contacted_wait_invite: "待邀约",
+    contacted_wait_trial: "已沟通待试听",
     invited_wait_visit: "待到访",
     visited_wait_trial: "待试听",
     trial_wait_plan: "待方案",

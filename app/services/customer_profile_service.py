@@ -13,6 +13,7 @@ PROFILE_FIELD_META = {
 
 CONTACTED_STAGES = {
     CustomerStage.CONTACTED_WAIT_INVITE,
+    CustomerStage.CONTACTED_WAIT_TRIAL,
     CustomerStage.INVITED_WAIT_VISIT,
     CustomerStage.VISITED_WAIT_TRIAL,
     CustomerStage.TRIAL_WAIT_PLAN,
@@ -23,6 +24,7 @@ CONTACTED_STAGES = {
 }
 
 APPOINTMENT_STAGES = {
+    CustomerStage.CONTACTED_WAIT_TRIAL,
     CustomerStage.INVITED_WAIT_VISIT,
     CustomerStage.VISITED_WAIT_TRIAL,
     CustomerStage.TRIAL_WAIT_PLAN,

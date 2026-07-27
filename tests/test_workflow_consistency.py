@@ -112,6 +112,30 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
+    def test_custom_objection_is_saved_with_specific_context(self) -> None:
+        now = datetime.now(timezone.utc)
+        response = self.client.post(
+            "/api/v1/followups",
+            headers=self.headers,
+            json={
+                "customer_id": self.customer_id,
+                "followup_time": now.isoformat(),
+                "channel": "phone",
+                "is_valid_contact": True,
+                "invalid_reason": None,
+                "stage_at_followup": "contacted_wait_invite",
+                "surface_feedback": "家长有特殊顾虑。",
+                "primary_objection": "other",
+                "guessed_real_reason": "需要先和孩子的班主任确认时间",
+                "communication_summary": "家长愿意继续沟通，但需要先确认校内安排。",
+                "next_action": "两天后确认时间",
+                "next_followup_at": (now + timedelta(days=2)).isoformat(),
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["primary_objection"], "other")
+        self.assertEqual(response.json()["guessed_real_reason"], "需要先和孩子的班主任确认时间")
+
     def test_profile_completion_regenerates_suggestion_without_duplicate_followup(self) -> None:
         followup = self.create_valid_followup()
         suggestion_url = f"/api/v1/ai/followups/{followup['followup_id']}/suggestions"
@@ -356,6 +380,8 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertIn("state.appointments.map(normalizeAppointment)", calendar_js)
         self.assertIn("appointmentRecoveryTaskId", calendar_js)
         self.assertIn("/history", calendar_js)
+        self.assertIn("state.modalBusy", calendar_js)
+        self.assertIn("document.body.classList.add(\"modal-open\")", calendar_js)
         self.assertNotIn('/api/v1/followups', calendar_js)
         self.assertNotIn('/api/v1/tasks', calendar_js)
         self.assertNotIn("normalizeFollowup", calendar_js)
@@ -388,10 +414,17 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         self.assertIn('selectedTask.task_type === "close_quote"', dashboard_js)
         self.assertIn('class="today-task-summary"', dashboard_js)
         self.assertIn("state.customerCreationFollowupSaved = true", dashboard_js)
+        self.assertIn('value="contacted_wait_trial"', dashboard_html)
+        self.assertIn('id="appointmentAtField"', dashboard_html)
+        self.assertIn('$("appointmentAt").value = ""', dashboard_js)
+        self.assertIn('value="other"', dashboard_html)
         self.assertIn('$("createCustomerBtn").disabled = false', dashboard_js)
         self.assertIn("系统不会自动切换到下一位", dashboard_js)
         self.assertIn('state.selectedFollowupId = selectedFollowup?.followup_id || ""', dashboard_js)
         self.assertNotIn("state.selectedCustomerId = selectedTask.customer_id", dashboard_js)
+        self.assertIn("appointmentChanges", detail_js)
+        self.assertIn("/history", detail_js)
+        self.assertNotIn("refreshKnowledgeBtn", workbench_js)
         self.assertIn("const taskTotal = state.taskCenter?.total ?? tasks.length", dashboard_js)
         self.assertNotIn(".slice(0, 10)", dashboard_js)
         for data_quality_script in [dashboard_js, manager_dashboard_js]:

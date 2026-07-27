@@ -15,7 +15,8 @@ from app.db.workspace_scope import (
     set_session_workspace,
 )
 from app.main import app
-from app.models.customer import Customer, LeadSource
+from app.models.customer import Customer, CustomerStage, LeadSource
+from app.models.followup import CustomerFollowup, FollowupChannel, PrimaryObjection
 from app.models.knowledge import (
     KnowledgeItem,
     KnowledgeItemType,
@@ -88,10 +89,20 @@ class WorkspaceIsolationTestCase(unittest.TestCase):
             phone="13990000001",
         )
         self.customer_a_id = str(customer_a.customer_id)
-        self._create_customer(
+        customer_b = self._create_customer(
             workspace_id=self.workspace_b_id,
             parent_name="个人客户",
             phone="13990000002",
+        )
+        self._create_followup(
+            workspace_id=self.workspace_a_id,
+            customer_id=customer_a.customer_id,
+            objection=PrimaryObjection.CONSULTANT_NOT_TRUSTED,
+        )
+        self._create_followup(
+            workspace_id=self.workspace_b_id,
+            customer_id=customer_b.customer_id,
+            objection=PrimaryObjection.PRICE_HIGH,
         )
         self._create_workspace_records(self.workspace_a_id, "A")
         self._create_workspace_records(self.workspace_b_id, "B")
@@ -176,6 +187,30 @@ class WorkspaceIsolationTestCase(unittest.TestCase):
         finally:
             db.close()
 
+    def _create_followup(self, *, workspace_id, customer_id, objection: PrimaryObjection) -> None:
+        db = self.session_factory()
+        try:
+            set_session_workspace(db, workspace_id)
+            now = datetime.now(timezone.utc)
+            db.add(
+                CustomerFollowup(
+                    customer_id=customer_id,
+                    consultant_id=self.user_id,
+                    followup_time=now,
+                    channel=FollowupChannel.PHONE,
+                    is_valid_contact=True,
+                    stage_at_followup=CustomerStage.CONTACTED_WAIT_INVITE,
+                    surface_feedback="工作空间隔离测试",
+                    primary_objection=objection,
+                    communication_summary="只应出现在所属工作空间的经营数据中。",
+                    next_action="继续联系",
+                    next_followup_at=now + timedelta(days=1),
+                )
+            )
+            db.commit()
+        finally:
+            db.close()
+
     def tearDown(self) -> None:
         self.client.close()
         app.dependency_overrides.clear()
@@ -205,6 +240,10 @@ class WorkspaceIsolationTestCase(unittest.TestCase):
             [item["parent_name"] for item in customers_a.json()],
             ["机构客户"],
         )
+        overview_a = self.client.get("/api/v1/dashboard/overview", headers=workspace_a_headers)
+        self.assertEqual(overview_a.status_code, 200, overview_a.text)
+        self.assertEqual(overview_a.json()["total_followups"], 1)
+        self.assertEqual(overview_a.json()["trust_risk_count"], 1)
 
         options = self.client.get(
             "/api/v1/auth/workspaces",
@@ -232,6 +271,10 @@ class WorkspaceIsolationTestCase(unittest.TestCase):
             [item["parent_name"] for item in customers_b.json()],
             ["个人客户"],
         )
+        overview_b = self.client.get("/api/v1/dashboard/overview", headers=workspace_b_headers)
+        self.assertEqual(overview_b.status_code, 200, overview_b.text)
+        self.assertEqual(overview_b.json()["total_followups"], 1)
+        self.assertEqual(overview_b.json()["trust_risk_count"], 0)
         cross_workspace = self.client.get(
             f"/api/v1/customers/{self.customer_a_id}",
             headers=workspace_b_headers,

@@ -23,6 +23,7 @@ class CustomerStage(str, Enum):
     NEW_LEAD = "new_lead"
     FIRST_CONTACT = "first_contact"
     CONTACTED_WAIT_INVITE = "contacted_wait_invite"
+    CONTACTED_WAIT_TRIAL = "contacted_wait_trial"
     INVITED_WAIT_VISIT = "invited_wait_visit"
     VISITED_WAIT_TRIAL = "visited_wait_trial"
     TRIAL_WAIT_PLAN = "trial_wait_plan"

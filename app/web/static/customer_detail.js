@@ -5,6 +5,7 @@ const state = {
   followups: [],
   importedFollowups: [],
   appointments: [],
+  appointmentChanges: {},
   outcome: null,
   outcomeHistory: [],
   currentUser: null,
@@ -47,6 +48,7 @@ function stageLabel(stage) {
     new_lead: "新线索",
     first_contact: "首次接触",
     contacted_wait_invite: "待邀约",
+    contacted_wait_trial: "已沟通待试听",
     invited_wait_visit: "待到访",
     visited_wait_trial: "待试听",
     trial_wait_plan: "待方案",
@@ -72,6 +74,7 @@ function objectionLabel(objection) {
     demand_not_urgent: "需求不急",
     just_asking: "随便问问",
     insufficient_information: "信息不足",
+    other: "其他（自定义）",
   };
   return labels[objection] || objection || "未判断";
 }
@@ -527,11 +530,28 @@ function renderAppointments() {
   box.innerHTML = state.appointments
     .map((item) => {
       const warning = ["no_show", "cancelled", "rescheduled"].includes(item.status);
+      const statusChanges = [...(state.appointmentChanges[item.appointment_id] || [])]
+        .reverse()
+        .filter((change) => change.from_status !== change.to_status);
+      const resultHistory = statusChanges.length
+        ? statusChanges.map((change) => `
+            <div class="appointment-result-entry">
+              <span>${formatDateTime(change.changed_at)}</span>
+              <strong>${escapeHtml(appointmentStatusLabel(change.to_status))}</strong>
+              <p>${escapeHtml(change.to_result_notes || "未填写结果备注")}</p>
+            </div>
+          `).join("")
+        : `
+            <div class="appointment-result-entry">
+              <span>${formatDateTime(item.updated_at || item.scheduled_at)}</span>
+              <strong>${escapeHtml(appointmentStatusLabel(item.status))}</strong>
+              <p>${escapeHtml(item.result_notes || "暂无备注")}</p>
+            </div>
+          `;
       return `
         <article class="timeline-item ${item.appointment_type === "trial" ? "trial" : ""} ${warning ? "warning" : ""}">
           <span>${formatDateTime(item.scheduled_at)} · ${appointmentTypeLabel(item.appointment_type)}</span>
-          <strong>${appointmentStatusLabel(item.status)}</strong>
-          <p>${escapeHtml(item.result_notes || "暂无备注")}</p>
+          <div class="appointment-result-history">${resultHistory}</div>
         </article>
       `;
     })
@@ -548,7 +568,7 @@ function renderFollowups() {
     sortTime: new Date(item.followup_time).getTime(),
     html: `
         <article class="timeline-item">
-          <span>${formatDateTime(item.followup_time)} · ${objectionLabel(item.primary_objection)}</span>
+          <span>${formatDateTime(item.followup_time)} · ${objectionLabel(item.primary_objection)}${item.primary_objection === "other" && item.guessed_real_reason ? `：${escapeHtml(item.guessed_real_reason)}` : ""}</span>
           <strong>${escapeHtml(item.next_action)}</strong>
           <p>${escapeHtml(item.communication_summary || item.surface_feedback || "暂无摘要")}</p>
         </article>
@@ -591,6 +611,14 @@ async function loadPage() {
   state.followups = await api(`/api/v1/followups?customer_id=${customerId}`);
   state.importedFollowups = await api(`/api/v1/customers/${customerId}/imported-followups`);
   state.appointments = await api(`/api/v1/appointments?customer_id=${customerId}`);
+  state.appointmentChanges = Object.fromEntries(
+    await Promise.all(
+      state.appointments.map(async (appointment) => [
+        appointment.appointment_id,
+        await api(`/api/v1/appointments/${appointment.appointment_id}/history`).catch(() => []),
+      ]),
+    ),
+  );
   state.outcome = await api(`/api/v1/customers/${customerId}/outcome`);
   state.outcomeHistory = await api(`/api/v1/customers/${customerId}/outcome-history`);
   renderProfile();
