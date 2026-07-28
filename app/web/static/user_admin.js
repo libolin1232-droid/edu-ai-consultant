@@ -129,7 +129,7 @@ function handoffCell(user) {
 }
 
 function statusCell(user) {
-  return `<span class="tag ${user.status === "active" ? "tag-active" : "tag-inactive"}">${user.status === "active" ? "启用" : "停用"}</span>${handoffCell(user)}`;
+  return `<span class="tag ${user.status === "active" ? "tag-active" : "tag-inactive"}">${user.status === "active" ? "启用" : "停用"}</span>`;
 }
 
 function supervisorCell(user) {
@@ -148,7 +148,8 @@ function renderTable() {
   tbody.innerHTML = items.map((user) => {
     const manageable = canManage(user);
     const isSelf = user.user_id === currentUser.user_id;
-    return `<tr>
+    const handoff = handoffCell(user);
+    return `<tr class="${user.status === "inactive" ? "inactive-member-row" : ""}">
       <td><strong class="employee-name">${escapeHtml(user.name)}${isSelf ? "（当前账号）" : ""}</strong><small class="employee-contact">${escapeHtml(user.mobile || "未设置手机号")}${user.email ? ` · ${escapeHtml(user.email)}` : ""}</small></td>
       <td>${roleCell(user)}</td>
       <td>${supervisorCell(user)}</td>
@@ -161,7 +162,7 @@ function renderTable() {
         <button type="button" data-password="${user.user_id}" ${manageable ? "" : "disabled"}>重置密码</button>
         <button type="button" class="${user.status === "active" ? "danger" : ""}" data-toggle-status="${user.user_id}" ${manageable && !isSelf ? "" : "disabled"}>${user.status === "active" ? "停用" : "启用"}</button>
       </div></td>
-    </tr>`;
+    </tr>${handoff ? `<tr class="handoff-row"><td colspan="7">${handoff}</td></tr>` : ""}`;
   }).join("");
 }
 

@@ -16,7 +16,7 @@
     { label: "跟进", href: "/followup-workbench", match: ["/followup-workbench"] },
     { label: "日历", href: "/followup-calendar", match: ["/followup-calendar"] },
     { label: "任务", href: "/task-center", match: ["/task-center"] },
-    { label: "主管", href: "/manager-dashboard", match: ["/manager-dashboard"], className: "manager-only hidden" },
+    { label: "经营", href: "/manager-dashboard", match: ["/manager-dashboard"], className: "manager-only manager-dashboard-link hidden" },
     { label: "知识库", href: "/knowledge-admin", match: ["/knowledge-admin"], className: "manager-only hidden" },
     { label: "组织", href: "/user-admin", match: ["/user-admin"], className: "manager-only hidden" },
     { label: "系统", href: "/system-admin", match: ["/system-admin"], className: "admin-only hidden" },
@@ -101,6 +101,12 @@
     });
     document.querySelectorAll(".admin-only").forEach((item) => {
       item.classList.toggle("hidden", user?.role !== "admin");
+    });
+    const dashboardLabel = ["principal", "admin"].includes(user?.role) || user?.is_workspace_owner
+      ? "全局经营"
+      : "团队经营";
+    document.querySelectorAll(".manager-dashboard-link, #managerDashboardLink").forEach((item) => {
+      item.textContent = dashboardLabel;
     });
   }
 

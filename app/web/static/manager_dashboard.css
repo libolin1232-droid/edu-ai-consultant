@@ -45,6 +45,13 @@
   color: var(--muted);
 }
 
+.manager-header .scope-summary {
+  margin-top: 8px;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .manager-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

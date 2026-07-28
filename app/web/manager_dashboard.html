@@ -3,17 +3,18 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>主管看板</title>
+    <title>团队经营看板</title>
     <link rel="stylesheet" href="/static/dashboard.css?v=capability-tracking-20260715" />
-    <link rel="stylesheet" href="/static/manager_dashboard.css?v=capability-tracking-20260715" />
+    <link rel="stylesheet" href="/static/manager_dashboard.css?v=principal-global-sales-20260727" />
   </head>
   <body>
     <main class="manager-page access-checking">
       <section class="manager-header">
         <div>
-          <p class="eyebrow">Manager Dashboard</p>
-          <h1>主管看板</h1>
-          <p>按咨询师查看任务压力、超期、邀约结果和成交/流失结果。</p>
+          <p class="eyebrow" id="managerPageEyebrow">Team Operations</p>
+          <h1 id="managerPageTitle">团队经营看板</h1>
+          <p id="managerPageDescription">查看团队客户、跟进、邀约、成交和任务风险。</p>
+          <p class="scope-summary" id="managerScopeSummary">正在确认统计范围。</p>
         </div>
         <div class="top-actions">
           <a class="back-link" href="/demo">返回工作台</a>
@@ -33,14 +34,34 @@
 
       <section class="manager-summary">
         <article class="metric">
-          <span>咨询师</span>
+          <span>销售成员</span>
           <strong id="consultantTotal">0</strong>
-          <small>当前统计范围</small>
+          <small>含参与销售的校长和主管</small>
         </article>
         <article class="metric">
           <span>客户总数</span>
           <strong id="customerTotal">0</strong>
-          <small>含已成交/流失</small>
+          <small id="activeCustomerHint">活跃客户 0</small>
+        </article>
+        <article class="metric">
+          <span>成交 / 流失</span>
+          <strong id="outcomeTotal">0 / 0</strong>
+          <small>当前客户结果</small>
+        </article>
+        <article class="metric">
+          <span>累计成交金额</span>
+          <strong id="dealAmountTotal">¥0</strong>
+          <small>已登记成交结果</small>
+        </article>
+        <article class="metric">
+          <span>有效沟通率</span>
+          <strong id="validContactRate">0%</strong>
+          <small id="validContactHint">0 / 0 次跟进</small>
+        </article>
+        <article class="metric">
+          <span>邀约履约率</span>
+          <strong id="appointmentSuccessRate">0%</strong>
+          <small id="appointmentSuccessHint">0 / 0 次邀约</small>
         </article>
         <article class="metric accent">
           <span>高优先级任务</span>
@@ -266,7 +287,7 @@
 
       <p class="toast" id="toast"></p>
     </main>
-    <script src="/static/role_navigation.js?v=global-nav-20260724"></script>
-    <script src="/static/manager_dashboard.js?v=current-outcome-labels-20260723"></script>
+    <script src="/static/role_navigation.js?v=principal-global-sales-20260727"></script>
+    <script src="/static/manager_dashboard.js?v=principal-global-sales-20260727"></script>
   </body>
 </html>

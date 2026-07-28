@@ -39,6 +39,13 @@ class CustomerImportTestCase(unittest.TestCase):
             status=UserStatus.ACTIVE,
             password_hash=hash_password("admin-test"),
         )
+        self.principal = User(
+            name="Import Principal",
+            mobile="13870000004",
+            role=UserRole.PRINCIPAL,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("principal-test"),
+        )
         self.manager = User(
             name="Import Manager",
             mobile="13870000001",
@@ -64,6 +71,7 @@ class CustomerImportTestCase(unittest.TestCase):
             db,
             members=[
                 (self.admin, UserRole.ADMIN),
+                (self.principal, UserRole.PRINCIPAL),
                 (self.manager, UserRole.CONSULTANT_MANAGER),
                 (self.consultant, UserRole.CONSULTANT),
                 (self.other_consultant, UserRole.CONSULTANT),
@@ -75,6 +83,7 @@ class CustomerImportTestCase(unittest.TestCase):
         self.consultant_id = self.consultant.user_id
         self.other_consultant_id = self.other_consultant.user_id
         self.manager_id = self.manager.user_id
+        self.principal_id = self.principal.user_id
         db.close()
 
         session_factory = self.session_factory
@@ -195,6 +204,106 @@ class CustomerImportTestCase(unittest.TestCase):
         self.assertEqual(reverted.json()["reverted"], 2)
         self.assertEqual(reverted.json()["status"], "reverted")
         self.assertEqual(self.client.get("/api/v1/customers", headers=consultant_headers).json(), [])
+
+    def test_principal_can_run_personal_sales_flow_and_import_to_self(self) -> None:
+        principal_headers = self.headers("13870000004", "principal-test")
+        consultant_headers = self.headers("13870000000", "consultant-test")
+        created = self.client.post(
+            "/api/v1/customers",
+            headers=principal_headers,
+            json={
+                "parent_name": "校长自有客户",
+                "student_name": "小林",
+                "student_grade": "初一",
+                "intent_subject": "数学",
+                "target_course_type": "group_class",
+                "lead_source": "parent_referral",
+                "phone": "13970000040",
+                "has_previous_tutoring": False,
+                "is_learning_elsewhere": False,
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertEqual(created.json()["owner_id"], str(self.principal_id))
+        self.assertTrue(created.json()["can_edit"])
+
+        now = datetime.now(timezone.utc)
+        followup = self.client.post(
+            "/api/v1/followups",
+            headers=principal_headers,
+            json={
+                "customer_id": created.json()["customer_id"],
+                "followup_time": now.isoformat(),
+                "channel": "phone",
+                "is_valid_contact": True,
+                "invalid_reason": None,
+                "stage_at_followup": "contacted_wait_invite",
+                "surface_feedback": "家长愿意继续了解",
+                "primary_objection": "need_consideration",
+                "communication_summary": "已介绍课程安排，等待确认时间。",
+                "next_action": "明天下午再次联系",
+                "next_followup_at": datetime.fromtimestamp(
+                    now.timestamp() + 86400,
+                    timezone.utc,
+                ).isoformat(),
+            },
+        )
+        self.assertEqual(followup.status_code, 201, followup.text)
+
+        imported_file = self.xlsx_file(
+            ["家长姓名", "学生年级", "意向科目", "联系电话", "来源"],
+            [["校长导入客户", "五年级", "英语", "13970000041", "转介绍"]],
+        )
+        files = {
+            "file": (
+                "principal-customers.xlsx",
+                imported_file,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        }
+        preview = self.client.post(
+            "/api/v1/customers/import/preview",
+            headers=principal_headers,
+            files=files,
+        )
+        self.assertEqual(preview.status_code, 200, preview.text)
+        applied = self.client.post(
+            "/api/v1/customers/import/apply",
+            headers=principal_headers,
+            files=files,
+            data={
+                "column_mapping": json.dumps(preview.json()["detected_mapping"]),
+                "preview_token": preview.json()["preview_token"],
+            },
+        )
+        self.assertEqual(applied.status_code, 200, applied.text)
+
+        consultant_customer = self.client.post(
+            "/api/v1/customers",
+            headers=consultant_headers,
+            json={
+                "parent_name": "咨询师客户",
+                "student_grade": "初二",
+                "intent_subject": "物理",
+                "lead_source": "ad_lead",
+                "phone": "13970000042",
+                "has_previous_tutoring": False,
+                "is_learning_elsewhere": False,
+            },
+        )
+        self.assertEqual(consultant_customer.status_code, 201, consultant_customer.text)
+        readonly_update = self.client.patch(
+            f"/api/v1/customers/{consultant_customer.json()['customer_id']}",
+            headers=principal_headers,
+            json={"current_learning_status": "不允许校长改写他人记录"},
+        )
+        self.assertEqual(readonly_update.status_code, 403, readonly_update.text)
+
+        dashboard = self.client.get("/api/v1/dashboard/manager", headers=principal_headers)
+        self.assertEqual(dashboard.status_code, 200, dashboard.text)
+        self.assertEqual(dashboard.json()["total_customers"], 3)
+        self.assertEqual(dashboard.json()["total_followups"], 1)
+        self.assertEqual(dashboard.json()["valid_contact_rate"], 1.0)
 
     def test_smart_mapping_validation_and_same_family_warning(self) -> None:
         consultant_headers = self.headers("13870000000", "consultant-test")

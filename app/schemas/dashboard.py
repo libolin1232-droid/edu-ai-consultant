@@ -177,12 +177,23 @@ class ConsultantPerformanceItem(BaseModel):
 
 class ManagerDashboardResponse(BaseModel):
     total_consultants: int
+    total_sales_members: int
     total_customers: int
     active_customers: int
+    won_customers: int
+    lost_customers: int
+    total_followups: int
+    valid_followups: int
+    valid_contact_rate: float
     total_tasks: int
     high_tasks: int
     overdue_tasks: int
+    appointment_total: int
+    appointment_result_count: int
+    appointment_success_count: int
+    appointment_success_rate: float
     appointment_recovery_count: int
+    total_deal_amount: float
     items: list[ConsultantPerformanceItem]
     knowledge_effectiveness: KnowledgeEffectivenessSummary
     data_quality: DataQualitySummary

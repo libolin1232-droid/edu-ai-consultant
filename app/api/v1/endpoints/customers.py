@@ -102,10 +102,18 @@ def create_customer_endpoint(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail=str(exc),
                 ) from exc
+    elif current_user.role == UserRole.PRINCIPAL or current_user.is_workspace_owner:
+        if payload.owner_id and payload.owner_id != current_user.user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="管理账号新建个人客户时不能直接指定给其他员工，请先建到本人名下。",
+            )
+        owner_id = current_user.user_id
+        pool_manager_id = None
     else:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="只有咨询师或主管可以新建客户。",
+            detail="当前账号不能新建客户。",
         )
     try:
         customer = create_customer(

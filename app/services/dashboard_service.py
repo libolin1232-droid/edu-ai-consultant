@@ -15,6 +15,7 @@ from app.models.followup import CustomerFollowup, FollowupResultStatus, PrimaryO
 from app.models.knowledge_usage import KnowledgeUsageEvent, KnowledgeUsageEventType
 from app.models.manual_task import ManualTask, ManualTaskStatus
 from app.models.task_resolution import CustomerTaskResolution, TaskResolutionStatus
+from app.core.workspace_context import WorkspaceActor
 from app.models.user import User, UserRole
 from app.services.data_quality_service import analyze_data_quality
 from app.services.task_service import appointment_recovery_task_id, build_task_center
@@ -761,7 +762,16 @@ def get_dashboard_overview(db: Session, current_user: User) -> dict:
     }
 
 
-def get_manager_dashboard(db: Session, current_user: User) -> dict:
+def get_manager_dashboard(db: Session, current_user: WorkspaceActor) -> dict:
+    sales_members = list_active_workspace_users(
+        db,
+        workspace_id=get_session_workspace(db),
+        roles={
+            UserRole.CONSULTANT,
+            UserRole.CONSULTANT_MANAGER,
+            UserRole.PRINCIPAL,
+        },
+    )
     if current_user.role == UserRole.CONSULTANT:
         consultants = [current_user]
     else:
@@ -867,14 +877,100 @@ def get_manager_dashboard(db: Session, current_user: User) -> dict:
         period_key="all",
     )
     data_quality_report = analyze_data_quality(db=db)
+    total_customers = _count_customers(db, current_user)
+    won_customers = _count_customers(db, current_user, CustomerStage.WON)
+    lost_customers = _count_customers(db, current_user, CustomerStage.LOST)
+    total_followups = int(
+        db.scalar(
+            _followup_scope(
+                select(func.count(CustomerFollowup.followup_id)),
+                current_user,
+            )
+        )
+        or 0
+    )
+    valid_followups = int(
+        db.scalar(
+            _followup_scope(
+                select(func.count(CustomerFollowup.followup_id)).where(
+                    CustomerFollowup.is_valid_contact.is_(True)
+                ),
+                current_user,
+            )
+        )
+        or 0
+    )
+    appointment_total = int(
+        db.scalar(
+            _appointment_scope(
+                select(func.count(CustomerAppointment.appointment_id)),
+                current_user,
+            )
+        )
+        or 0
+    )
+    appointment_success_count = int(
+        db.scalar(
+            _appointment_scope(
+                select(func.count(CustomerAppointment.appointment_id)).where(
+                    CustomerAppointment.status.in_(
+                        [AppointmentStatus.ARRIVED, AppointmentStatus.COMPLETED]
+                    )
+                ),
+                current_user,
+            )
+        )
+        or 0
+    )
+    appointment_result_count = int(
+        db.scalar(
+            _appointment_scope(
+                select(func.count(CustomerAppointment.appointment_id)).where(
+                    CustomerAppointment.status.in_(
+                        [
+                            AppointmentStatus.ARRIVED,
+                            AppointmentStatus.COMPLETED,
+                            AppointmentStatus.NO_SHOW,
+                            AppointmentStatus.CANCELLED,
+                        ]
+                    )
+                ),
+                current_user,
+            )
+        )
+        or 0
+    )
+    total_deal_amount = float(
+        db.scalar(
+            _outcome_scope(
+                select(func.coalesce(func.sum(CustomerConversionOutcome.deal_amount), 0)).where(
+                    CustomerConversionOutcome.status == ConversionOutcomeStatus.WON
+                ),
+                current_user,
+            )
+        )
+        or 0
+    )
+    overall_tasks = build_task_center(db=db, current_user=current_user)
     return {
         "total_consultants": len(items),
-        "total_customers": sum(item["total_customers"] for item in items),
-        "active_customers": sum(item["active_customers"] for item in items),
-        "total_tasks": sum(item["total_tasks"] for item in items),
-        "high_tasks": sum(item["high_tasks"] for item in items),
-        "overdue_tasks": sum(item["overdue_tasks"] for item in items),
-        "appointment_recovery_count": sum(item["appointment_recovery_count"] for item in items),
+        "total_sales_members": len(sales_members),
+        "total_customers": total_customers,
+        "active_customers": max(total_customers - won_customers - lost_customers, 0),
+        "won_customers": won_customers,
+        "lost_customers": lost_customers,
+        "total_followups": total_followups,
+        "valid_followups": valid_followups,
+        "valid_contact_rate": _rate(valid_followups, total_followups),
+        "total_tasks": overall_tasks.total,
+        "high_tasks": overall_tasks.high_count,
+        "overdue_tasks": overall_tasks.overdue_count,
+        "appointment_total": appointment_total,
+        "appointment_result_count": appointment_result_count,
+        "appointment_success_count": appointment_success_count,
+        "appointment_success_rate": _rate(appointment_success_count, appointment_result_count),
+        "appointment_recovery_count": overall_tasks.appointment_recovery_count,
+        "total_deal_amount": total_deal_amount,
         "items": items,
         "knowledge_effectiveness": knowledge_effectiveness_summary(effectiveness_report),
         "data_quality": data_quality_report["summary"],

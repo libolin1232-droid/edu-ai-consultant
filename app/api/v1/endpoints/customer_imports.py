@@ -55,6 +55,9 @@ def _resolve_import_owner(
 ) -> User:
     if current_user.role == UserRole.CONSULTANT:
         return current_user.user
+    if current_user.role == UserRole.PRINCIPAL or current_user.is_workspace_owner:
+        if not owner_id or owner_id == current_user.user_id:
+            return current_user.user
     if not owner_id:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

@@ -621,6 +621,10 @@ function selectedImportOwnerId() {
   return $("importOwnerSelect").value;
 }
 
+function canImportToSelf() {
+  return state.currentUser?.role === "principal" || Boolean(state.currentUser?.is_workspace_owner);
+}
+
 async function loadImportIdentity() {
   state.currentUser = await api("/api/v1/users/me");
   const ownerField = $("importOwnerField");
@@ -632,12 +636,16 @@ async function loadImportIdentity() {
   const users = await api("/api/v1/users");
   const consultants = users.filter((user) => user.role === "consultant" && user.status === "active");
   $("importOwnerSelect").innerHTML = [
-    `<option value="">请选择负责咨询师</option>`,
+    canImportToSelf()
+      ? `<option value="${escapeHtml(state.currentUser.user_id)}">我自己 · ${escapeHtml(state.currentUser.name)}（可直接跟进）</option>`
+      : `<option value="">请选择负责咨询师</option>`,
     ...consultants.map(
       (user) => `<option value="${escapeHtml(user.user_id)}">${escapeHtml(user.name)} · ${escapeHtml(user.mobile || "无手机号")}</option>`,
     ),
   ].join("");
-  if (!consultants.length) setImportStatus("当前没有可分配的有效咨询师账号。", "error");
+  if (!consultants.length && !canImportToSelf()) {
+    setImportStatus("当前没有可分配的有效咨询师账号。", "error");
+  }
 }
 
 function mappingPayload() {
@@ -648,7 +656,7 @@ function importForm(includeMapping = false) {
   const file = $("customerImportFile").files[0];
   if (!file) throw new Error("请选择 Excel 或 CSV 客户文件。");
   const ownerId = selectedImportOwnerId();
-  if (state.currentUser?.role !== "consultant" && !ownerId) throw new Error("请选择负责咨询师。");
+  if (state.currentUser?.role !== "consultant" && !ownerId) throw new Error("请选择客户负责人。");
   const form = new FormData();
   form.append("file", file);
   if (ownerId) form.append("owner_id", ownerId);

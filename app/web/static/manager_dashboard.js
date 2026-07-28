@@ -69,6 +69,25 @@ function percent(value) {
   return `${Math.round((value || 0) * 100)}%`;
 }
 
+function currency(value) {
+  return new Intl.NumberFormat("zh-CN", {
+    style: "currency",
+    currency: "CNY",
+    maximumFractionDigits: 0,
+  }).format(value || 0);
+}
+
+function applyRolePresentation() {
+  const isGlobalRole = ["principal", "admin"].includes(state.currentUser?.role)
+    || Boolean(state.currentUser?.is_workspace_owner);
+  $("managerPageEyebrow").textContent = isGlobalRole ? "Organization Operations" : "Team Operations";
+  $("managerPageTitle").textContent = isGlobalRole ? "全局经营看板" : "团队经营看板";
+  $("managerPageDescription").textContent = isGlobalRole
+    ? "汇总当前机构的客户、跟进、邀约、成交和任务风险。"
+    : "查看团队客户、跟进、邀约、成交和任务风险。";
+  document.title = isGlobalRole ? "全局经营看板" : "团队经营看板";
+}
+
 function taskTypeLabel(type) {
   const labels = {
     first_touch: "首次触达",
@@ -363,10 +382,22 @@ async function loadConversionHistory(days = state.conversionDays) {
 
 function renderSummary() {
   const data = state.data || {};
-  $("consultantTotal").textContent = data.total_consultants || 0;
+  $("consultantTotal").textContent = data.total_sales_members || 0;
   $("customerTotal").textContent = data.total_customers || 0;
+  $("activeCustomerHint").textContent = `活跃客户 ${data.active_customers || 0}`;
+  $("outcomeTotal").textContent = `${data.won_customers || 0} / ${data.lost_customers || 0}`;
+  $("dealAmountTotal").textContent = currency(data.total_deal_amount);
+  $("validContactRate").textContent = percent(data.valid_contact_rate);
+  $("validContactHint").textContent = `${data.valid_followups || 0} / ${data.total_followups || 0} 次跟进`;
+  $("appointmentSuccessRate").textContent = percent(data.appointment_success_rate);
+  $("appointmentSuccessHint").textContent = `${data.appointment_success_count || 0} / ${data.appointment_result_count || 0} 次已有结果`;
   $("highTaskTotal").textContent = data.high_tasks || 0;
   $("overdueTotal").textContent = data.overdue_tasks || 0;
+  const scopeLabel = ["principal", "admin"].includes(state.currentUser?.role)
+    || state.currentUser?.is_workspace_owner
+    ? "全机构"
+    : "当前团队";
+  $("managerScopeSummary").textContent = `${scopeLabel} · ${data.total_sales_members || 0} 位销售成员 · 数据实时汇总`;
   renderOperatingOverview();
 }
 
@@ -754,6 +785,7 @@ async function initializePage() {
     showAccessDenied("当前账号没有主管看板权限", "主管看板包含团队数据和任务下发，只对咨询主管、校长和管理员开放。");
     return;
   }
+  applyRolePresentation();
   showManagerPage();
   await loadData();
 }

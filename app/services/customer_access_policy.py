@@ -42,7 +42,9 @@ def can_access_customer(
         if actor.role == UserRole.CONSULTANT:
             return customer.owner_id == actor.user_id
         if actor.role == UserRole.CONSULTANT_MANAGER:
-            return customer_is_in_pool(customer) and customer.pool_manager_id == actor.user_id
+            return customer.owner_id == actor.user_id
+        if actor.role == UserRole.PRINCIPAL or actor.is_workspace_owner:
+            return customer.owner_id == actor.user_id
         return False
 
     if action == CustomerAction.ASSIGN:
