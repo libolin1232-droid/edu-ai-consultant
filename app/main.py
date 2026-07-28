@@ -89,6 +89,10 @@ def create_application() -> FastAPI:
     def user_admin_page() -> FileResponse:
         return FileResponse(WEB_DIR / "user_admin.html")
 
+    @app.get("/offboarding-handoffs", include_in_schema=False)
+    def offboarding_handoffs_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "offboarding_handoffs.html")
+
     @app.get("/accept-invitation", include_in_schema=False)
     def accept_invitation_page() -> FileResponse:
         return FileResponse(WEB_DIR / "accept_invitation.html")

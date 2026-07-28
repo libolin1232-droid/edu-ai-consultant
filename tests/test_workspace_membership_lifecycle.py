@@ -362,6 +362,22 @@ class WorkspaceMembershipLifecycleTestCase(unittest.TestCase):
             json={"status": "inactive"},
         )
         self.assertEqual(new_manager_deactivate.status_code, 200, new_manager_deactivate.text)
+        manager_b_handoffs = self.client.get(
+            "/api/v1/users/offboarding-handoffs",
+            headers=manager_b_headers,
+        )
+        self.assertEqual(manager_b_handoffs.status_code, 200, manager_b_handoffs.text)
+        self.assertEqual(len(manager_b_handoffs.json()), 1)
+        self.assertEqual(
+            manager_b_handoffs.json()[0]["receiving_manager_id"],
+            str(self.manager_b_id),
+        )
+        manager_a_handoffs = self.client.get(
+            "/api/v1/users/offboarding-handoffs",
+            headers=manager_a_headers,
+        )
+        self.assertEqual(manager_a_handoffs.status_code, 200, manager_a_handoffs.text)
+        self.assertEqual(manager_a_handoffs.json(), [])
 
     def test_owner_transfer_changes_high_privilege_immediately_and_is_audited(self) -> None:
         admin_headers = self.headers("13850000000", "admin-test")

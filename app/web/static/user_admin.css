@@ -1,11 +1,12 @@
 :root { color-scheme: light; --ink: #17211b; --muted: #66736b; --line: #d9dfdb; --paper: #fff; --wash: #f4f6f4; --green: #176b46; --green-soft: #e8f3ed; --red: #a3362c; --red-soft: #f9ece9; --amber: #8a5a0a; --amber-soft: #fff4d8; }
 body { margin: 0; background: var(--wash); color: var(--ink); }
 .user-admin-page { width: min(1220px, calc(100% - 32px)); margin: 0 auto; padding: 28px 0 64px; }
-.page-header, .top-actions, .account-toolbar, .filters, dialog header, dialog footer, .row-actions, .section-heading, .invite-token-panel, .owner-transfer-actions { display: flex; align-items: center; }
+.page-header, .top-actions, .account-toolbar, .filters, .toolbar-actions, dialog header, dialog footer, .row-actions, .section-heading, .invite-token-panel, .owner-transfer-actions { display: flex; align-items: center; }
 .page-header, .account-toolbar, dialog header, dialog footer { justify-content: space-between; gap: 18px; }
 .page-header h1, dialog h2 { margin: 0; letter-spacing: 0; } .page-header h1 { font-size: 30px; } dialog h2 { font-size: 20px; }
 .eyebrow { margin: 0 0 5px; color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; }
 .top-actions, .row-actions { gap: 8px; flex-wrap: wrap; }
+.toolbar-actions { gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .top-actions a, .top-actions button, button { min-height: 38px; box-sizing: border-box; border: 1px solid var(--line); background: var(--paper); color: var(--ink); padding: 9px 13px; text-decoration: none; font: inherit; cursor: pointer; }
 button.primary { background: var(--green); border-color: var(--green); color: #fff; } button.danger { color: var(--red); border-color: #dfb5b0; } button.strong-danger { color: #fff; background: var(--red); border-color: var(--red); } button.danger-primary { background: var(--red); border-color: var(--red); } button:disabled { cursor: not-allowed; opacity: .48; }
 .summary-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 24px 0; border: 1px solid var(--line); background: var(--paper); }

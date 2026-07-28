@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -10,6 +11,13 @@ from app.models.manual_task import ManualTask, ManualTaskStatus
 from app.models.user import User
 from app.schemas.customer import CustomerCreate, CustomerUpdate
 from app.services.system_service import add_audit_log
+
+
+@dataclass(frozen=True)
+class CustomerPoolMoveResult:
+    transfer: CustomerOwnerTransfer
+    pending_tasks_moved: int
+    active_appointments_moved: int
 
 
 def create_customer(
@@ -155,7 +163,7 @@ def move_customer_to_manager_pool(
     manager_id: UUID,
     changed_by: UUID,
     reason: str,
-) -> CustomerOwnerTransfer:
+) -> CustomerPoolMoveResult:
     previous_owner_id = customer.owner_id
     active_appointments = db.scalars(
         select(CustomerAppointment).where(
@@ -205,4 +213,8 @@ def move_customer_to_manager_pool(
             "pending_tasks_moved": len(pending_tasks),
         },
     )
-    return transfer
+    return CustomerPoolMoveResult(
+        transfer=transfer,
+        pending_tasks_moved=len(pending_tasks),
+        active_appointments_moved=len(active_appointments),
+    )

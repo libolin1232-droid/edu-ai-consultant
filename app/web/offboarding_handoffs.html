@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>离职交接台账</title>
+    <link rel="stylesheet" href="/static/dashboard.css?v=offboarding-ledger-20260728" />
+    <link rel="stylesheet" href="/static/offboarding_handoffs.css?v=offboarding-ledger-20260728" />
+  </head>
+  <body>
+    <main class="handoff-page access-checking">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">Offboarding Ledger</p>
+          <h1>离职交接台账</h1>
+          <p>核对咨询师停用后进入直属主管资源池的客户、未完成任务和未来有效邀约。</p>
+        </div>
+        <div class="top-actions">
+          <a href="/user-admin">返回组织设置</a>
+          <a href="/customer-pool?ownership=resource_pool">主管资源池</a>
+          <button id="refreshBtn" type="button">刷新</button>
+        </div>
+      </header>
+
+      <section id="accessDenied" class="access-denied hidden">
+        <h2 id="accessDeniedTitle">正在确认访问权限</h2>
+        <p id="accessDeniedMessage">请稍候。</p>
+        <a href="/demo">返回工作台</a>
+      </section>
+
+      <div id="handoffContent">
+        <section class="summary-grid" aria-label="交接台账概览">
+          <article><span>交接批次</span><strong id="batchMetric">0</strong></article>
+          <article><span>交接客户</span><strong id="customerMetric">0</strong></article>
+          <article><span>迁移任务</span><strong id="taskMetric">0</strong></article>
+          <article><span>迁移邀约</span><strong id="appointmentMetric">0</strong></article>
+        </section>
+
+        <section class="ledger-section">
+          <header>
+            <div>
+              <p class="eyebrow">Completed Batches</p>
+              <h2>已完成交接</h2>
+            </div>
+            <span id="ledgerCount" class="badge">0 批</span>
+          </header>
+          <p id="statusMessage" class="status-message" role="status"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>离职成员</th>
+                  <th>接收主管</th>
+                  <th>客户</th>
+                  <th>任务</th>
+                  <th>邀约</th>
+                  <th>操作人</th>
+                  <th>交接时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="handoffRows">
+                <tr><td colspan="8" class="empty-state">正在读取交接批次…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <dialog id="handoffDialog" aria-labelledby="handoffDialogTitle">
+        <div class="dialog-shell">
+          <header>
+            <div>
+              <p class="eyebrow">Handoff Detail</p>
+              <h2 id="handoffDialogTitle">交接明细</h2>
+            </div>
+            <button id="closeDialogBtn" class="icon-button" type="button" aria-label="关闭">×</button>
+          </header>
+          <div id="handoffContext" class="handoff-context"></div>
+          <div class="table-wrap detail-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>客户</th>
+                  <th>交接阶段</th>
+                  <th>当前阶段</th>
+                  <th>离职时接收</th>
+                  <th>当前负责人</th>
+                  <th>迁移任务</th>
+                  <th>迁移邀约</th>
+                  <th>进入客户</th>
+                </tr>
+              </thead>
+              <tbody id="handoffDetailRows"></tbody>
+            </table>
+          </div>
+          <footer>
+            <button id="closeDialogFooterBtn" type="button">关闭</button>
+          </footer>
+        </div>
+      </dialog>
+
+      <p id="toast" class="toast"></p>
+    </main>
+    <script src="/static/role_navigation.js?v=offboarding-ledger-20260728"></script>
+    <script src="/static/offboarding_handoffs.js?v=offboarding-ledger-20260728"></script>
+  </body>
+</html>

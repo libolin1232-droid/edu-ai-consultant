@@ -68,10 +68,12 @@ class ProductionDatabaseInitTestCase(unittest.TestCase):
         Base.metadata.create_all(mock_engine)
 
         ddl = "\n".join(statements)
-        self.assertEqual(len(Base.metadata.tables), 25)
+        self.assertEqual(len(Base.metadata.tables), 27)
         self.assertIn("CREATE TABLE users", ddl)
         self.assertIn("CREATE TABLE customers", ddl)
         self.assertIn("CREATE TABLE knowledge_item_versions", ddl)
+        self.assertIn("CREATE TABLE workspace_member_handoffs", ddl)
+        self.assertIn("CREATE TABLE workspace_member_handoff_items", ddl)
 
 
 if __name__ == "__main__":

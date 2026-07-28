@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -12,6 +13,7 @@ from app.core.security import hash_password
 from app.db.base_class import Base
 from app.main import app
 from app.models.user import User, UserRole, UserStatus
+from app.services.customer_service import move_customer_to_manager_pool as real_pool_move
 from tests.support import create_team_workspace
 
 
@@ -235,6 +237,30 @@ class UserAdminTestCase(unittest.TestCase):
         )
         self.assertEqual(deactivated.status_code, 200, deactivated.text)
 
+        handoffs = self.client.get(
+            "/api/v1/users/offboarding-handoffs",
+            headers=manager_headers,
+        )
+        self.assertEqual(handoffs.status_code, 200, handoffs.text)
+        self.assertEqual(len(handoffs.json()), 1)
+        handoff = handoffs.json()[0]
+        self.assertEqual(handoff["departed_user_id"], consultant["user_id"])
+        self.assertEqual(handoff["receiving_manager_id"], manager["user_id"])
+        self.assertEqual(handoff["customer_count"], 1)
+        self.assertEqual(handoff["pending_task_count"], 1)
+        self.assertEqual(handoff["active_appointment_count"], 1)
+        detail = self.client.get(
+            f"/api/v1/users/offboarding-handoffs/{handoff['handoff_id']}",
+            headers=manager_headers,
+        )
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertEqual(len(detail.json()["items"]), 1)
+        self.assertEqual(detail.json()["items"][0]["customer_id"], customer_id)
+        self.assertEqual(
+            detail.json()["items"][0]["current_owner_id"],
+            manager["user_id"],
+        )
+
         pooled = self.client.get(
             f"/api/v1/customers/{customer_id}",
             headers=manager_headers,
@@ -289,12 +315,80 @@ class UserAdminTestCase(unittest.TestCase):
         self.assertEqual(reassigned.status_code, 200, reassigned.text)
         self.assertEqual(reassigned.json()["owner_id"], replacement.json()["user_id"])
 
+        updated_detail = self.client.get(
+            f"/api/v1/users/offboarding-handoffs/{handoff['handoff_id']}",
+            headers=manager_headers,
+        )
+        self.assertEqual(updated_detail.status_code, 200, updated_detail.text)
+        updated_item = updated_detail.json()["items"][0]
+        self.assertEqual(updated_item["from_owner_id"], consultant["user_id"])
+        self.assertEqual(updated_item["receiving_manager_id"], manager["user_id"])
+        self.assertEqual(updated_item["current_owner_id"], replacement.json()["user_id"])
+        self.assertIsNone(updated_item["current_pool_manager_id"])
+
         history = self.client.get(
             f"/api/v1/followups?customer_id={customer_id}",
             headers=replacement_headers,
         )
         self.assertEqual(history.status_code, 200, history.text)
         self.assertEqual(history.json()[0]["consultant_id"], consultant["user_id"])
+
+    def test_offboarding_rolls_back_the_entire_batch_when_one_customer_fails(self) -> None:
+        manager_headers = self.headers("13830000001", "manager-test")
+        consultant_headers = self.headers("13830000000", "consultant-test")
+        users = self.client.get("/api/v1/users", headers=manager_headers).json()
+        consultant = next(item for item in users if item["mobile"] == "13830000000")
+        customer_ids = []
+        for index in range(2):
+            created = self.client.post(
+                "/api/v1/customers",
+                headers=consultant_headers,
+                json={
+                    "parent_name": f"原子交接家长{index}",
+                    "student_grade": "初一",
+                    "intent_subject": "英语",
+                    "lead_source": "ad_lead",
+                    "phone": f"1393000010{index}",
+                },
+            )
+            self.assertEqual(created.status_code, 201, created.text)
+            customer_ids.append(created.json()["customer_id"])
+
+        calls = 0
+
+        def flaky_pool_move(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise ValueError("模拟第二位客户交接失败")
+            return real_pool_move(*args, **kwargs)
+
+        with patch(
+            "app.services.workspace_member_service.move_customer_to_manager_pool",
+            side_effect=flaky_pool_move,
+        ):
+            failed = self.client.patch(
+                f"/api/v1/users/{consultant['user_id']}",
+                headers=manager_headers,
+                json={"status": "inactive"},
+            )
+        self.assertEqual(failed.status_code, 422, failed.text)
+
+        still_active = self.client.get("/api/v1/users/me", headers=consultant_headers)
+        self.assertEqual(still_active.status_code, 200, still_active.text)
+        customers = self.client.get("/api/v1/customers", headers=consultant_headers)
+        self.assertEqual(customers.status_code, 200, customers.text)
+        rows = {item["customer_id"]: item for item in customers.json()}
+        self.assertEqual(set(rows), set(customer_ids))
+        for customer_id in customer_ids:
+            self.assertEqual(rows[customer_id]["owner_id"], consultant["user_id"])
+            self.assertIsNone(rows[customer_id]["pool_manager_id"])
+        handoffs = self.client.get(
+            "/api/v1/users/offboarding-handoffs",
+            headers=manager_headers,
+        )
+        self.assertEqual(handoffs.status_code, 200, handoffs.text)
+        self.assertEqual(handoffs.json(), [])
 
     def test_password_reset_permissions_and_page_contract(self) -> None:
         manager_headers = self.headers("13830000001", "manager-test")
@@ -318,16 +412,26 @@ class UserAdminTestCase(unittest.TestCase):
 
         forbidden_list = self.client.get("/api/v1/users", headers=consultant_headers)
         self.assertEqual(forbidden_list.status_code, 403, forbidden_list.text)
+        forbidden_handoffs = self.client.get(
+            "/api/v1/users/offboarding-handoffs",
+            headers=consultant_headers,
+        )
+        self.assertEqual(forbidden_handoffs.status_code, 403, forbidden_handoffs.text)
 
         page = self.client.get("/user-admin")
+        handoff_page = self.client.get("/offboarding-handoffs")
         accept_page = self.client.get("/accept-invitation")
         script = self.client.get("/static/user_admin.js")
+        handoff_script = self.client.get("/static/offboarding_handoffs.js")
         accept_script = self.client.get("/static/accept_invitation.js")
         self.assertEqual(page.status_code, 200)
+        self.assertEqual(handoff_page.status_code, 200)
         self.assertEqual(accept_page.status_code, 200)
         self.assertEqual(script.status_code, 200)
+        self.assertEqual(handoff_script.status_code, 200)
         self.assertEqual(accept_script.status_code, 200)
         html = page.content.decode("utf-8")
+        handoff_html = handoff_page.content.decode("utf-8")
         accept_html = accept_page.content.decode("utf-8")
         javascript = script.content.decode("utf-8")
         self.assertIn('id="createBtn"', html)
@@ -342,7 +446,10 @@ class UserAdminTestCase(unittest.TestCase):
         self.assertIn('id="ownerTransferConfirmName"', html)
         self.assertIn('id="accessDeniedTitle"', html)
         self.assertIn("机构所有者交接", html)
+        self.assertIn('href="/offboarding-handoffs"', html)
         self.assertIn("这是高风险操作", html)
+        self.assertIn('id="handoffRows"', handoff_html)
+        self.assertIn('id="handoffDialog"', handoff_html)
         self.assertIn("接受团队邀请", accept_html)
         self.assertIn('id="previewForm"', accept_html)
         self.assertIn("/reset-password", javascript)
@@ -360,6 +467,7 @@ class UserAdminTestCase(unittest.TestCase):
         self.assertIn("接口未返回直属主管", javascript)
         self.assertIn("组织数据加载失败", javascript)
         self.assertIn("账号权限校验已通过", javascript)
+        self.assertIn("/api/v1/users/offboarding-handoffs", handoff_script.content.decode("utf-8"))
         self.assertIn("/api/v1/auth/invitation-preview", accept_script.content.decode("utf-8"))
         self.assertIn("/api/v1/auth/accept-invitation", accept_script.content.decode("utf-8"))
 

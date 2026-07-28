@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>组织设置</title>
     <link rel="stylesheet" href="/static/dashboard.css?v=user-admin-20260726" />
-    <link rel="stylesheet" href="/static/user_admin.css?v=handoff-layout-20260727" />
+    <link rel="stylesheet" href="/static/user_admin.css?v=offboarding-ledger-20260728" />
   </head>
   <body>
     <main class="user-admin-page access-checking">
@@ -41,7 +41,10 @@
             <label>状态<select id="statusFilter"><option value="">全部状态</option><option value="active">启用</option><option value="inactive">停用</option></select></label>
             <label>飞书<select id="bindingFilter"><option value="">全部绑定</option><option value="real">真实绑定</option><option value="missing">待绑定</option><option value="demo">演示绑定</option></select></label>
           </div>
-          <button id="createBtn" class="primary" type="button">新增员工</button>
+          <div class="toolbar-actions">
+            <a class="ghost-link" href="/offboarding-handoffs">离职交接台账</a>
+            <button id="createBtn" class="primary" type="button">新增员工</button>
+          </div>
         </section>
 
         <p id="statusMessage" class="status-message" role="status"></p>

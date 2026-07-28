@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.workspace_context import WorkspaceActor
 from app.models.customer import Customer
+from app.models.offboarding import WorkspaceMemberHandoff, WorkspaceMemberHandoffItem
 from app.models.user import User, UserRole, UserStatus
 from app.models.workspace import (
     MembershipStatus,
@@ -62,6 +63,7 @@ def deactivate_workspace_member(
             raise ValueError("该主管仍有在职咨询师，请先调整直属主管后再停用。")
 
     moved_customers = 0
+    handoff = None
     if membership.role == UserRole.CONSULTANT:
         if not membership.supervisor_user_id:
             raise ValueError("该咨询师尚未配置直属主管，不能执行自动离职交接。")
@@ -76,21 +78,54 @@ def deactivate_workspace_member(
         ):
             raise ValueError("直属主管不可用，请先调整组织关系。")
 
+        handoff_reason = "咨询师离职，系统自动交接至直属主管资源池"
+        handoff = WorkspaceMemberHandoff(
+            departed_membership_id=membership.membership_id,
+            departed_user_id=membership.user_id,
+            receiving_manager_id=membership.supervisor_user_id,
+            triggered_by=actor.user_id,
+            status="completed",
+            reason=handoff_reason,
+        )
+        db.add(handoff)
+        db.flush()
+
         customers = db.scalars(
             select(Customer).where(
                 Customer.owner_id == membership.user_id,
                 Customer.is_deleted.is_(False),
             )
         ).all()
+        pending_task_count = 0
+        active_appointment_count = 0
         for customer in customers:
-            move_customer_to_manager_pool(
+            stage_at_handoff = customer.current_stage.value
+            result = move_customer_to_manager_pool(
                 db,
                 customer=customer,
                 manager_id=membership.supervisor_user_id,
                 changed_by=actor.user_id,
-                reason="咨询师离职，系统自动交接至直属主管资源池",
+                reason=handoff_reason,
+            )
+            pending_task_count += result.pending_tasks_moved
+            active_appointment_count += result.active_appointments_moved
+            db.add(
+                WorkspaceMemberHandoffItem(
+                    handoff_id=handoff.handoff_id,
+                    customer_id=customer.customer_id,
+                    transfer_id=result.transfer.transfer_id,
+                    from_owner_id=membership.user_id,
+                    to_owner_id=membership.supervisor_user_id,
+                    stage_at_handoff=stage_at_handoff,
+                    pending_tasks_moved=result.pending_tasks_moved,
+                    active_appointments_moved=result.active_appointments_moved,
+                )
             )
         moved_customers = len(customers)
+        handoff.customer_count = moved_customers
+        handoff.pending_task_count = pending_task_count
+        handoff.active_appointment_count = active_appointment_count
+        db.add(handoff)
 
     membership.status = MembershipStatus.INACTIVE
     db.add(membership)
@@ -106,6 +141,7 @@ def deactivate_workspace_member(
             "user_id": str(membership.user_id),
             "role": membership.role.value,
             "customers_moved_to_manager_pool": moved_customers,
+            "handoff_id": str(handoff.handoff_id) if handoff else None,
         },
     )
     return moved_customers

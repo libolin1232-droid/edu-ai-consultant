@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,8 +17,13 @@ from app.schemas.user import (
     UserListItem,
     UserUpdate,
 )
+from app.schemas.offboarding import (
+    MemberHandoffDetailResponse,
+    MemberHandoffSummaryResponse,
+)
 from app.schemas.workspace import SupervisorUpdate
 from app.services.system_service import add_audit_log
+from app.services.offboarding_service import get_member_handoff, list_member_handoffs
 from app.services.workspace_member_service import (
     change_workspace_member_role,
     deactivate_workspace_member,
@@ -219,6 +224,39 @@ def create_user(
     db.commit()
     db.refresh(user)
     return _user_list_item(user, membership)
+
+
+@router.get(
+    "/offboarding-handoffs",
+    response_model=list[MemberHandoffSummaryResponse],
+)
+def list_offboarding_handoffs(
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: WorkspaceActor = Depends(require_manager_or_admin),
+) -> list[MemberHandoffSummaryResponse]:
+    return [
+        MemberHandoffSummaryResponse(**item)
+        for item in list_member_handoffs(db, actor=current_user, limit=limit)
+    ]
+
+
+@router.get(
+    "/offboarding-handoffs/{handoff_id}",
+    response_model=MemberHandoffDetailResponse,
+)
+def get_offboarding_handoff(
+    handoff_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: WorkspaceActor = Depends(require_manager_or_admin),
+) -> MemberHandoffDetailResponse:
+    report = get_member_handoff(db, actor=current_user, handoff_id=handoff_id)
+    if not report:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="离职交接批次不存在或无权查看。",
+        )
+    return MemberHandoffDetailResponse(**report)
 
 
 @router.patch("/{user_id}", response_model=UserListItem)
