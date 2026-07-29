@@ -141,8 +141,8 @@ class FeishuCalendarClient:
         calendar_id: str,
         event_id: str,
         open_id: str,
-    ) -> None:
-        self._request(
+    ) -> dict:
+        payload = self._request(
             "POST",
             f"/open-apis/calendar/v4/calendars/{calendar_id}/events/{event_id}/attendees",
             params={"user_id_type": "open_id"},
@@ -150,12 +150,24 @@ class FeishuCalendarClient:
                 "attendees": [
                     {
                         "type": "user",
-                        "attendee_id": open_id,
+                        "user_id": open_id,
                     }
                 ],
                 "need_notification": True,
             },
         )
+        attendees = payload.get("data", {}).get("attendees") or []
+        attendee = next(
+            (
+                item
+                for item in attendees
+                if item.get("type") == "user" and item.get("user_id") == open_id
+            ),
+            None,
+        )
+        if attendee is None:
+            raise FeishuCalendarError("飞书未确认日程参与人已添加。")
+        return attendee
 
 
 def calendar_sync_config_status(db: Session) -> dict:

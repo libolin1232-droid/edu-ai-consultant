@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -52,8 +53,13 @@ class RecordingCalendarClient:
     def delete_event(self, calendar_id: str, event_id: str) -> None:
         self.deleted_events.append((calendar_id, event_id))
 
-    def add_user_attendee(self, calendar_id: str, event_id: str, open_id: str) -> None:
+    def add_user_attendee(self, calendar_id: str, event_id: str, open_id: str) -> dict:
         self.added_attendees.append((calendar_id, event_id, open_id))
+        return {
+            "type": "user",
+            "user_id": open_id,
+            "attendee_id": "attendee_test",
+        }
 
 
 class FailingCalendarClient(RecordingCalendarClient):
@@ -333,6 +339,58 @@ class FeishuCalendarSyncTestCase(unittest.TestCase):
         self.assertEqual(first_sync.status, FeishuCalendarSyncStatus.PENDING)
         self.assertEqual(len(recording.created_events), 1)
         db.close()
+
+    def test_real_client_uses_user_id_and_confirms_attendee_response(self) -> None:
+        from app.services.feishu_calendar_service import FeishuCalendarClient
+
+        client = FeishuCalendarClient()
+        with patch.object(
+            client,
+            "_request",
+            return_value={
+                "data": {
+                    "attendees": [
+                        {
+                            "type": "user",
+                            "user_id": "ou_real_consultant",
+                            "attendee_id": "attendee_1",
+                        }
+                    ]
+                }
+            },
+        ) as request:
+            attendee = client.add_user_attendee(
+                "calendar_test",
+                "event_test",
+                "ou_real_consultant",
+            )
+
+        request_payload = request.call_args.kwargs["json"]
+        self.assertEqual(
+            request_payload["attendees"],
+            [{"type": "user", "user_id": "ou_real_consultant"}],
+        )
+        self.assertNotIn("attendee_id", request_payload["attendees"][0])
+        self.assertEqual(attendee["attendee_id"], "attendee_1")
+
+    def test_real_client_rejects_empty_attendee_success_response(self) -> None:
+        from app.services.feishu_calendar_service import FeishuCalendarClient
+
+        client = FeishuCalendarClient()
+        with patch.object(
+            client,
+            "_request",
+            return_value={"data": {"attendees": []}},
+        ):
+            with self.assertRaisesRegex(
+                FeishuCalendarError,
+                "飞书未确认日程参与人已添加",
+            ):
+                client.add_user_attendee(
+                    "calendar_test",
+                    "event_test",
+                    "ou_real_consultant",
+                )
 
 
 if __name__ == "__main__":

@@ -204,6 +204,30 @@ class NotificationFlowTestCase(unittest.TestCase):
             )
         )
 
+    def test_appointment_reminder_does_not_repeat_parent_suffix(self) -> None:
+        db = self.session_factory()
+        set_session_workspace(db, self.workspace_id)
+        customer = db.scalar(
+            select(Customer).where(Customer.parent_name == "Reminder Parent")
+        )
+        manager = db.scalar(
+            select(User).where(User.role == UserRole.CONSULTANT_MANAGER)
+        )
+        customer.parent_name = "测试学生家长"
+        db.add(customer)
+        db.commit()
+
+        candidates = build_notification_candidates(
+            db,
+            manager,
+            scenes=[NotificationScene.APPOINTMENT_REMINDER],
+        )
+
+        self.assertEqual(len(candidates), 1)
+        self.assertIn("测试学生家长将在", candidates[0].content)
+        self.assertNotIn("家长家长", candidates[0].content)
+        db.close()
+
     def test_notification_card_contains_business_action_and_audit_hint(self) -> None:
         db = self.session_factory()
         set_session_workspace(db, self.workspace_id)

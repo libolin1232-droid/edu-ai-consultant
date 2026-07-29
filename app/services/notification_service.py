@@ -240,8 +240,11 @@ def _appointment_reminder_candidates(db: Session, now: datetime) -> list[Notific
             local_time = local_time.replace(tzinfo=timezone.utc)
         local_time = local_time.astimezone(CHINA_TZ)
         kind = "到访" if appointment.appointment_type.value == "visit" else "试听"
+        parent_label = customer.parent_name.strip()
+        if not parent_label.endswith("家长"):
+            parent_label = f"{parent_label}家长"
         content = (
-            f"【邀约提醒】\n{consultant.name}，{customer.parent_name}家长将在 "
+            f"【邀约提醒】\n{consultant.name}，{parent_label}将在 "
             f"{local_time.strftime('%m月%d日 %H:%M')} 进行{kind}。\n"
             "请提前确认家长、学生和接待安排；完成后及时在日历登记结果。"
         )
