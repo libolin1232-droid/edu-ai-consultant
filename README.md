@@ -79,7 +79,7 @@ macOS/Linux：
 ./run_tests.sh
 ```
 
-测试使用独立内存数据库，不会修改 `local.db`。当前 77 项测试覆盖 8 位代表性客户的跨模块业务闭环、完整转化旅程、生产健康检查与容器契约、上线数据清洁检查、PostgreSQL 空库安全初始化、正式环境清洁初始化、PostgreSQL 与 SQLite 备份恢复、客户导入与安全撤回、AI 模型回退、知识业务闭环、系统状态与关键操作审计，以及管理权限、客户资料、主管任务、飞书通知、知识效果和页面资源契约。
+测试使用独立内存数据库，不会修改 `local.db`。当前 103 项测试覆盖 8 位代表性客户的跨模块业务闭环、完整转化旅程、生产健康检查与容器契约、上线数据清洁检查、PostgreSQL 空库安全初始化、正式环境清洁初始化、PostgreSQL 与 SQLite 备份恢复、客户导入与安全撤回、AI 模型回退、知识业务闭环、系统状态与关键操作审计，以及管理权限、客户资料、主管任务、飞书通知、飞书 OAuth、知识效果和页面资源契约。
 
 管理员系统检查接口：`GET /api/v1/system/status`。关键操作和未处理错误可分别通过 `/api/v1/system/audit-logs`、`/api/v1/system/errors` 查询。
 
@@ -118,6 +118,8 @@ git push
 - [SOP](D:/教培ai项目/docs/SOP_v1_咨询师转化流程与跟进表单.md)
 - [数据库设计](D:/教培ai项目/docs/数据库表设计_v1_教培咨询师AI转化助手.md)
 - [API 设计](D:/教培ai项目/docs/API接口清单_v1_教培咨询师AI转化助手.md)
+- [飞书原生产品架构](D:/教培ai项目/docs/飞书原生产品架构_v1.md)
+- [FDE 岗位对齐与作品集路线](D:/教培ai项目/docs/FDE岗位对齐与作品集路线_v1.md)
 
 ## 2026-07-10 角色演示账号
 
@@ -137,4 +139,4 @@ git push
 | 校长 | `ou_demo_principal` | `on_demo_principal` |
 | 管理员 | `ou_demo_admin` | `on_demo_admin` |
 
-当前飞书登录为本地预备接口：`POST /api/v1/auth/feishu/login` 可用已绑定的 `open_id` 或 `union_id` 换取系统 token；真实飞书授权码换取身份信息需等开放平台应用配置完成后接入。
+飞书 OAuth 授权码登录基础已经完成：`GET /api/v1/auth/feishu/config` 返回免登配置状态，`POST /api/v1/auth/feishu/login` 使用一次性 `code` 换取系统 token。默认禁止只凭 `open_id` 或 `union_id` 登录；真实验收需在飞书开放平台配置回调地址、网页应用和可用范围。

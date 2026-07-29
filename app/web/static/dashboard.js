@@ -22,6 +22,7 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+const FEISHU_LOGIN_STATE_KEY = "eduAiFeishuLoginState";
 
 function setText(id, value) {
   const node = $(id);
@@ -965,6 +966,10 @@ async function login() {
       password: $("password").value,
     }),
   });
+  await applyLogin(data, "登录成功，可以开始演示。");
+}
+
+async function applyLogin(data, successMessage) {
   state.token = data.access_token;
   state.sessionVersion += 1;
   state.currentUser = data.user;
@@ -972,8 +977,74 @@ async function login() {
   localStorage.setItem("eduAiUser", JSON.stringify(data.user));
   showLoggedIn(data.user);
   $("loginStatus").textContent = `已登录：${data.user.name}`;
-  toast("登录成功，可以开始演示。");
+  toast(successMessage);
   await refreshData();
+}
+
+function randomLoginState() {
+  const bytes = new Uint8Array(24);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+async function loadFeishuLoginConfig() {
+  const config = await api("/api/v1/auth/feishu/config");
+  const button = $("feishuLoginBtn");
+  if (button) {
+    button.classList.toggle("hidden", !config.enabled);
+    button.disabled = !config.enabled;
+    button.dataset.authorizeUrl = config.authorize_url || "";
+    button.dataset.redirectUri = config.redirect_uri || "";
+  }
+  return config;
+}
+
+async function startFeishuLogin() {
+  const config = await loadFeishuLoginConfig();
+  if (!config.enabled) {
+    throw new Error(config.unavailable_reason || "飞书免登尚未配置完成。");
+  }
+  const loginState = randomLoginState();
+  sessionStorage.setItem(FEISHU_LOGIN_STATE_KEY, loginState);
+  const authorizeUrl = new URL(config.authorize_url);
+  authorizeUrl.searchParams.set("state", loginState);
+  window.location.assign(authorizeUrl.toString());
+}
+
+async function completeFeishuLogin() {
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get("code");
+  const returnedState = url.searchParams.get("state");
+  const oauthError = url.searchParams.get("error");
+  if (!code && !oauthError) return false;
+
+  const expectedState = sessionStorage.getItem(FEISHU_LOGIN_STATE_KEY);
+  sessionStorage.removeItem(FEISHU_LOGIN_STATE_KEY);
+  url.searchParams.delete("code");
+  url.searchParams.delete("state");
+  url.searchParams.delete("error");
+  url.searchParams.delete("error_description");
+  window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+
+  if (oauthError) {
+    throw new Error("飞书授权未完成，请重新登录。");
+  }
+  if (!expectedState || !returnedState || expectedState !== returnedState) {
+    throw new Error("飞书登录状态校验失败，请重新发起登录。");
+  }
+
+  const button = $("feishuLoginBtn");
+  if (button) setButtonLoading(button, "正在登录...");
+  try {
+    const data = await api("/api/v1/auth/feishu/login", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    });
+    await applyLogin(data, "飞书身份验证成功。");
+  } finally {
+    if (button) clearButtonLoading(button);
+  }
+  return true;
 }
 
 async function refreshData() {
@@ -1215,6 +1286,7 @@ function bind(id, handler) {
 }
 
 bind("loginBtn", login);
+bind("feishuLoginBtn", startFeishuLogin);
 bind("logoutBtn", logout);
 bind("refreshBtn", refreshData);
 bind("createCustomerBtn", createCustomer);
@@ -1248,7 +1320,15 @@ setDefaultNextFollowupTime();
 updateInitialFollowupFields();
 syncFlowState();
 syncRoleNavigation();
-if (state.token) {
-  refreshData()
-    .catch((error) => toast(error.message));
-}
+completeFeishuLogin()
+  .then((handled) => {
+    if (!handled && state.token) return refreshData();
+    return null;
+  })
+  .catch((error) => {
+    showLoggedOut(error.message);
+    toast(error.message);
+  });
+loadFeishuLoginConfig().catch(() => {
+  $("feishuLoginBtn")?.classList.add("hidden");
+});

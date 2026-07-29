@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     feishu_app_secret: str | None = None
     feishu_notification_mode: str = "preview"
     feishu_api_base_url: str = "https://open.feishu.cn"
+    feishu_oauth_redirect_uri: str | None = None
+    feishu_oauth_authorize_url: str = "https://accounts.feishu.cn/open-apis/authen/v1/authorize"
+    feishu_direct_login_enabled: bool = False
     ai_model_provider: str = "disabled"
     ai_model_name: str | None = None
     ai_model_timeout_seconds: float = 8.0

@@ -914,22 +914,31 @@
 
 ## 2026-07-10 飞书集成准备接口补充
 
-### 飞书本地绑定登录
+### 飞书 OAuth 配置
+- `GET /api/v1/auth/feishu/config`
+
+用途：
+- 返回当前飞书免登是否可用、授权地址和回调地址。
+- 不返回 App Secret、访问令牌或其他敏感配置。
+
+### 飞书授权码登录
 - `POST /api/v1/auth/feishu/login`
 
 用途：
-- 用已绑定的飞书 `open_id` 或 `union_id` 换取系统登录 token。
-- 当前用于本地联调和账号映射验证；真实飞书 `code` 换取身份信息需等开放平台应用配置后接入。
+- 使用飞书一次性授权码在服务端换取当前飞书身份。
+- 只允许已绑定、在职且拥有有效工作空间的成员换取系统登录 token。
+- 默认禁止只提交 `open_id` 或 `union_id` 直接登录，避免身份冒用。
 
 请求体示例：
 ```json
 {
-  "open_id": "ou_demo_manager"
+  "code": "一次性飞书授权码"
 }
 ```
 
 返回：
 - 与账号密码登录一致，返回 `access_token`、`token_type` 和当前用户信息。
+- 飞书 `user_access_token` 不会返回前端。
 
 ### 用户列表
 - `GET /api/v1/users`

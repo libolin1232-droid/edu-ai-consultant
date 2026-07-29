@@ -1,9 +1,12 @@
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
 from app.api.errors import workspace_invitation_http_error
+from app.core.config import settings
 from app.core.security import create_access_token, verify_password
 from app.core.workspace_context import WorkspaceActor
 from app.models.user import User, UserStatus
@@ -15,10 +18,16 @@ from app.models.workspace import (
 )
 from app.schemas.auth import (
     FeishuLoginRequest,
+    FeishuOAuthConfigResponse,
     TokenResponse,
     UserLoginRequest,
     WorkspaceOptionResponse,
     WorkspaceSwitchRequest,
+)
+from app.services.feishu_auth_service import (
+    FeishuAuthError,
+    exchange_feishu_authorization_code,
+    feishu_oauth_ready,
 )
 from app.schemas.user import CurrentUserResponse
 from app.schemas.workspace import (
@@ -123,21 +132,47 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)) -> TokenResp
 
 @router.post("/feishu/login", response_model=TokenResponse)
 def feishu_login(payload: FeishuLoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
-    if payload.open_id:
-        stmt = select(User).where(User.feishu_open_id == payload.open_id)
-    elif payload.union_id:
-        stmt = select(User).where(User.feishu_union_id == payload.union_id)
+    if payload.code:
+        try:
+            identity = exchange_feishu_authorization_code(payload.code)
+        except FeishuAuthError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=str(exc),
+            ) from exc
+        identifiers = [User.feishu_open_id == identity.open_id]
+        if identity.union_id:
+            identifiers.append(User.feishu_union_id == identity.union_id)
+        users = list(db.scalars(select(User).where(or_(*identifiers))).all())
+        if len(users) > 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="飞书身份绑定发生冲突，请管理员检查成员账号。",
+            )
+        user = users[0] if users else None
+    elif (
+        settings.feishu_direct_login_enabled
+        and settings.app_env.strip().lower() not in {"production", "prod"}
+        and (payload.open_id or payload.union_id)
+    ):
+        if payload.open_id:
+            stmt = select(User).where(User.feishu_open_id == payload.open_id)
+        else:
+            stmt = select(User).where(User.feishu_union_id == payload.union_id)
+        user = db.scalar(stmt)
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Feishu open_id or union_id is required before real code exchange is configured.",
+            detail="请通过飞书授权码登录。",
         )
 
-    user = db.scalar(stmt)
     if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Feishu account is not bound.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="当前飞书账号尚未绑定系统成员，请联系机构管理员。",
+        )
     if user.status != UserStatus.ACTIVE:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is inactive.")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前成员账号已停用。")
 
     membership, workspace = _active_membership(db, user_id=user.user_id)
     token = create_access_token(
@@ -148,6 +183,28 @@ def feishu_login(payload: FeishuLoginRequest, db: Session = Depends(get_db)) -> 
         access_token=token,
         token_type="bearer",
         user=_current_user_response(user, membership, workspace),
+    )
+
+
+@router.get("/feishu/config", response_model=FeishuOAuthConfigResponse)
+def feishu_oauth_config() -> FeishuOAuthConfigResponse:
+    if not feishu_oauth_ready():
+        return FeishuOAuthConfigResponse(
+            enabled=False,
+            redirect_uri=settings.feishu_oauth_redirect_uri,
+            unavailable_reason="飞书免登尚未配置完成，请继续使用演示账号登录。",
+        )
+    authorization_query = urlencode(
+        {
+            "client_id": settings.feishu_app_id,
+            "response_type": "code",
+            "redirect_uri": settings.feishu_oauth_redirect_uri,
+        }
+    )
+    return FeishuOAuthConfigResponse(
+        enabled=True,
+        authorize_url=f"{settings.feishu_oauth_authorize_url}?{authorization_query}",
+        redirect_uri=settings.feishu_oauth_redirect_uri,
     )
 
 

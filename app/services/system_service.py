@@ -89,6 +89,29 @@ def collect_runtime_issues(config: Settings) -> list[RuntimeIssue]:
                 message="飞书真实发送已开启，但应用凭证不完整。",
             )
         )
+    if config.feishu_oauth_redirect_uri and not (
+        config.feishu_app_id and config.feishu_app_secret
+    ):
+        issues.append(
+            RuntimeIssue(
+                code="incomplete_feishu_oauth_config",
+                name="飞书免登",
+                status=unsafe_status,
+                message="已配置飞书回调地址，但应用凭证不完整。",
+            )
+        )
+    if (
+        production
+        and config.feishu_direct_login_enabled
+    ):
+        issues.append(
+            RuntimeIssue(
+                code="unsafe_feishu_direct_login",
+                name="飞书免登",
+                status="error",
+                message="正式环境禁止使用 open_id 或 union_id 直接换取登录态。",
+            )
+        )
 
     if config.ai_model_provider.strip().lower() != "disabled" and not config.ai_model_name:
         issues.append(

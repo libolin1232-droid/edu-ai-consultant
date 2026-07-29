@@ -18,6 +18,13 @@ class FeishuLoginRequest(BaseModel):
     union_id: str | None = None
 
 
+class FeishuOAuthConfigResponse(BaseModel):
+    enabled: bool
+    authorize_url: str | None = None
+    redirect_uri: str | None = None
+    unavailable_reason: str | None = None
+
+
 class WorkspaceSwitchRequest(BaseModel):
     workspace_id: UUID
 
