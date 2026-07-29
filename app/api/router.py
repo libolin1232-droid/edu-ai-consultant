@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     ai_suggestions,
     appointments,
     auth,
+    bitable_sync,
     calendar_sync,
     customer_imports,
     customers,
@@ -25,6 +26,11 @@ api_router.include_router(customer_imports.router, prefix="/customers", tags=["c
 api_router.include_router(customers.router, prefix="/customers", tags=["customers"])
 api_router.include_router(followups.router, prefix="/followups", tags=["followups"])
 api_router.include_router(appointments.router, prefix="/appointments", tags=["appointments"])
+api_router.include_router(
+    bitable_sync.router,
+    prefix="/bitable-sync",
+    tags=["bitable-sync"],
+)
 api_router.include_router(
     calendar_sync.router,
     prefix="/calendar-sync",
