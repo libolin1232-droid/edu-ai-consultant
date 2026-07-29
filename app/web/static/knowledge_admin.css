@@ -471,16 +471,17 @@
   display: grid;
   grid-template-columns: 260px minmax(360px, 0.95fr) minmax(440px, 1.25fr);
   gap: 18px;
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
-  align-items: stretch;
+  align-items: start;
 }
 
 .filter-panel {
   display: grid;
+  align-self: start;
   gap: 12px;
   align-content: start;
-  align-items: stretch;
+  align-items: start;
 }
 
 .filter-panel label {
@@ -503,11 +504,13 @@
 .item-list-panel,
 .editor-panel {
   min-height: 0;
+  align-self: start;
 }
 
 .item-list-panel {
   display: flex;
   flex-direction: column;
+  max-height: clamp(430px, calc(100vh - 250px), 680px);
 }
 
 .item-list {
@@ -515,10 +518,26 @@
   align-content: start;
   flex: 1;
   gap: 10px;
-  max-height: none;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding-right: 4px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(31, 122, 77, 0.32) transparent;
+}
+
+.item-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.item-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(31, 122, 77, 0.28);
+}
+
+.item-list::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .knowledge-item {
@@ -664,5 +683,14 @@ button.danger:hover {
   .review-item-actions,
   .batch-actions {
     justify-content: flex-start;
+  }
+
+  .item-list-panel {
+    max-height: none;
+  }
+
+  .item-list {
+    overflow: visible;
+    padding-right: 0;
   }
 }

@@ -467,11 +467,12 @@
   display: grid;
   grid-template-columns: minmax(320px, 0.9fr) minmax(0, 1.1fr);
   gap: 16px;
-  align-items: stretch;
+  align-items: start;
 }
 
 .assignment-form {
   display: grid;
+  align-self: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
@@ -486,6 +487,7 @@
 
 .assigned-task-preview {
   display: grid;
+  align-self: start;
   align-content: start;
   gap: 12px;
   border: 1px solid var(--line);

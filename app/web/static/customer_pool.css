@@ -70,11 +70,13 @@
   gap: 18px;
   flex: 1;
   min-height: 0;
+  align-items: start;
 }
 
 .priority-side,
 .customer-table-panel {
   min-height: 0;
+  align-self: start;
 }
 
 .customer-table-panel {
@@ -190,7 +192,25 @@
 }
 
 .large-table {
-  max-height: none;
+  max-height: clamp(420px, calc(100vh - 300px), 680px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(31, 122, 77, 0.32) transparent;
+}
+
+.large-table::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.large-table::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(31, 122, 77, 0.28);
+}
+
+.large-table::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .large-table tbody tr {
@@ -577,6 +597,11 @@
   .pool-header {
     grid-template-columns: 1fr;
     display: grid;
+  }
+
+  .large-table {
+    max-height: none;
+    overflow-y: visible;
   }
 
   .filter-grid {

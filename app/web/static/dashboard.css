@@ -1004,8 +1004,8 @@ label {
   display: grid;
   grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.25fr);
   gap: 14px;
-  align-items: stretch;
-  min-height: min(620px, calc(100vh - 210px));
+  align-items: start;
+  min-height: 0;
 }
 
 .manual-task-box {
@@ -1036,9 +1036,27 @@ label {
   display: grid;
   align-content: start;
   gap: 8px;
-  max-height: none;
+  max-height: clamp(360px, calc(100vh - 260px), 620px);
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 4px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(31, 122, 77, 0.32) transparent;
+}
+
+.today-task-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.today-task-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(31, 122, 77, 0.28);
+}
+
+.today-task-list::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .today-task-summary {
@@ -1153,6 +1171,7 @@ label {
 
 .today-task-detail {
   display: grid;
+  align-self: start;
   gap: 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -1220,9 +1239,14 @@ label {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  align-items: center;
 }
 
 .today-task-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  box-sizing: border-box;
   border-radius: 8px;
   padding: 11px 14px;
   color: white;
@@ -1889,6 +1913,16 @@ tbody tr.selected {
 
   .data-quality-item {
     grid-template-columns: 1fr;
+  }
+
+  .today-task-list {
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  .today-task-summary {
+    position: static;
   }
 
   .data-quality-action {

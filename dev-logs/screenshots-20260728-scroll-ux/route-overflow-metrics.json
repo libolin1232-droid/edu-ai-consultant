@@ -1,0 +1,264 @@
+{
+  "base": "http://127.0.0.1:8018",
+  "businessErrors": [],
+  "pages": {
+    "/demo-1440x900": {
+      "path": "/demo",
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/task-center-1440x900": {
+      "path": "/task-center",
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/customer-pool-1440x900": {
+      "path": "/customer-pool",
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "poolMain": {
+        "scrollHeight": 607,
+        "clientHeight": 607,
+        "overflowY": "visible",
+        "alignItems": "start",
+        "alignSelf": "auto",
+        "maxHeight": "none"
+      },
+      "largeTable": {
+        "scrollHeight": 430,
+        "clientHeight": 430,
+        "overflowY": "auto",
+        "alignItems": "normal",
+        "alignSelf": "auto",
+        "maxHeight": "600px"
+      },
+      "assignmentGrid": null,
+      "manualTaskList": null,
+      "screenshot": "C:\\Users\\HP\\.codex\\worktrees\\bfe2\\教培ai项目\\dev-logs\\screenshots-20260728-scroll-ux\\customer-pool-1440x900.png"
+    },
+    "/knowledge-admin-1440x900": {
+      "path": "/knowledge-admin",
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/manager-dashboard-1440x900": {
+      "path": "/manager-dashboard",
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": {
+        "scrollHeight": 548,
+        "clientHeight": 548,
+        "overflowY": "visible",
+        "alignItems": "start",
+        "alignSelf": "auto",
+        "maxHeight": "none"
+      },
+      "manualTaskList": {
+        "scrollHeight": 3328,
+        "clientHeight": 378,
+        "overflowY": "auto",
+        "alignItems": "normal",
+        "alignSelf": "auto",
+        "maxHeight": "378px"
+      },
+      "screenshot": "C:\\Users\\HP\\.codex\\worktrees\\bfe2\\教培ai项目\\dev-logs\\screenshots-20260728-scroll-ux\\manager-dashboard-1440x900.png"
+    },
+    "/customer-detail-1440x900": {
+      "path": "/customer-detail",
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/followup-workbench-1440x900": {
+      "path": "/followup-workbench",
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/followup-calendar-1440x900": {
+      "path": "/followup-calendar",
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/user-admin-1440x900": {
+      "path": "/user-admin",
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/notification-center-1440x900": {
+      "path": "/notification-center",
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/system-admin-1440x900": {
+      "path": "/system-admin",
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/demo-390x844": {
+      "path": "/demo",
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/task-center-390x844": {
+      "path": "/task-center",
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/customer-pool-390x844": {
+      "path": "/customer-pool",
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "poolMain": {
+        "scrollHeight": 1618,
+        "clientHeight": 1618,
+        "overflowY": "visible",
+        "alignItems": "start",
+        "alignSelf": "auto",
+        "maxHeight": "none"
+      },
+      "largeTable": {
+        "scrollHeight": 430,
+        "clientHeight": 430,
+        "overflowY": "auto",
+        "alignItems": "normal",
+        "alignSelf": "auto",
+        "maxHeight": "none"
+      },
+      "assignmentGrid": null,
+      "manualTaskList": null,
+      "screenshot": "C:\\Users\\HP\\.codex\\worktrees\\bfe2\\教培ai项目\\dev-logs\\screenshots-20260728-scroll-ux\\customer-pool-390x844.png"
+    },
+    "/knowledge-admin-390x844": {
+      "path": "/knowledge-admin",
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/manager-dashboard-390x844": {
+      "path": "/manager-dashboard",
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": {
+        "scrollHeight": 1100,
+        "clientHeight": 1100,
+        "overflowY": "visible",
+        "alignItems": "start",
+        "alignSelf": "auto",
+        "maxHeight": "none"
+      },
+      "manualTaskList": {
+        "scrollHeight": 4264,
+        "clientHeight": 354,
+        "overflowY": "auto",
+        "alignItems": "normal",
+        "alignSelf": "auto",
+        "maxHeight": "354.48px"
+      },
+      "screenshot": "C:\\Users\\HP\\.codex\\worktrees\\bfe2\\教培ai项目\\dev-logs\\screenshots-20260728-scroll-ux\\manager-dashboard-390x844.png"
+    },
+    "/customer-detail-390x844": {
+      "path": "/customer-detail",
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/followup-workbench-390x844": {
+      "path": "/followup-workbench",
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/followup-calendar-390x844": {
+      "path": "/followup-calendar",
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/user-admin-390x844": {
+      "path": "/user-admin",
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/notification-center-390x844": {
+      "path": "/notification-center",
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    },
+    "/system-admin-390x844": {
+      "path": "/system-admin",
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "poolMain": null,
+      "largeTable": null,
+      "assignmentGrid": null,
+      "manualTaskList": null
+    }
+  }
+}
