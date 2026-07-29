@@ -22,6 +22,7 @@ class CalendarSyncRunRequest(BaseModel):
     confirm_live: bool = False
     include_failed: bool = True
     limit: int = Field(default=100, ge=1, le=300)
+    appointment_ids: list[UUID] | None = None
 
 
 class AppointmentCalendarSyncResponse(BaseModel):

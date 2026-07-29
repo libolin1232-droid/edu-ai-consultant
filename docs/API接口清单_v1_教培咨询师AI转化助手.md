@@ -1170,6 +1170,7 @@
 - `confirm_live=false`：补齐历史正式邀约的待同步记录并返回预览，不调用飞书。
 - `confirm_live=true`：仅当 `FEISHU_CALENDAR_MODE=live` 且 App ID/Secret 已配置时执行。
 - `include_failed=true` 时同时重试失败记录；`limit` 单次最多 300 条。
+- `appointment_ids` 可限制本次只同步指定邀约，用于首次单条验收和定向重试。
 - 创建日程使用“系统邀约编号 + 当前负责人”作为幂等键；改期和结果更新同一日程，负责人交接时为新负责人重建日程。
 
 ### 查询同步记录

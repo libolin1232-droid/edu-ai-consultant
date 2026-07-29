@@ -309,6 +309,31 @@ class FeishuCalendarSyncTestCase(unittest.TestCase):
         self.assertIsNotNone(db.get(CustomerAppointment, appointment.appointment_id))
         db.close()
 
+    def test_targeted_run_does_not_process_other_pending_appointments(self) -> None:
+        first = self.create_formal_appointment()
+        second = self.create_formal_appointment()
+        settings.feishu_calendar_mode = "live"
+        settings.feishu_app_id = "cli_test"
+        settings.feishu_app_secret = "secret_test"
+        recording = RecordingCalendarClient()
+        db = self.session_factory()
+        set_session_workspace(db, self.workspace_id)
+        syncs = process_calendar_syncs(
+            db,
+            confirm_live=True,
+            appointment_ids=[second.appointment_id],
+            client=recording,
+        )
+        self.assertEqual([item.appointment_id for item in syncs], [second.appointment_id])
+        first_sync = db.scalar(
+            select(FeishuAppointmentSync).where(
+                FeishuAppointmentSync.appointment_id == first.appointment_id
+            )
+        )
+        self.assertEqual(first_sync.status, FeishuCalendarSyncStatus.PENDING)
+        self.assertEqual(len(recording.created_events), 1)
+        db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

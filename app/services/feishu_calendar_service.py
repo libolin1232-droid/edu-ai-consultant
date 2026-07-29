@@ -349,18 +349,23 @@ def process_calendar_syncs(
     confirm_live: bool,
     include_failed: bool = True,
     limit: int = 100,
+    appointment_ids: list[UUID] | None = None,
     client: FeishuCalendarClient | None = None,
 ) -> list[FeishuAppointmentSync]:
     config = calendar_sync_config_status(db)
     statuses = [FeishuCalendarSyncStatus.PENDING]
     if include_failed:
         statuses.append(FeishuCalendarSyncStatus.FAILED)
+    stmt = select(FeishuAppointmentSync).where(
+        FeishuAppointmentSync.status.in_(statuses)
+    )
+    if appointment_ids is not None:
+        stmt = stmt.where(
+            FeishuAppointmentSync.appointment_id.in_(appointment_ids)
+        )
     syncs = list(
         db.scalars(
-            select(FeishuAppointmentSync)
-            .where(FeishuAppointmentSync.status.in_(statuses))
-            .order_by(FeishuAppointmentSync.updated_at.asc())
-            .limit(limit)
+            stmt.order_by(FeishuAppointmentSync.updated_at.asc()).limit(limit)
         ).all()
     )
     if not confirm_live:

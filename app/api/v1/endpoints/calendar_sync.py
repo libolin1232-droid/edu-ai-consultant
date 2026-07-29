@@ -41,6 +41,7 @@ def run_calendar_sync(
             confirm_live=payload.confirm_live,
             include_failed=payload.include_failed,
             limit=payload.limit,
+            appointment_ids=payload.appointment_ids,
         )
     except ValueError as exc:
         raise HTTPException(
