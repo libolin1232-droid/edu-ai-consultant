@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_debug: bool = True
     api_v1_prefix: str = "/api/v1"
+    app_public_base_url: str | None = None
     secret_key: str = "change-me"
     access_token_expire_minutes: int = 1440
     database_url: str = "sqlite:///./local.db"

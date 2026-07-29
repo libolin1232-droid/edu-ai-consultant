@@ -79,7 +79,7 @@ macOS/Linux：
 ./run_tests.sh
 ```
 
-测试使用独立内存数据库，不会修改 `local.db`。当前 103 项测试覆盖 8 位代表性客户的跨模块业务闭环、完整转化旅程、生产健康检查与容器契约、上线数据清洁检查、PostgreSQL 空库安全初始化、正式环境清洁初始化、PostgreSQL 与 SQLite 备份恢复、客户导入与安全撤回、AI 模型回退、知识业务闭环、系统状态与关键操作审计，以及管理权限、客户资料、主管任务、飞书通知、飞书 OAuth、知识效果和页面资源契约。
+测试使用独立内存数据库，不会修改 `local.db`。当前 107 项测试覆盖 8 位代表性客户的跨模块业务闭环、完整转化旅程、生产健康检查与容器契约、上线数据清洁检查、PostgreSQL 空库安全初始化、正式环境清洁初始化、PostgreSQL 与 SQLite 备份恢复、客户导入与安全撤回、AI 模型回退、知识业务闭环、系统状态与关键操作审计，以及管理权限、客户资料、主管任务、飞书通知卡片、飞书 OAuth、知识效果和页面资源契约。
 
 管理员系统检查接口：`GET /api/v1/system/status`。关键操作和未处理错误可分别通过 `/api/v1/system/audit-logs`、`/api/v1/system/errors` 查询。
 
@@ -139,4 +139,4 @@ git push
 | 校长 | `ou_demo_principal` | `on_demo_principal` |
 | 管理员 | `ou_demo_admin` | `on_demo_admin` |
 
-飞书 OAuth 授权码登录基础已经完成：`GET /api/v1/auth/feishu/config` 返回免登配置状态，`POST /api/v1/auth/feishu/login` 使用一次性 `code` 换取系统 token。默认禁止只凭 `open_id` 或 `union_id` 登录；真实验收需在飞书开放平台配置回调地址、网页应用和可用范围。
+飞书 OAuth 授权码登录已经通过真实主管账号验收：`GET /api/v1/auth/feishu/config` 返回免登配置状态，`POST /api/v1/auth/feishu/login` 使用一次性 `code` 换取系统 token。默认禁止只凭 `open_id` 或 `union_id` 登录。四类通知现优先发送带业务按钮的飞书卡片，没有有效业务网址时自动降级为文本。

@@ -16,9 +16,15 @@ from app.main import app
 from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
 from app.models.customer import Customer, CustomerStage, LeadSource
 from app.models.followup import CustomerFollowup, FollowupChannel, PrimaryObjection
-from app.models.notification import NotificationDelivery, NotificationStatus
+from app.models.notification import NotificationDelivery, NotificationScene, NotificationStatus
 from app.models.user import User, UserRole, UserStatus
-from app.services.notification_service import build_due_notification_candidates
+from app.services.notification_service import (
+    build_due_notification_candidates,
+    build_notification_card,
+    build_notification_candidates,
+    candidate_to_dict,
+    dispatch_notifications,
+)
 from tests.support import create_team_workspace
 
 
@@ -27,9 +33,12 @@ class NotificationFlowTestCase(unittest.TestCase):
         self.original_feishu_mode = settings.feishu_notification_mode
         self.original_feishu_app_id = settings.feishu_app_id
         self.original_feishu_app_secret = settings.feishu_app_secret
+        self.original_public_base_url = settings.app_public_base_url
+        self.original_oauth_redirect_uri = settings.feishu_oauth_redirect_uri
         settings.feishu_notification_mode = "preview"
         settings.feishu_app_id = None
         settings.feishu_app_secret = None
+        settings.app_public_base_url = "https://edu-ai.example.com"
         self.engine = create_engine(
             "sqlite://",
             connect_args={"check_same_thread": False},
@@ -161,6 +170,8 @@ class NotificationFlowTestCase(unittest.TestCase):
         settings.feishu_notification_mode = self.original_feishu_mode
         settings.feishu_app_id = self.original_feishu_app_id
         settings.feishu_app_secret = self.original_feishu_app_secret
+        settings.app_public_base_url = self.original_public_base_url
+        settings.feishu_oauth_redirect_uri = self.original_oauth_redirect_uri
 
     def headers(self, mobile: str, password: str) -> dict[str, str]:
         response = self.client.post("/api/v1/auth/login", json={"mobile": mobile, "password": password})
@@ -185,6 +196,111 @@ class NotificationFlowTestCase(unittest.TestCase):
         )
         self.assertTrue(all(item["can_send"] for item in items))
         self.assertTrue(any("Reminder Parent" in item["content"] for item in items))
+        self.assertTrue(all(item["message_type"] == "interactive" for item in items))
+        self.assertTrue(
+            all(
+                item["action_url"].startswith("https://edu-ai.example.com/")
+                for item in items
+            )
+        )
+
+    def test_notification_card_contains_business_action_and_audit_hint(self) -> None:
+        db = self.session_factory()
+        set_session_workspace(db, self.workspace_id)
+        manager = db.scalar(select(User).where(User.role == UserRole.CONSULTANT_MANAGER))
+        self.assertIsNotNone(manager)
+        candidate = build_notification_candidates(
+            db,
+            manager,
+            scenes=[NotificationScene.OVERDUE_FOLLOWUP],
+        )[0]
+        card = build_notification_card(candidate)
+        self.assertIsNotNone(card)
+        self.assertEqual(card["header"]["title"]["content"], "逾期跟进提醒")
+        button = card["elements"][1]["actions"][0]
+        self.assertEqual(button["text"]["content"], "处理逾期任务")
+        self.assertEqual(
+            button["url"],
+            "https://edu-ai.example.com/task-center?filter=overdue_followup",
+        )
+        self.assertIn("业务记录", card["elements"][2]["elements"][0]["content"])
+        preview = candidate_to_dict(candidate)
+        self.assertEqual(preview["message_type"], "interactive")
+        db.close()
+
+    def test_local_http_url_does_not_generate_a_broken_card_button(self) -> None:
+        db = self.session_factory()
+        set_session_workspace(db, self.workspace_id)
+        manager = db.scalar(select(User).where(User.role == UserRole.CONSULTANT_MANAGER))
+        self.assertIsNotNone(manager)
+        candidate = build_notification_candidates(
+            db,
+            manager,
+            scenes=[NotificationScene.OVERDUE_FOLLOWUP],
+        )[0]
+        settings.app_public_base_url = "http://127.0.0.1:8000"
+        self.assertIsNone(build_notification_card(candidate))
+        preview = candidate_to_dict(candidate)
+        self.assertEqual(preview["message_type"], "text")
+        self.assertIsNone(preview["action_url"])
+        db.close()
+
+    def test_notification_falls_back_to_text_without_public_url(self) -> None:
+        db = self.session_factory()
+        set_session_workspace(db, self.workspace_id)
+        manager = db.scalar(select(User).where(User.role == UserRole.CONSULTANT_MANAGER))
+        self.assertIsNotNone(manager)
+        candidate = build_notification_candidates(
+            db,
+            manager,
+            scenes=[NotificationScene.MANAGER_DAILY_REPORT],
+        )[0]
+        settings.app_public_base_url = None
+        settings.feishu_oauth_redirect_uri = None
+        self.assertIsNone(build_notification_card(candidate))
+        preview = candidate_to_dict(candidate)
+        self.assertEqual(preview["message_type"], "text")
+        self.assertIsNone(preview["action_url"])
+        db.close()
+
+    def test_live_dispatch_prefers_interactive_card(self) -> None:
+        class RecordingClient:
+            def __init__(self) -> None:
+                self.cards = []
+                self.texts = []
+
+            def send_interactive(self, open_id: str, card: dict) -> str:
+                self.cards.append((open_id, card))
+                return "om_card_message"
+
+            def send_text(self, open_id: str, content: str) -> str:
+                self.texts.append((open_id, content))
+                return "om_text_message"
+
+        db = self.session_factory()
+        set_session_workspace(db, self.workspace_id)
+        manager = db.scalar(select(User).where(User.role == UserRole.CONSULTANT_MANAGER))
+        self.assertIsNotNone(manager)
+        candidate = build_notification_candidates(
+            db,
+            manager,
+            scenes=[NotificationScene.MANAGER_DAILY_REPORT],
+        )[0]
+        settings.feishu_notification_mode = "live"
+        settings.feishu_app_id = "cli_test"
+        settings.feishu_app_secret = "secret_test"
+        recording_client = RecordingClient()
+        deliveries = dispatch_notifications(
+            db,
+            [candidate],
+            confirm_live=True,
+            client=recording_client,
+        )
+        self.assertEqual(deliveries[0].status, NotificationStatus.SENT)
+        self.assertEqual(deliveries[0].response_message_id, "om_card_message")
+        self.assertEqual(len(recording_client.cards), 1)
+        self.assertFalse(recording_client.texts)
+        db.close()
 
     def test_preview_history_permissions_and_live_guard(self) -> None:
         manager_headers = self.manager_headers()

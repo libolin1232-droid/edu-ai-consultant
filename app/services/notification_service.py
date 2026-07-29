@@ -2,6 +2,7 @@ import json
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from sqlalchemy import select
@@ -31,6 +32,8 @@ class NotificationCandidate:
     source_type: str | None
     source_id: str | None
     dedupe_key: str
+    action_path: str | None = None
+    action_label: str = "打开处理页面"
 
     @property
     def blocked_reason(self) -> str | None:
@@ -62,7 +65,7 @@ class FeishuMessageClient:
         self._token = str(payload["tenant_access_token"])
         return self._token
 
-    def send_text(self, open_id: str, content: str) -> str | None:
+    def _send_message(self, open_id: str, message_type: str, content: dict) -> str | None:
         token = self._tenant_access_token()
         response = httpx.post(
             f"{self.base_url}/open-apis/im/v1/messages",
@@ -70,8 +73,8 @@ class FeishuMessageClient:
             headers={"Authorization": f"Bearer {token}"},
             json={
                 "receive_id": open_id,
-                "msg_type": "text",
-                "content": json.dumps({"text": content}, ensure_ascii=False),
+                "msg_type": message_type,
+                "content": json.dumps(content, ensure_ascii=False),
             },
             timeout=10.0,
         )
@@ -80,6 +83,90 @@ class FeishuMessageClient:
         if payload.get("code") != 0:
             raise RuntimeError(payload.get("msg") or "飞书消息发送失败")
         return payload.get("data", {}).get("message_id")
+
+    def send_text(self, open_id: str, content: str) -> str | None:
+        return self._send_message(open_id, "text", {"text": content})
+
+    def send_interactive(self, open_id: str, card: dict) -> str | None:
+        return self._send_message(open_id, "interactive", card)
+
+
+def _public_base_url() -> str | None:
+    explicit_base = (settings.app_public_base_url or "").strip()
+    source_url = explicit_base or (settings.feishu_oauth_redirect_uri or "").strip()
+    if not source_url:
+        return None
+    parsed = urlsplit(source_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return None
+    if explicit_base:
+        return explicit_base.rstrip("/")
+    return urlunsplit((parsed.scheme, parsed.netloc, "", "", "")).rstrip("/")
+
+
+def _action_base_url() -> str | None:
+    base_url = _public_base_url()
+    if not base_url:
+        return None
+    parsed = urlsplit(base_url)
+    if parsed.scheme != "https":
+        return None
+    if parsed.hostname in {"127.0.0.1", "localhost", "::1"}:
+        return None
+    return base_url
+
+
+def _candidate_action_url(candidate: NotificationCandidate) -> str | None:
+    base_url = _action_base_url()
+    if not base_url or not candidate.action_path:
+        return None
+    return f"{base_url}/{candidate.action_path.lstrip('/')}"
+
+
+def build_notification_card(candidate: NotificationCandidate) -> dict | None:
+    action_url = _candidate_action_url(candidate)
+    if not action_url:
+        return None
+    content_lines = candidate.content.splitlines()
+    if content_lines and content_lines[0].startswith("【"):
+        content_lines = content_lines[1:]
+    body = "\n".join(content_lines).strip()
+    header_template = {
+        NotificationScene.OVERDUE_FOLLOWUP: "red",
+        NotificationScene.APPOINTMENT_REMINDER: "blue",
+        NotificationScene.APPOINTMENT_RECOVERY: "orange",
+        NotificationScene.MANAGER_DAILY_REPORT: "green",
+    }[candidate.scene]
+    return {
+        "config": {"wide_screen_mode": True},
+        "header": {
+            "template": header_template,
+            "title": {"tag": "plain_text", "content": candidate.title},
+        },
+        "elements": [
+            {"tag": "markdown", "content": body},
+            {
+                "tag": "action",
+                "actions": [
+                    {
+                        "tag": "button",
+                        "text": {"tag": "plain_text", "content": candidate.action_label},
+                        "type": "primary",
+                        "url": action_url,
+                    }
+                ],
+            },
+            {
+                "tag": "note",
+                "elements": [
+                    {
+                        "tag": "plain_text",
+                        "content": "任务完成以系统中的业务记录为准，避免误关闭和重复跟进。",
+                    }
+                ],
+            },
+        ],
+    }
 
 
 def notification_config_status() -> dict:
@@ -90,6 +177,7 @@ def notification_config_status() -> dict:
         "credentials_configured": credentials_configured,
         "live_ready": mode == "live" and credentials_configured,
         "bot_setup_required": True,
+        "interactive_cards_ready": _action_base_url() is not None,
     }
 
 
@@ -123,6 +211,8 @@ def _overdue_candidates(db: Session, now: datetime) -> list[NotificationCandidat
                 source_type="task_center",
                 source_id=None,
                 dedupe_key=f"overdue:{consultant.user_id}:{local_date}",
+                action_path="/task-center?filter=overdue_followup",
+                action_label="处理逾期任务",
             )
         )
     return candidates
@@ -164,6 +254,8 @@ def _appointment_reminder_candidates(db: Session, now: datetime) -> list[Notific
                 source_type="appointment",
                 source_id=str(appointment.appointment_id),
                 dedupe_key=f"appointment:{appointment.appointment_id}:{appointment.scheduled_at.isoformat()}",
+                action_path="/followup-calendar",
+                action_label="查看邀约日历",
             )
         )
     return candidates
@@ -190,6 +282,8 @@ def _recovery_candidates(db: Session, now: datetime) -> list[NotificationCandida
                 source_type="task_center",
                 source_id=None,
                 dedupe_key=f"recovery:{consultant.user_id}:{local_date}",
+                action_path="/task-center?filter=appointment_recovery",
+                action_label="处理邀约挽回",
             )
         )
     return candidates
@@ -220,6 +314,8 @@ def _manager_report_candidates(db: Session, current_user: User, now: datetime) -
             source_type="manager_dashboard",
             source_id=None,
             dedupe_key=f"manager-report:{manager.user_id}:{local_date}",
+            action_path="/manager-dashboard",
+            action_label="打开主管看板",
         )
         for manager in managers
     ]
@@ -274,6 +370,7 @@ def build_due_notification_candidates(
 
 def candidate_to_dict(candidate: NotificationCandidate) -> dict:
     blocked_reason = candidate.blocked_reason
+    action_url = _candidate_action_url(candidate)
     return {
         "scene": candidate.scene,
         "recipient_user_id": candidate.recipient.user_id,
@@ -286,6 +383,8 @@ def candidate_to_dict(candidate: NotificationCandidate) -> dict:
         "dedupe_key": candidate.dedupe_key,
         "can_send": blocked_reason is None,
         "blocked_reason": blocked_reason,
+        "message_type": "interactive" if action_url else "text",
+        "action_url": action_url,
     }
 
 
@@ -327,10 +426,17 @@ def dispatch_notifications(
                 delivery.error_message = candidate.blocked_reason
             else:
                 try:
-                    delivery.response_message_id = client.send_text(
-                        candidate.recipient.feishu_open_id or "",
-                        candidate.content,
-                    )
+                    card = build_notification_card(candidate)
+                    if card:
+                        delivery.response_message_id = client.send_interactive(
+                            candidate.recipient.feishu_open_id or "",
+                            card,
+                        )
+                    else:
+                        delivery.response_message_id = client.send_text(
+                            candidate.recipient.feishu_open_id or "",
+                            candidate.content,
+                        )
                     delivery.status = NotificationStatus.SENT
                     delivery.sent_at = datetime.now(timezone.utc)
                     time.sleep(0.22)

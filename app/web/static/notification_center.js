@@ -22,6 +22,7 @@ function selectedScenes() {
 }
 
 function actionHref(item) {
+  if (item.action_url) return item.action_url;
   if (item.source_type === "appointment") return "/followup-calendar";
   if (item.source_type === "manager_dashboard") return "/manager-dashboard";
   return "/task-center";
@@ -41,7 +42,7 @@ function renderCandidates(items) {
   container.innerHTML = items.map((item) => `
     <article class="notification-card">
       <header>
-        <div><span class="scene-tag">${escapeHtml(sceneLabels[item.scene] || item.scene)}</span><h3>${escapeHtml(item.title)}</h3></div>
+        <div><span class="scene-tag">${escapeHtml(sceneLabels[item.scene] || item.scene)} · ${item.message_type === "interactive" ? "飞书卡片" : "文本"}</span><h3>${escapeHtml(item.title)}</h3></div>
         <a href="${actionHref(item)}">查看业务</a>
       </header>
       <p>${escapeHtml(item.content)}</p>
@@ -94,7 +95,9 @@ function renderDispatchDetails(result) {
 
 async function loadConfig() {
   const config = await api("/api/v1/notifications/config");
-  document.getElementById("modeMetric").textContent = config.live_ready ? "真实发送" : "安全预览";
+  document.getElementById("modeMetric").textContent = config.live_ready
+    ? config.interactive_cards_ready ? "真实卡片" : "真实文本"
+    : config.interactive_cards_ready ? "卡片预览" : "安全预览";
   document.getElementById("sendLiveBtn").disabled = !config.live_ready;
 }
 

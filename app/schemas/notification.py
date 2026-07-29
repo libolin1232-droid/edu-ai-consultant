@@ -26,6 +26,8 @@ class NotificationCandidateResponse(BaseModel):
     dedupe_key: str
     can_send: bool
     blocked_reason: str | None = None
+    message_type: str = "text"
+    action_url: str | None = None
 
 
 class NotificationConfigResponse(BaseModel):
@@ -33,6 +35,7 @@ class NotificationConfigResponse(BaseModel):
     credentials_configured: bool
     live_ready: bool
     bot_setup_required: bool = True
+    interactive_cards_ready: bool = False
 
 
 class NotificationDeliveryResponse(BaseModel):
