@@ -13,6 +13,7 @@ from app.models.appointment import (
 from app.models.customer import Customer, CustomerStage, CustomerStageLog
 from app.models.followup import CustomerFollowup
 from app.schemas.appointment import AppointmentCreate, AppointmentUpdate
+from app.services.feishu_calendar_service import queue_appointment_calendar_sync
 
 
 ACTIVE_STAGE_RANK = {
@@ -37,6 +38,8 @@ def create_appointment(db: Session, payload: AppointmentCreate, consultant_id: U
         result_notes=payload.result_notes,
     )
     db.add(appointment)
+    db.flush()
+    queue_appointment_calendar_sync(db, appointment)
     db.commit()
     db.refresh(appointment)
     return appointment
@@ -98,6 +101,8 @@ def sync_appointment_from_followup(db: Session, followup: CustomerFollowup) -> C
             result_notes=followup.communication_summary or followup.surface_feedback,
         )
     db.add(appointment)
+    db.flush()
+    queue_appointment_calendar_sync(db, appointment)
     db.commit()
     db.refresh(appointment)
     return appointment
@@ -187,6 +192,8 @@ def update_appointment(
 
     db.add(customer)
     db.add(appointment)
+    db.flush()
+    queue_appointment_calendar_sync(db, appointment)
     db.commit()
     db.refresh(appointment)
     return appointment

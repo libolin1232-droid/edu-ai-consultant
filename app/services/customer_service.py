@@ -11,6 +11,7 @@ from app.models.manual_task import ManualTask, ManualTaskStatus
 from app.models.user import User
 from app.schemas.customer import CustomerCreate, CustomerUpdate
 from app.services.system_service import add_audit_log
+from app.services.feishu_calendar_service import queue_appointment_calendar_sync
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,7 @@ def transfer_customer_owner(
     for appointment in active_appointments:
         appointment.consultant_id = to_owner.user_id
         db.add(appointment)
+        queue_appointment_calendar_sync(db, appointment)
 
     pending_tasks = db.scalars(
         select(ManualTask).where(
@@ -176,6 +178,7 @@ def move_customer_to_manager_pool(
     for appointment in active_appointments:
         appointment.consultant_id = manager_id
         db.add(appointment)
+        queue_appointment_calendar_sync(db, appointment)
 
     pending_tasks = db.scalars(
         select(ManualTask).where(

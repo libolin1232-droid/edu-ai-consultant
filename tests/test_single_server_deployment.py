@@ -17,6 +17,7 @@ def deployment_settings(**overrides) -> Settings:
             "A_url_safe_database_password_2026@db:5432/edu_ai"
         ),
         "feishu_notification_mode": "preview",
+        "feishu_calendar_mode": "disabled",
         "ai_model_provider": "disabled",
     }
     values.update(overrides)
@@ -49,6 +50,7 @@ class SingleServerDeploymentTestCase(unittest.TestCase):
                 ai_model_provider="external",
                 ai_model_name="example-model",
                 feishu_notification_mode="live",
+                feishu_calendar_mode="live",
                 feishu_app_id="cli_example",
                 feishu_app_secret="secret",
             ),
@@ -68,6 +70,7 @@ class SingleServerDeploymentTestCase(unittest.TestCase):
                 "database_connection_alignment",
                 "ai_disabled",
                 "feishu_preview",
+                "feishu_calendar_disabled",
             }.issubset(blocking_codes)
         )
 
@@ -90,6 +93,7 @@ class SingleServerDeploymentTestCase(unittest.TestCase):
         self.assertIn("postgres_data:/var/lib/postgresql/data", compose)
         self.assertIn("condition: service_healthy", compose)
         self.assertIn("AI_MODEL_PROVIDER=disabled", environment_example)
+        self.assertIn("FEISHU_CALENDAR_MODE=disabled", environment_example)
         self.assertIn("deploy/single-server.env", gitignore)
         self.assertIn("pg_restore --list", backup_script)
         self.assertIn("sha256sum", backup_script)

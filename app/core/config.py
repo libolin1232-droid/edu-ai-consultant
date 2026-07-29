@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     feishu_app_id: str | None = None
     feishu_app_secret: str | None = None
     feishu_notification_mode: str = "preview"
+    feishu_calendar_mode: str = "disabled"
+    feishu_calendar_name: str = "教培咨询正式邀约"
+    feishu_appointment_duration_minutes: int = 60
     feishu_api_base_url: str = "https://open.feishu.cn"
     feishu_oauth_redirect_uri: str | None = None
     feishu_oauth_authorize_url: str = "https://accounts.feishu.cn/open-apis/authen/v1/authorize"

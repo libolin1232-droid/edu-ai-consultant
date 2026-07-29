@@ -1155,6 +1155,29 @@
 - `GET /api/v1/notifications/deliveries?limit=100`
 - 返回 `preview`、`sent`、`failed`、`skipped` 状态及飞书消息编号、错误原因和时间。
 
+## 2026-07-29 飞书正式邀约日历同步
+
+以下接口只允许主管、校长和管理员使用。系统邀约先保存，再由独立同步记录调用飞书，外部接口失败不会回滚业务数据。
+
+### 查询日历同步配置
+
+- `GET /api/v1/calendar-sync/config`
+- 返回日历模式、凭证状态、共享日历绑定情况及待处理、成功、失败数量，不返回 App Secret。
+
+### 预览或执行同步
+
+- `POST /api/v1/calendar-sync/run`
+- `confirm_live=false`：补齐历史正式邀约的待同步记录并返回预览，不调用飞书。
+- `confirm_live=true`：仅当 `FEISHU_CALENDAR_MODE=live` 且 App ID/Secret 已配置时执行。
+- `include_failed=true` 时同时重试失败记录；`limit` 单次最多 300 条。
+- 创建日程使用“系统邀约编号 + 当前负责人”作为幂等键；改期和结果更新同一日程，负责人交接时为新负责人重建日程。
+
+### 查询同步记录
+
+- `GET /api/v1/calendar-sync/records?limit=100`
+- 返回邀约编号、同步状态、日历与日程编号、当前参与人、尝试次数、失败原因和时间。
+- 日程内容不包含电话、学校、成绩、抗拒点、沟通记录和结果备注。
+
 ## 2026-07-15 知识审核发布与文件导入接口
 
 以下维护接口仅限主管、校长和管理员。咨询师只能读取已发布且启用的知识。

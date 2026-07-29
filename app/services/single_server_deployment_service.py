@@ -140,6 +140,17 @@ def evaluate_single_server_deployment_environment(
         )
     )
 
+    feishu_calendar_disabled = config.feishu_calendar_mode.strip().lower() == "disabled"
+    checks.append(
+        _check(
+            code="feishu_calendar_disabled",
+            name="飞书日历",
+            valid=feishu_calendar_disabled,
+            ok_message="首发初始化阶段未启用真实日历同步。",
+            error_message="首次初始化应保持 FEISHU_CALENDAR_MODE=disabled，权限验收后再开启同步。",
+        )
+    )
+
     return SingleServerDeploymentReadiness(
         ready=all(check.status == "ok" for check in checks),
         checks=tuple(checks),
