@@ -1359,3 +1359,26 @@
 - `source_of_truth=system_database`、`writeback_enabled=false`，当前只生成预览，不调用飞书。
 - 投影不包含家长/学生姓名、手机号、微信、学校、成绩、学习情况原文、抗拒点、沟通记录、AI 建议原文、邀约备注或手工任务描述。
 - 记录使用稳定客户、邀约和任务代号串联，数据继续受当前工作空间隔离。
+
+### 配置状态
+
+- `GET /api/v1/bitable-sync/config`
+- 返回应用身份配置、当前工作空间是否已绑定、三张数据表编号、最近刷新时间和失败原因。
+- 不返回 App Secret。
+
+### 初始化三张表
+
+- `POST /api/v1/bitable-sync/setup`
+- 仅主管、校长、管理员和工作空间所有者可调用。
+- `confirm_live=true`：显式确认调用飞书。
+- `existing_app_token`：可选；用于复用已经验收的应用自有 Base。当前工作空间已绑定其他 Base 时禁止直接替换。
+- 初始化“客户推进、正式邀约、待办风险”三张表，并将当前用户添加为只读协作者。
+- 绑定按工作空间隔离，不同机构不能复用同一条本地绑定记录。
+
+### 幂等刷新
+
+- `POST /api/v1/bitable-sync/refresh`
+- `data_mode=synthetic`：只写固定合成记录，用于权限和字段验收。
+- `data_mode=workspace_projection`：写当前工作空间脱敏投影，必须同时提交 `confirm_masked_projection=true`。
+- 重复刷新按稳定主键更新原记录；缺失记录批量新增，过期或空白记录批量删除。
+- 飞书失败会标记绑定失败并保留原因，不改变客户、任务、邀约或结果。

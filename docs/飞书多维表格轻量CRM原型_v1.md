@@ -66,9 +66,12 @@ v1 不向多维表格投影：
 
 ```text
 GET /api/v1/bitable-sync/preview
+GET /api/v1/bitable-sync/config
+POST /api/v1/bitable-sync/setup
+POST /api/v1/bitable-sync/refresh
 ```
 
-返回：
+预览接口返回：
 
 - `source_of_truth=system_database`；
 - `writeback_enabled=false`；
@@ -76,30 +79,34 @@ GET /api/v1/bitable-sync/preview
 - 排除字段清单；
 - 三张表的字段定义和脱敏记录。
 
-当前接口只生成本地预览，不调用飞书、不创建多维表格。
+`setup` 使用应用身份为当前工作空间绑定一个独立 Base，并初始化三张表。`refresh` 支持：
 
-## 5. 下一阶段
+- `data_mode=synthetic`：只写入固定合成验收记录；
+- `data_mode=workspace_projection`：写入当前工作空间脱敏投影，必须额外确认 `confirm_masked_projection=true`。
 
-真实写入分两步：
+所有真实飞书写操作都要求 `confirm_live=true`，且仅主管、校长、管理员或工作空间所有者可以执行。
 
-1. 使用应用身份创建机构独立多维表格和三张数据表。
-2. 使用系统编号幂等刷新记录，保留飞书视图、筛选和看板配置。
+## 5. 当前进度
 
-真实写入前需要在飞书开放平台开通并发布：
+- 使用应用身份创建或复用机构独立多维表格；
+- 使用工作空间级绑定保存三张表编号，避免不同机构串表；
+- 使用稳定业务代号批量新增、更新和删除，重复刷新不制造重复记录；
+- 首次刷新会删除飞书新表自动生成的空白记录；
+- 飞书失败只记录绑定错误，不回滚系统客户、任务或邀约；
+- 操作写入系统审计，但不记录 App Secret 或真实业务内容。
 
-- 创建多维表格；
-- 查看、评论、编辑和管理多维表格。
+下一步在人工确认合成表字段后，才执行 `workspace_projection` 脱敏数据验收；当前没有把开发库客户投影发送到飞书。
 
-权限发布后先用合成数据创建测试多维表格，人工确认字段、可见范围和删除方式，再考虑同步开发库投影。
-
-### 2026-07-29 应用身份验收
+### 2026-07-29 应用身份与三表验收
 
 - 已使用 `tenant_access_token` 创建应用自有测试多维表格。
-- 已新增测试字段并写入一条不含真实客户资料的合成记录。
+- 已将原测试表整理为“客户推进”，并新增“正式邀约”和“待办风险”。
+- 已删除 10 条飞书默认空白记录，每张表写入一条固定合成记录。
+- 第二次刷新结果为新增 0、删除 0、更新 3，没有生成重复记录。
 - 已将真实主管飞书账号添加为只读协作者。
 - 当前只读投影不需要多维表格的用户身份权限。
 - 只有未来需要操作用户本人创建的多维表格、写入用户个人云空间或代表用户执行操作时，才评估增加用户身份权限。
-- 本次只验证应用身份链路；三张正式投影表和幂等刷新仍需继续开发。
+- 本次未写入开发库客户投影或任何真实客户资料。
 
 ## 6. 验收标准
 
@@ -117,3 +124,5 @@ GET /api/v1/bitable-sync/preview
 - 创建多维表格：`https://open.feishu.cn/document/server-docs/docs/bitable-v1/app/create`
 - 新增字段：`https://open.feishu.cn/document/server-docs/docs/bitable-v1/app-table-field/create`
 - 批量新增记录：`https://open.feishu.cn/document/server-docs/docs/bitable-v1/app-table-record/batch_create`
+- 批量更新记录：`https://open.feishu.cn/document/server-docs/docs/bitable-v1/app-table-record/batch_update`
+- 批量删除记录：`https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/bitable-v1/app-table-record/batch_delete`

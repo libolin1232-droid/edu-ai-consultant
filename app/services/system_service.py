@@ -89,6 +89,27 @@ def collect_runtime_issues(config: Settings) -> list[RuntimeIssue]:
                 message="飞书真实发送已开启，但应用凭证不完整。",
             )
         )
+    bitable_mode = config.feishu_bitable_mode.strip().lower()
+    if bitable_mode not in {"disabled", "live"}:
+        issues.append(
+            RuntimeIssue(
+                code="invalid_feishu_bitable_mode",
+                name="飞书多维表格",
+                status=unsafe_status,
+                message="飞书多维表格模式无效，只允许 disabled 或 live。",
+            )
+        )
+    elif bitable_mode == "live" and not (
+        config.feishu_app_id and config.feishu_app_secret
+    ):
+        issues.append(
+            RuntimeIssue(
+                code="incomplete_feishu_bitable_config",
+                name="飞书多维表格",
+                status=unsafe_status,
+                message="飞书多维表格真实同步已开启，但应用凭证不完整。",
+            )
+        )
     if config.feishu_oauth_redirect_uri and not (
         config.feishu_app_id and config.feishu_app_secret
     ):

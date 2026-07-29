@@ -1,27 +1,222 @@
 import json
 import unittest
 from datetime import datetime, timedelta, timezone
-
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.db.base  # noqa: F401
 from app.api.deps import get_db
+from app.core.config import settings
 from app.core.security import hash_password
 from app.db.base_class import Base
 from app.db.workspace_scope import set_session_workspace
 from app.main import app
 from app.models.appointment import AppointmentStatus, AppointmentType, CustomerAppointment
+from app.models.bitable_sync import (
+    FeishuBitableBinding,
+    FeishuBitableBindingStatus,
+)
 from app.models.customer import Customer, CustomerStage, LeadSource
 from app.models.followup import CustomerFollowup, FollowupChannel, PrimaryObjection
 from app.models.user import User, UserRole, UserStatus
+from app.services.feishu_bitable_client import FeishuBitableError
+from app.services.feishu_bitable_service import (
+    build_bitable_projection,
+    build_synthetic_bitable_projection,
+    refresh_bitable_projection,
+    setup_bitable_binding,
+)
 from tests.support import create_team_workspace
+
+
+class RecordingBitableClient:
+    def __init__(self) -> None:
+        self.app_token = "app_test"
+        self.table_sequence = 1
+        self.field_sequence = 10
+        self.record_sequence = 20
+        self.shared_open_ids: list[str] = []
+        self.tables = {
+            "tbl_default": {
+                "name": "数据表",
+                "fields": [
+                    {
+                        "field_id": "fld_primary",
+                        "field_name": "多行文本",
+                        "type": 1,
+                        "is_primary": True,
+                    },
+                    {
+                        "field_id": "fld_select",
+                        "field_name": "单选",
+                        "type": 3,
+                        "is_primary": False,
+                    },
+                    {
+                        "field_id": "fld_date",
+                        "field_name": "日期",
+                        "type": 5,
+                        "is_primary": False,
+                    },
+                    {
+                        "field_id": "fld_attachment",
+                        "field_name": "附件",
+                        "type": 17,
+                        "is_primary": False,
+                    },
+                ],
+                "records": [
+                    {"record_id": f"rec_blank_{index}", "fields": {}}
+                    for index in range(10)
+                ],
+            }
+        }
+
+    def create_app(self, name: str) -> tuple[str, str]:
+        return self.app_token, f"https://www.feishu.cn/base/{self.app_token}"
+
+    def get_app(self, app_token: str) -> dict:
+        if app_token != self.app_token:
+            raise FeishuBitableError("unknown app")
+        return {"name": "test"}
+
+    def list_tables(self, app_token: str) -> list[dict]:
+        return [
+            {"table_id": table_id, "name": table["name"]}
+            for table_id, table in self.tables.items()
+        ]
+
+    def create_table(self, app_token: str, name: str, primary_field: str) -> str:
+        self.table_sequence += 1
+        table_id = f"tbl_{self.table_sequence}"
+        self.tables[table_id] = {
+            "name": name,
+            "fields": [
+                {
+                    "field_id": f"fld_primary_{self.table_sequence}",
+                    "field_name": primary_field,
+                    "type": 1,
+                    "is_primary": True,
+                }
+            ],
+            "records": [],
+        }
+        return table_id
+
+    def update_table_name(self, app_token: str, table_id: str, name: str) -> None:
+        self.tables[table_id]["name"] = name
+
+    def list_fields(self, app_token: str, table_id: str) -> list[dict]:
+        return list(self.tables[table_id]["fields"])
+
+    def update_primary_field(
+        self,
+        app_token: str,
+        table_id: str,
+        field_id: str,
+        field_name: str,
+    ) -> None:
+        field = next(
+            item
+            for item in self.tables[table_id]["fields"]
+            if item["field_id"] == field_id
+        )
+        field["field_name"] = field_name
+        field["type"] = 1
+
+    def create_field(
+        self,
+        app_token: str,
+        table_id: str,
+        *,
+        field_name: str,
+        field_type: int,
+        description: str,
+    ) -> str:
+        self.field_sequence += 1
+        field_id = f"fld_{self.field_sequence}"
+        self.tables[table_id]["fields"].append(
+            {
+                "field_id": field_id,
+                "field_name": field_name,
+                "type": field_type,
+                "is_primary": False,
+            }
+        )
+        return field_id
+
+    def delete_field(self, app_token: str, table_id: str, field_id: str) -> None:
+        self.tables[table_id]["fields"] = [
+            item
+            for item in self.tables[table_id]["fields"]
+            if item["field_id"] != field_id
+        ]
+
+    def list_records(self, app_token: str, table_id: str) -> list[dict]:
+        return list(self.tables[table_id]["records"])
+
+    def batch_create_records(
+        self,
+        app_token: str,
+        table_id: str,
+        records: list[dict],
+    ) -> None:
+        for fields in records:
+            self.record_sequence += 1
+            self.tables[table_id]["records"].append(
+                {
+                    "record_id": f"rec_{self.record_sequence}",
+                    "fields": fields,
+                }
+            )
+
+    def batch_update_records(
+        self,
+        app_token: str,
+        table_id: str,
+        records: list[dict],
+    ) -> None:
+        by_id = {
+            item["record_id"]: item
+            for item in self.tables[table_id]["records"]
+        }
+        for update in records:
+            by_id[update["record_id"]]["fields"] = update["fields"]
+
+    def batch_delete_records(
+        self,
+        app_token: str,
+        table_id: str,
+        record_ids: list[str],
+    ) -> None:
+        deleting = set(record_ids)
+        self.tables[table_id]["records"] = [
+            item
+            for item in self.tables[table_id]["records"]
+            if item["record_id"] not in deleting
+        ]
+
+    def add_view_collaborator(self, app_token: str, open_id: str) -> None:
+        self.shared_open_ids.append(open_id)
+
+
+class FailingBitableClient(RecordingBitableClient):
+    def batch_create_records(
+        self,
+        app_token: str,
+        table_id: str,
+        records: list[dict],
+    ) -> None:
+        raise FeishuBitableError("bitable unavailable")
 
 
 class FeishuBitableProjectionTestCase(unittest.TestCase):
     def setUp(self) -> None:
+        self.original_bitable_mode = settings.feishu_bitable_mode
+        self.original_app_id = settings.feishu_app_id
+        self.original_app_secret = settings.feishu_app_secret
         self.engine = create_engine(
             "sqlite://",
             connect_args={"check_same_thread": False},
@@ -41,6 +236,7 @@ class FeishuBitableProjectionTestCase(unittest.TestCase):
             role=UserRole.CONSULTANT_MANAGER,
             status=UserStatus.ACTIVE,
             password_hash=hash_password("manager-test"),
+            feishu_open_id="ou_projection_manager",
         )
         consultant = User(
             name="投影咨询师",
@@ -63,6 +259,7 @@ class FeishuBitableProjectionTestCase(unittest.TestCase):
         db.commit()
         db.refresh(manager)
         db.refresh(consultant)
+        self.manager_id = manager.user_id
 
         customer = Customer(
             parent_name="敏感家长甲",
@@ -157,6 +354,9 @@ class FeishuBitableProjectionTestCase(unittest.TestCase):
         app.dependency_overrides.clear()
         Base.metadata.drop_all(self.engine)
         self.engine.dispose()
+        settings.feishu_bitable_mode = self.original_bitable_mode
+        settings.feishu_app_id = self.original_app_id
+        settings.feishu_app_secret = self.original_app_secret
 
     def headers(self, mobile: str, password: str) -> dict[str, str]:
         response = self.client.post(
@@ -221,6 +421,114 @@ class FeishuBitableProjectionTestCase(unittest.TestCase):
         )
         body = json.dumps(manager_response.json(), ensure_ascii=False)
         self.assertNotIn("机构B机密科目", body)
+
+    def test_setup_and_repeated_synthetic_refresh_keep_three_unique_tables(self) -> None:
+        settings.feishu_bitable_mode = "live"
+        settings.feishu_app_id = "cli_test"
+        settings.feishu_app_secret = "secret_test"
+        remote = RecordingBitableClient()
+        db = self.session_factory()
+        set_session_workspace(db, self.workspace_id)
+        manager = db.get(User, self.manager_id)
+        template = build_bitable_projection(db, manager)
+
+        binding = setup_bitable_binding(
+            db,
+            manager,
+            template,
+            confirm_live=True,
+            existing_app_token=remote.app_token,
+            client=remote,
+        )
+        self.assertEqual(binding.status, FeishuBitableBindingStatus.READY)
+        self.assertEqual(len(remote.tables), 3)
+        self.assertEqual(
+            {table["name"] for table in remote.tables.values()},
+            {"客户推进", "正式邀约", "待办风险"},
+        )
+        self.assertEqual(remote.shared_open_ids, ["ou_projection_manager"])
+        customer_fields = {
+            item["field_name"]
+            for item in remote.tables[binding.customer_table_id]["fields"]
+        }
+        self.assertNotIn("单选", customer_fields)
+        self.assertNotIn("日期", customer_fields)
+        self.assertNotIn("附件", customer_fields)
+
+        synthetic = build_synthetic_bitable_projection(template)
+        _, first = refresh_bitable_projection(
+            db,
+            manager,
+            synthetic,
+            confirm_live=True,
+            client=remote,
+        )
+        self.assertEqual(sum(item.created for item in first), 3)
+        self.assertEqual(sum(item.deleted for item in first), 10)
+        for table in remote.tables.values():
+            self.assertEqual(len(table["records"]), 1)
+
+        _, second = refresh_bitable_projection(
+            db,
+            manager,
+            synthetic,
+            confirm_live=True,
+            client=remote,
+        )
+        self.assertEqual(sum(item.created for item in second), 0)
+        self.assertEqual(sum(item.updated for item in second), 3)
+        self.assertEqual(sum(item.deleted for item in second), 0)
+        for table in remote.tables.values():
+            self.assertEqual(len(table["records"]), 1)
+        db.close()
+
+    def test_remote_failure_is_recorded_without_removing_business_data(self) -> None:
+        settings.feishu_bitable_mode = "live"
+        settings.feishu_app_id = "cli_test"
+        settings.feishu_app_secret = "secret_test"
+        remote = FailingBitableClient()
+        db = self.session_factory()
+        set_session_workspace(db, self.workspace_id)
+        manager = db.get(User, self.manager_id)
+        template = build_bitable_projection(db, manager)
+        binding = setup_bitable_binding(
+            db,
+            manager,
+            template,
+            confirm_live=True,
+            client=remote,
+        )
+        with self.assertRaisesRegex(FeishuBitableError, "bitable unavailable"):
+            refresh_bitable_projection(
+                db,
+                manager,
+                build_synthetic_bitable_projection(template),
+                confirm_live=True,
+                client=remote,
+            )
+        db.expire_all()
+        failed_binding = db.get(FeishuBitableBinding, binding.binding_id)
+        self.assertEqual(failed_binding.status, FeishuBitableBindingStatus.FAILED)
+        self.assertEqual(
+            db.scalar(select(func.count()).select_from(Customer)),
+            1,
+        )
+        db.close()
+
+    def test_live_setup_requires_explicit_enabled_configuration(self) -> None:
+        settings.feishu_bitable_mode = "disabled"
+        response = self.client.post(
+            "/api/v1/bitable-sync/setup",
+            headers=self.headers("13831000001", "manager-test"),
+            json={"confirm_live": True, "existing_app_token": "app_test"},
+        )
+        self.assertEqual(response.status_code, 409, response.text)
+
+        forbidden = self.client.get(
+            "/api/v1/bitable-sync/config",
+            headers=self.headers("13831000000", "consultant-test"),
+        )
+        self.assertEqual(forbidden.status_code, 403)
 
 
 if __name__ == "__main__":

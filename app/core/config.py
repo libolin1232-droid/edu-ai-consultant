@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     feishu_app_secret: str | None = None
     feishu_notification_mode: str = "preview"
     feishu_calendar_mode: str = "disabled"
+    feishu_bitable_mode: str = "disabled"
     feishu_calendar_name: str = "教培咨询正式邀约"
     feishu_appointment_duration_minutes: int = 60
     feishu_api_base_url: str = "https://open.feishu.cn"

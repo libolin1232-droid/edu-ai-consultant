@@ -1,6 +1,7 @@
 from app.db.base_class import Base
 from app.models.ai_suggestion import AISuggestion
 from app.models.appointment import CustomerAppointment, CustomerAppointmentChange
+from app.models.bitable_sync import FeishuBitableBinding
 from app.models.calendar_sync import FeishuAppointmentSync, FeishuCalendarBinding
 from app.models.customer import Customer, CustomerOwnerTransfer, CustomerStageLog
 from app.models.customer_import import CustomerImportBatch, CustomerImportRecord, CustomerImportedFollowup
@@ -22,6 +23,7 @@ __all__ = [
     "Customer",
     "CustomerAppointment",
     "CustomerAppointmentChange",
+    "FeishuBitableBinding",
     "FeishuAppointmentSync",
     "FeishuCalendarBinding",
     "CustomerConversionOutcome",
