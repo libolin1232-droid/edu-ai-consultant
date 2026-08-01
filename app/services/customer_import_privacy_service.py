@@ -28,10 +28,10 @@ BOOLEAN_VALUES = {"是", "否", "有", "无", "已添加", "未添加", "yes", "
 def _safe_unknown_profile(header: str) -> tuple[str, str, str, list[str]]:
     normalized = re.sub(r"\s+", "", header).lower()
     if re.search(r"家长|监护人|联系人|爸爸|妈妈", normalized) and re.search(
-        r"姓名|名字|称呼|名", normalized
+        r"姓名|名字|称呼|称谓|名", normalized
     ):
         return "家长称呼列", "person_name", "high", ["家长甲", "家长乙"]
-    if re.search(r"学生|学员|孩子|娃娃|宝贝", normalized) and re.search(
+    if re.search(r"学生|学员|孩子|娃娃|娃|宝贝", normalized) and re.search(
         r"姓名|名字|称呼|名", normalized
     ):
         return "学生称呼列", "person_name", "high", ["学生甲", "学生乙"]
@@ -39,7 +39,7 @@ def _safe_unknown_profile(header: str) -> tuple[str, str, str, list[str]]:
         return "联系电话列", "phone", "high", ["138****0001", "139****0002"]
     if re.search(r"年级|届别|学段", normalized):
         return "学生年级列", "grade", "medium", ["初一", "五年级"]
-    if re.search(r"科目|学科|补习方向|辅导方向", normalized):
+    if re.search(r"科目|学科|补习方向|辅导方向|咨询方向", normalized):
         return "意向科目列", "subject", "medium", ["数学", "英语"]
     if re.search(r"来源|渠道|获客|线索入口", normalized):
         return "客户来源列", "lead_source", "medium", ["来源甲", "来源乙"]

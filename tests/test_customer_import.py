@@ -60,6 +60,12 @@ class ImportMappingGateway:
         )
 
 
+class TimeoutImportMappingGateway(ImportMappingGateway):
+    def generate_json(self, **kwargs):
+        self.calls.append(kwargs)
+        raise TimeoutError
+
+
 class CustomerImportTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.engine = create_engine(
@@ -520,9 +526,42 @@ class CustomerImportTestCase(unittest.TestCase):
         self.assertIn(b"previewPrivacyPackageBtn", page.content)
         self.assertIn("当前没有向外部模型发送任何内容", script.text)
 
+    def test_privacy_preview_rewrites_nonstandard_business_headers_locally(self) -> None:
+        consultant_headers = self.headers("13870000000", "consultant-test")
+        content = self.xlsx_file(
+            ["妈妈称谓", "娃名", "咨询方向", "家长手机号", "是否在培", "沟通日志"],
+            [["家长甲", "学生甲", "数学", "13970000008", "是", "8月1日已沟通"]],
+        )
+        response = self.client.post(
+            "/api/v1/customers/import/privacy-preview",
+            headers=consultant_headers,
+            files={
+                "file": (
+                    "legacy.xlsx",
+                    content,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        safe_headers = [
+            column["safe_header"] for column in response.json()["ai_payload"]["columns"]
+        ]
+        self.assertEqual(
+            safe_headers,
+            [
+                "家长称呼列",
+                "学生称呼列",
+                "意向科目列",
+                "联系电话列",
+                "其他机构状态列",
+                "历史跟进列",
+            ],
+        )
+
     def test_ai_mapping_only_sends_privacy_package_and_requires_manual_preview(self) -> None:
         consultant_headers = self.headers("13870000000", "consultant-test")
-        custom_header = "本校娃娃称呼"
+        custom_header = "本校对象一"
         raw_name = "敏感学生姓名"
         raw_phone = "13971234567"
         content = self.xlsx_file(
@@ -554,8 +593,13 @@ class CustomerImportTestCase(unittest.TestCase):
         self.assertEqual(report["detected_mapping"][custom_header], "student_name")
         self.assertEqual(report["detected_mapping"]["联系电话"], "phone")
         self.assertEqual(len(gateway.calls), 1)
+        self.assertEqual(gateway.calls[0]["timeout_seconds"], 20.0)
         safe_columns = gateway.calls[0]["payload"]["privacy_package"]["columns"]
-        self.assertEqual(safe_columns[0]["safe_header"], "学生称呼列")
+        self.assertEqual(safe_columns[0]["safe_header"], "自定义业务列")
+        self.assertEqual(
+            gateway.calls[0]["payload"]["locally_resolved_columns"],
+            [{"column_id": "C2", "target_field": "phone"}],
+        )
         external_payload = json.dumps(gateway.calls[0]["payload"], ensure_ascii=False)
         for sensitive_value in (
             custom_header,
@@ -624,6 +668,43 @@ class CustomerImportTestCase(unittest.TestCase):
         self.assertEqual(second.json()["fallback_reason"], "retry_cooldown")
         self.assertNotIn("陌生学生列", second.json()["detected_mapping"])
         self.assertEqual(second.json()["detected_mapping"]["联系电话"], "phone")
+
+    def test_ai_timeout_keeps_locally_rewritten_nonstandard_mapping(self) -> None:
+        consultant_headers = self.headers("13870000000", "consultant-test")
+        content = self.xlsx_file(
+            ["妈妈称谓", "娃名", "家长手机号", "沟通日志"],
+            [["家长甲", "学生甲", "13970000009", "8月1日已沟通"]],
+        )
+        gateway = TimeoutImportMappingGateway()
+        with patch(
+            "app.api.v1.endpoints.customer_imports.configured_model_gateway",
+            return_value=gateway,
+        ):
+            response = self.client.post(
+                "/api/v1/customers/import/ai-mapping",
+                headers=consultant_headers,
+                files={
+                    "file": (
+                        "legacy.xlsx",
+                        content,
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                },
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        report = response.json()
+        self.assertFalse(report["model_enhanced"])
+        self.assertEqual(report["fallback_reason"], "timeout")
+        self.assertEqual(
+            report["detected_mapping"],
+            {
+                "妈妈称谓": "parent_name",
+                "娃名": "student_name",
+                "家长手机号": "phone",
+            },
+        )
+        self.assertEqual(len(gateway.calls), 1)
 
     def test_manager_assignment_permissions_and_active_customer_retention(self) -> None:
         manager_headers = self.headers("13870000001", "manager-test")

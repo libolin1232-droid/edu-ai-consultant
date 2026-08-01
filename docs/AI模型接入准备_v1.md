@@ -55,7 +55,8 @@
 ```text
 AI_MODEL_PROVIDER=disabled
 AI_MODEL_NAME=kimi-k2.6
-AI_MODEL_TIMEOUT_SECONDS=12
+AI_MODEL_TIMEOUT_SECONDS=8
+AI_IMPORT_MAPPING_TIMEOUT_SECONDS=20
 AI_PROMPT_VERSION=followup-advice-v1
 AI_MODEL_RETRY_COOLDOWN_SECONDS=20
 AI_MODEL_DAILY_REQUEST_LIMIT=60
@@ -105,10 +106,12 @@ MOONSHOT_API_BASE_URL=https://api.moonshot.cn/v1
 ```
 
 - 本机规则已经确定的字段优先于模型结果。
+- 原表头已被本机改写为明确标准语义的列直接使用本机结果；模型只分析仍然模糊的列，并接收已解决列的编号与标准字段，不接收原表头。
 - 低于 65% 置信度、标记不确定、目标重复或与本机规则冲突的建议不自动采用。
 - 历史跟进列和自定义业务列不会误写为客户基础字段。
 - 模型调用记录只保存脱敏包 SHA-256、列数、行数、供应商、模型、耗时和 Token。
 - 客户导入分析与跟进建议共用每日次数和 Token 上限，相同脱敏包在冷却时间内不会重复调用。
+- 客户导入分析输入通常包含多列结构，使用独立的 20 秒超时；日常跟进建议仍保持 8 秒超时。模型只生成模糊列的映射，避免表格列数增加时无效重复判断。
 
 ## 验收要求
 

@@ -748,8 +748,10 @@ function renderImportMapping(report) {
         const insight = state.importMappingInsights[header];
         const insightText = insight?.source === "ai"
           ? `AI ${Math.round(insight.confidence * 100)}%：${insight.reason}`
-          : insight?.source === "local_rule"
+          : ["local_rule", "local_semantic"].includes(insight?.source)
             ? "本机规则已识别"
+            : insight?.source === "local_excluded"
+              ? "本机判断为辅助信息，不导入客户字段"
             : "请人工选择";
         return `
         <label class="mapping-row">

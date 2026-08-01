@@ -81,7 +81,7 @@ async def suggest_customer_import_mapping(
     analysis = analyze_customer_import_mapping(
         privacy_report,
         gateway=gateway,
-        timeout_seconds=settings.ai_model_timeout_seconds,
+        timeout_seconds=settings.ai_import_mapping_timeout_seconds,
         blocked_reason=guard.reason if not guard.allowed else None,
     )
     if analysis.model_attempted:
