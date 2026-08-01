@@ -2,6 +2,7 @@ import json
 import unittest
 from datetime import datetime, timezone
 from io import BytesIO
+from unittest.mock import patch
 from uuid import UUID
 
 from fastapi.testclient import TestClient
@@ -19,7 +20,44 @@ from app.models.customer import Customer, CustomerStage, CustomerStageLog
 from app.models.customer_import import CustomerImportBatch, CustomerImportBatchStatus
 from app.models.system import OperationAuditLog
 from app.models.user import User, UserRole, UserStatus
+from app.services.ai_model_service import ModelGatewayResponse
 from tests.support import create_team_workspace
+
+
+class ImportMappingGateway:
+    enabled = True
+    provider = "test-moonshot"
+    model_name = "test-kimi"
+
+    def __init__(self) -> None:
+        self.calls = []
+
+    def generate_json(self, **kwargs):
+        self.calls.append(kwargs)
+        return ModelGatewayResponse(
+            output={
+                "table_structure": "one_customer_per_row",
+                "structure_reason": "每列形态稳定，适合按行解析客户。",
+                "mappings": [
+                    {
+                        "column_id": "C1",
+                        "target_field": "student_name",
+                        "confidence": 0.92,
+                        "reason": "安全描述与形态更接近学生称呼列。",
+                        "uncertain": False,
+                    },
+                    {
+                        "column_id": "C2",
+                        "target_field": "phone",
+                        "confidence": 0.99,
+                        "reason": "号码形态符合联系电话。",
+                        "uncertain": False,
+                    },
+                ]
+            },
+            token_input=88,
+            token_output=44,
+        )
 
 
 class CustomerImportTestCase(unittest.TestCase):
@@ -481,6 +519,111 @@ class CustomerImportTestCase(unittest.TestCase):
         script = self.client.get("/static/customer_pool.js")
         self.assertIn(b"previewPrivacyPackageBtn", page.content)
         self.assertIn("当前没有向外部模型发送任何内容", script.text)
+
+    def test_ai_mapping_only_sends_privacy_package_and_requires_manual_preview(self) -> None:
+        consultant_headers = self.headers("13870000000", "consultant-test")
+        custom_header = "本校娃娃称呼"
+        raw_name = "敏感学生姓名"
+        raw_phone = "13971234567"
+        content = self.xlsx_file(
+            [custom_header, "联系电话"],
+            [[raw_name, raw_phone]],
+        )
+        files = {
+            "file": (
+                "包含客户隐私的导入表.xlsx",
+                content,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        }
+        gateway = ImportMappingGateway()
+        with patch(
+            "app.api.v1.endpoints.customer_imports.configured_model_gateway",
+            return_value=gateway,
+        ):
+            response = self.client.post(
+                "/api/v1/customers/import/ai-mapping",
+                headers=consultant_headers,
+                files=files,
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        report = response.json()
+        self.assertTrue(report["model_enhanced"])
+        self.assertEqual(report["table_structure"], "one_customer_per_row")
+        self.assertEqual(report["detected_mapping"][custom_header], "student_name")
+        self.assertEqual(report["detected_mapping"]["联系电话"], "phone")
+        self.assertEqual(len(gateway.calls), 1)
+        safe_columns = gateway.calls[0]["payload"]["privacy_package"]["columns"]
+        self.assertEqual(safe_columns[0]["safe_header"], "学生称呼列")
+        external_payload = json.dumps(gateway.calls[0]["payload"], ensure_ascii=False)
+        for sensitive_value in (
+            custom_header,
+            raw_name,
+            raw_phone,
+            "包含客户隐私的导入表",
+        ):
+            self.assertNotIn(sensitive_value, external_payload)
+
+        db = self.session_factory()
+        self.assertEqual(db.scalars(select(Customer)).all(), [])
+        audit = db.scalar(
+            select(OperationAuditLog).where(
+                OperationAuditLog.action == "customer.import.ai_mapping"
+            )
+        )
+        self.assertIsNotNone(audit)
+        audit_payload = json.dumps(audit.details, ensure_ascii=False)
+        for sensitive_value in (custom_header, raw_name, raw_phone):
+            self.assertNotIn(sensitive_value, audit_payload)
+        self.assertEqual(audit.details["token_input"], 88)
+        db.close()
+
+        preview = self.client.post(
+            "/api/v1/customers/import/preview",
+            headers=consultant_headers,
+            files=files,
+            data={"column_mapping": json.dumps(report["detected_mapping"], ensure_ascii=False)},
+        )
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.json()["create_count"], 1)
+
+    def test_repeated_ai_mapping_uses_local_fallback_during_cooldown(self) -> None:
+        consultant_headers = self.headers("13870000000", "consultant-test")
+        content = self.xlsx_file(
+            ["陌生学生列", "联系电话"],
+            [["敏感学生姓名", "13971234567"]],
+        )
+        files = {
+            "file": (
+                "customers.xlsx",
+                content,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        }
+        gateway = ImportMappingGateway()
+        with patch(
+            "app.api.v1.endpoints.customer_imports.configured_model_gateway",
+            return_value=gateway,
+        ):
+            first = self.client.post(
+                "/api/v1/customers/import/ai-mapping",
+                headers=consultant_headers,
+                files=files,
+            )
+            second = self.client.post(
+                "/api/v1/customers/import/ai-mapping",
+                headers=consultant_headers,
+                files=files,
+            )
+
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(len(gateway.calls), 1)
+        self.assertFalse(second.json()["model_attempted"])
+        self.assertEqual(second.json()["fallback_reason"], "retry_cooldown")
+        self.assertNotIn("陌生学生列", second.json()["detected_mapping"])
+        self.assertEqual(second.json()["detected_mapping"]["联系电话"], "phone")
 
     def test_manager_assignment_permissions_and_active_customer_retention(self) -> None:
         manager_headers = self.headers("13870000001", "manager-test")

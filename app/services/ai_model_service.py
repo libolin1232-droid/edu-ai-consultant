@@ -116,28 +116,40 @@ class MoonshotModelGateway:
         payload: ModelSuggestionInput,
         timeout_seconds: float,
     ) -> ModelGatewayResponse:
+        return self.generate_json(
+            system_prompt=(
+                "你是 K12 教培咨询师的跟进建议助手。只依据用户提供的脱敏资料回答，"
+                "不得编造客户事实、课程类型、效果承诺或优惠政策；不得修改客户阶段、"
+                "任务、邀约或成交结果。仅输出 JSON 对象，且只允许包含 "
+                "strategy_direction、recommended_script、confidence_feedback 三个字段。"
+            ),
+            payload=payload.model_dump(mode="json"),
+            timeout_seconds=timeout_seconds,
+            max_tokens=1200,
+        )
+
+    def generate_json(
+        self,
+        *,
+        system_prompt: str,
+        payload: dict[str, Any],
+        timeout_seconds: float,
+        max_tokens: int = 1200,
+    ) -> ModelGatewayResponse:
         if not self.api_key or not self.model_name:
             raise RuntimeError("Moonshot model configuration is incomplete.")
 
         request_body: dict[str, Any] = {
             "model": self.model_name,
             "messages": [
-                {
-                    "role": "system",
-                    "content": (
-                        "你是 K12 教培咨询师的跟进建议助手。只依据用户提供的脱敏资料回答，"
-                        "不得编造客户事实、课程类型、效果承诺或优惠政策；不得修改客户阶段、"
-                        "任务、邀约或成交结果。仅输出 JSON 对象，且只允许包含 "
-                        "strategy_direction、recommended_script、confidence_feedback 三个字段。"
-                    ),
-                },
+                {"role": "system", "content": system_prompt},
                 {
                     "role": "user",
-                    "content": json.dumps(payload.model_dump(mode="json"), ensure_ascii=False),
+                    "content": json.dumps(payload, ensure_ascii=False),
                 },
             ],
             "response_format": {"type": "json_object"},
-            "max_tokens": 1200,
+            "max_tokens": max_tokens,
         }
         if self.model_name.startswith(("kimi-k2.5", "kimi-k2.6")):
             request_body["thinking"] = {"type": "disabled"}

@@ -55,6 +55,33 @@ class CustomerImportPrivacyPreviewResponse(BaseModel):
     ai_payload: dict
 
 
+class CustomerImportAIMappingSuggestion(BaseModel):
+    column_id: str
+    source_header: str
+    target_field: str | None = None
+    confidence: float
+    reason: str
+    uncertain: bool
+    applied: bool
+    source: str
+
+
+class CustomerImportAIMappingResponse(BaseModel):
+    model_attempted: bool
+    model_enhanced: bool
+    model_provider: str | None = None
+    model_name: str | None = None
+    fallback_reason: str | None = None
+    table_structure: str
+    structure_reason: str
+    detected_mapping: dict[str, str]
+    suggestions: list[CustomerImportAIMappingSuggestion]
+    warnings: list[str] = Field(default_factory=list)
+    latency_ms: int | None = None
+    token_input: int | None = None
+    token_output: int | None = None
+
+
 class CustomerImportApplyResponse(CustomerImportPreviewResponse):
     batch_id: UUID | None = None
 
