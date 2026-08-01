@@ -216,6 +216,27 @@ class SystemOperationsTestCase(unittest.TestCase):
         )
         validate_runtime_config(safe)
 
+        safe_moonshot = Settings(
+            _env_file=None,
+            app_env="production",
+            app_debug=False,
+            secret_key="a-secure-production-secret-that-is-long-enough",
+            database_url="postgresql+psycopg://user:password@db.example/edu_ai",
+            feishu_notification_mode="preview",
+            ai_model_provider="moonshot",
+            ai_model_name="kimi-k2.6",
+            moonshot_api_key="test-key-not-a-real-secret",
+        )
+        validate_runtime_config(safe_moonshot)
+
+        incomplete_moonshot = safe_moonshot.model_copy(
+            update={"moonshot_api_key": None}
+        )
+        self.assertIn(
+            "incomplete_ai_config",
+            {issue.code for issue in collect_runtime_issues(incomplete_moonshot)},
+        )
+
         unsafe_prod_alias = Settings(
             _env_file=None,
             app_env="prod",

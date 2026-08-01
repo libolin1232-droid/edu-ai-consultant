@@ -134,15 +134,35 @@ def collect_runtime_issues(config: Settings) -> list[RuntimeIssue]:
             )
         )
 
-    if config.ai_model_provider.strip().lower() != "disabled" and not config.ai_model_name:
+    ai_provider = config.ai_model_provider.strip().lower()
+    if ai_provider not in {"disabled", "moonshot", "kimi"}:
         issues.append(
             RuntimeIssue(
-                code="incomplete_ai_config",
+                code="unsupported_ai_provider",
                 name="AI 模型",
                 status=unsafe_status,
-                message="外部 AI 模型已开启，但模型名称尚未配置。",
+                message="AI 模型服务商无效，当前只支持 disabled 或 moonshot。",
             )
         )
+    elif ai_provider in {"moonshot", "kimi"}:
+        if not config.ai_model_name or not config.moonshot_api_key:
+            issues.append(
+                RuntimeIssue(
+                    code="incomplete_ai_config",
+                    name="AI 模型",
+                    status=unsafe_status,
+                    message="月之暗面模型已开启，但模型名称或 API 密钥尚未配置。",
+                )
+            )
+        if config.moonshot_api_base_url.rstrip("/") != "https://api.moonshot.cn/v1":
+            issues.append(
+                RuntimeIssue(
+                    code="unsafe_ai_base_url",
+                    name="AI 模型",
+                    status=unsafe_status,
+                    message="月之暗面接口地址不是官方地址，请检查配置。",
+                )
+            )
     return issues
 
 

@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     ai_model_name: str | None = None
     ai_model_timeout_seconds: float = 8.0
     ai_prompt_version: str = "followup-advice-v1"
+    moonshot_api_key: str | None = None
+    moonshot_api_base_url: str = "https://api.moonshot.cn/v1"
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -1,7 +1,9 @@
 from dataclasses import dataclass
+import json
 from time import perf_counter
 from typing import Any, Protocol
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.core.config import settings
@@ -92,10 +94,105 @@ class UnavailableConfiguredGateway:
         raise NotImplementedError("Configured model provider is not installed.")
 
 
+class MoonshotModelGateway:
+    enabled = True
+    provider = "moonshot"
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None,
+        model_name: str | None,
+        base_url: str,
+        client: httpx.Client | None = None,
+    ) -> None:
+        self.api_key = api_key
+        self.model_name = model_name
+        self.base_url = base_url.rstrip("/")
+        self.client = client
+
+    def generate(
+        self,
+        payload: ModelSuggestionInput,
+        timeout_seconds: float,
+    ) -> ModelGatewayResponse:
+        if not self.api_key or not self.model_name:
+            raise RuntimeError("Moonshot model configuration is incomplete.")
+
+        request_body: dict[str, Any] = {
+            "model": self.model_name,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "你是 K12 教培咨询师的跟进建议助手。只依据用户提供的脱敏资料回答，"
+                        "不得编造客户事实、课程类型、效果承诺或优惠政策；不得修改客户阶段、"
+                        "任务、邀约或成交结果。仅输出 JSON 对象，且只允许包含 "
+                        "strategy_direction、recommended_script、confidence_feedback 三个字段。"
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": json.dumps(payload.model_dump(mode="json"), ensure_ascii=False),
+                },
+            ],
+            "response_format": {"type": "json_object"},
+            "max_tokens": 1200,
+        }
+        if self.model_name.startswith(("kimi-k2.5", "kimi-k2.6")):
+            request_body["thinking"] = {"type": "disabled"}
+
+        try:
+            if self.client is not None:
+                response = self.client.post(
+                    f"{self.base_url}/chat/completions",
+                    headers=self._headers(),
+                    json=request_body,
+                    timeout=timeout_seconds,
+                )
+            else:
+                with httpx.Client(timeout=timeout_seconds) as client:
+                    response = client.post(
+                        f"{self.base_url}/chat/completions",
+                        headers=self._headers(),
+                        json=request_body,
+                    )
+            response.raise_for_status()
+        except httpx.TimeoutException as exc:
+            raise TimeoutError from exc
+
+        response_body = response.json()
+        choices = response_body.get("choices") or []
+        if not choices:
+            raise ValueError("Moonshot response does not contain choices.")
+        content = choices[0].get("message", {}).get("content")
+        if not isinstance(content, str):
+            raise ValueError("Moonshot response does not contain text content.")
+
+        usage = response_body.get("usage") or {}
+        return ModelGatewayResponse(
+            output=json.loads(content),
+            token_input=usage.get("prompt_tokens"),
+            token_output=usage.get("completion_tokens"),
+        )
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+
+
 def configured_model_gateway() -> SuggestionModelGateway:
     provider = settings.ai_model_provider.strip().lower()
     if provider == "disabled":
         return DisabledModelGateway()
+    if provider in {"moonshot", "kimi"}:
+        return MoonshotModelGateway(
+            api_key=settings.moonshot_api_key,
+            model_name=settings.ai_model_name,
+            base_url=settings.moonshot_api_base_url,
+        )
     return UnavailableConfiguredGateway(provider=provider, model_name=settings.ai_model_name)
 
 

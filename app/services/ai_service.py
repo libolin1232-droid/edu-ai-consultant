@@ -21,6 +21,13 @@ from app.services.knowledge_service import COURSE_TYPE_TERMS, recommend_knowledg
 
 PHONE_PATTERN = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 EMAIL_PATTERN = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
+ID_CARD_PATTERN = re.compile(r"(?<!\d)\d{17}[\dXx](?!\d)")
+WECHAT_PATTERN = re.compile(
+    r"(?i)(?:微信(?:号|ID)?|wx)\s*[:：]?\s*[A-Za-z][-_A-Za-z0-9]{5,19}"
+)
+PERSON_TITLE_PATTERN = re.compile(
+    r"(?<![\u4e00-\u9fff])[\u4e00-\u9fff]{1,4}(?:先生|女士|老师|同学)"
+)
 COURSE_TYPE_LABELS = {
     "group_class": "班课",
     "one_to_one": "一对一",
@@ -28,9 +35,29 @@ COURSE_TYPE_LABELS = {
 }
 
 
-def _redact_free_text(value: str) -> str:
-    redacted = PHONE_PATTERN.sub("[手机号已隐藏]", value)
-    return EMAIL_PATTERN.sub("[邮箱已隐藏]", redacted)
+def _redact_free_text(value: str, sensitive_values: tuple[str, ...] = ()) -> str:
+    redacted = value
+    for sensitive_value in sensitive_values:
+        if sensitive_value:
+            redacted = redacted.replace(sensitive_value, "[学校已隐藏]")
+    redacted = PHONE_PATTERN.sub("[手机号已隐藏]", redacted)
+    redacted = EMAIL_PATTERN.sub("[邮箱已隐藏]", redacted)
+    redacted = ID_CARD_PATTERN.sub("[身份证号已隐藏]", redacted)
+    redacted = WECHAT_PATTERN.sub("微信号[已隐藏]", redacted)
+    return PERSON_TITLE_PATTERN.sub("[姓名已隐藏]", redacted)
+
+
+def _redact_model_value(value: Any, sensitive_values: tuple[str, ...]) -> Any:
+    if isinstance(value, str):
+        return _redact_free_text(value, sensitive_values)
+    if isinstance(value, list):
+        return [_redact_model_value(item, sensitive_values) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: _redact_model_value(item, sensitive_values)
+            for key, item in value.items()
+        }
+    return value
 
 
 def _customer_context(db: Session, followup: CustomerFollowup) -> dict[str, str]:
@@ -225,7 +252,6 @@ def build_model_suggestion_input(
     rule_result: dict[str, Any],
 ) -> ModelSuggestionInput:
     knowledge_fields = {
-        "knowledge_id",
         "item_type",
         "title",
         "category",
@@ -234,16 +260,33 @@ def build_model_suggestion_input(
         "objection",
         "talking_points",
         "script",
-        "source_file",
     }
     knowledge = [
         {key: value for key, value in item.items() if key in knowledge_fields}
         for item in rule_result.get("matched_knowledge", [])
     ]
+    school = context.get("school") or ""
+    sensitive_values = (
+        school
+        if school and school not in {"在读学校", "在读学校未填写"}
+        else "",
+    )
+    safe_knowledge = _redact_model_value(knowledge, sensitive_values)
+    safe_rule_suggestion = _redact_model_value(
+        {
+            "conflict_warning": rule_result.get("conflict_warning"),
+            "strategy_direction": rule_result.get("strategy_direction"),
+            "recommended_script": rule_result.get("recommended_script"),
+            "confidence_feedback": rule_result.get("confidence_feedback"),
+            "knowledge_tip": rule_result.get("knowledge_tip"),
+        },
+        sensitive_values,
+    )
     return ModelSuggestionInput(
         primary_objection=followup.primary_objection.value,
         followup_summary=_redact_free_text(
-            followup.communication_summary or followup.surface_feedback
+            followup.communication_summary or followup.surface_feedback,
+            sensitive_values,
         ),
         customer_context={
             "grade": context["grade"],
@@ -251,14 +294,8 @@ def build_model_suggestion_input(
             "score_level": context["score_level"],
             "course_type": context.get("course_type", "课程类型未确认"),
         },
-        rule_suggestion={
-            "conflict_warning": rule_result.get("conflict_warning"),
-            "strategy_direction": rule_result.get("strategy_direction"),
-            "recommended_script": rule_result.get("recommended_script"),
-            "confidence_feedback": rule_result.get("confidence_feedback"),
-            "knowledge_tip": rule_result.get("knowledge_tip"),
-        },
-        referenced_knowledge=knowledge,
+        rule_suggestion=safe_rule_suggestion,
+        referenced_knowledge=safe_knowledge,
         guardrails=[
             "只提供咨询建议，不修改客户阶段、任务、邀约或成交结果。",
             "不承诺提分、录取或其他无法保证的结果。",
