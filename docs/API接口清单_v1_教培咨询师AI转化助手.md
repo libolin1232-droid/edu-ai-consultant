@@ -528,6 +528,7 @@
   "latency_ms": null,
   "token_input": null,
   "token_output": null,
+  "feedback": null,
   "referenced_knowledge": [
     {
       "knowledge_id": "uuid",
@@ -543,7 +544,7 @@
 规则说明：
 - 若 `is_valid_contact = false`，接口直接返回规则 SOP，不走大模型。
 - `referenced_knowledge` 明确返回本次建议引用的启用知识条目，便于前端展示和后续追溯。
-- 默认 `AI_MODEL_PROVIDER=disabled`，不向外部模型发送数据。
+- 部署示例默认 `AI_MODEL_PROVIDER=disabled`；开发环境可显式配置为 `moonshot`。
 - 模型启用后只增强策略、话术和信心反馈；超时、错误或结构无效时自动返回规则与知识库建议。
 - 返回并保存供应商、模型、提示词版本、耗时和 Token；`status=fallback_rule` 表示已执行规则回退。
 
@@ -552,6 +553,32 @@
 
 用途：
 - 查看历史建议、重试结果和版本差异
+
+### 6.3 记录 AI 建议反馈
+- `PUT /api/v1/ai/suggestions/{suggestion_id}/feedback`
+
+请求示例：
+```json
+{
+  "decision": "adopted",
+  "reason": null
+}
+```
+
+规则说明：
+- `decision` 只允许 `adopted` 或 `not_applicable`。
+- 同一建议只保留一条当前反馈，重复提交会更新选择，不会制造重复统计。
+- 只有拥有该客户编辑权限的人可以提交；主管查看他人客户时不能代替咨询师反馈。
+- 原始 AI 建议、模型、Token 和耗时不会因反馈修改。
+
+### 6.4 查看 AI 建议效果
+- `GET /api/v1/ai/performance?days=30`
+
+用途：
+- 支持近 7 天、30 天和 90 天统计。
+- 咨询师查看本人客户，管理角色查看当前工作空间。
+- 返回建议数、覆盖客户数、模型增强数、规则回退数、反馈覆盖率、采纳率、平均耗时和 Token 用量。
+- 当前只提供实际用量，不根据易变的服务商价格自动估算金额。
 
 ### 跟进与邀约联动规则
 

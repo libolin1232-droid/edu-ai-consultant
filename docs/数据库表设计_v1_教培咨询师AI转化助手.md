@@ -405,6 +405,28 @@ MVP 建议至少包含以下 8 张核心表：
 - `raw_json` 用来保存标准结构化输出。
 - 成本统计字段方便后续优化 Token 消耗。
 
+### 4.5.1 `ai_suggestion_feedback` AI 建议反馈表
+用途：记录咨询师是否准备采纳整份建议，独立于知识条目复制与采纳记录。
+
+字段：
+- `feedback_id` UUID PK
+- `workspace_id` UUID NOT NULL FK -> workspaces.workspace_id
+- `suggestion_id` UUID NOT NULL UNIQUE FK -> ai_suggestions.suggestion_id
+- `customer_id` UUID NOT NULL FK -> customers.customer_id
+- `recorded_by` UUID NOT NULL FK -> users.user_id
+- `decision` ENUM NOT NULL
+  - `adopted`
+  - `not_applicable`
+- `reason` TEXT NULL
+- `source` VARCHAR(30) NOT NULL
+- `created_at` TIMESTAMP NOT NULL
+- `updated_at` TIMESTAMP NOT NULL
+
+关键说明：
+- 原始 AI 建议保持不可变；反馈可以修正，但同一建议始终只计一条当前反馈。
+- 主管可以查看团队统计，但不能替没有编辑权限的咨询师提交反馈。
+- 工作空间、客户和操作人同时留存，避免跨机构统计串线。
+
 ### 4.5 `subject_knowledge_assets` 学科知识语料表
 用途：存储可用于咨询场景的学科知识、年级难点、表达素材。
 

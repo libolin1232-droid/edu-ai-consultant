@@ -11,6 +11,7 @@ const state = {
   adoptedKnowledgeIds: new Set(),
   currentUser: null,
   currentSuggestionId: "",
+  currentSuggestion: null,
   savedFollowupId: "",
   taskCompleted: false,
   submissionMarker: "",
@@ -706,18 +707,53 @@ async function retryTaskCompletion() {
 
 function renderSuggestion(data) {
   state.currentSuggestionId = data.suggestion_id || "";
+  state.currentSuggestion = data;
   const sourceLabel = data.model_provider
     ? data.status === "fallback_rule"
       ? `模型调用失败，已使用规则与知识库建议 · ${data.model_provider}`
       : `模型增强建议 · ${data.model_name || data.model_provider}`
     : "规则与已发布知识库建议";
+  const feedbackDecision = data.feedback?.decision || "";
+  const feedbackLabel = feedbackDecision === "adopted"
+    ? "已记录：准备采纳本次建议"
+    : feedbackDecision === "not_applicable"
+      ? "已记录：本次建议不适用"
+      : "记录后将用于分析 AI 建议的实际效果";
+  const feedbackActions = state.customer?.can_edit
+    ? `
+      <div class="ai-feedback-actions">
+        <button class="ghost small-btn ai-feedback-btn" data-decision="adopted" ${feedbackDecision === "adopted" ? "disabled" : ""}>采纳本次建议</button>
+        <button class="ghost small-btn ai-feedback-btn" data-decision="not_applicable" ${feedbackDecision === "not_applicable" ? "disabled" : ""}>本次不适用</button>
+      </div>
+      <small class="ai-feedback-status">${escapeHtml(feedbackLabel)}</small>
+    `
+    : feedbackDecision
+      ? `<small class="ai-feedback-status">${escapeHtml(feedbackLabel)}</small>`
+      : "";
   $("aiOutput").innerHTML = `
     <small class="ai-source">${escapeHtml(sourceLabel)}</small>
     <strong>${escapeHtml(data.strategy_direction || "已生成建议")}</strong>
     <p><b>参考话术：</b>${escapeHtml(data.recommended_script || "本次无需话术。")}</p>
     <p><b>信心反馈：</b>${escapeHtml(data.confidence_feedback || "保持节奏，继续推进。")}</p>
     <p><b>知识补充：</b>${escapeHtml(data.knowledge_tip || "暂无推荐语料。")}</p>
+    ${feedbackActions}
   `;
+  $("aiOutput").querySelectorAll(".ai-feedback-btn").forEach((button) => {
+    button.addEventListener("click", async () => {
+      setButtonLoading(button, "记录中...");
+      try {
+        const feedback = await api(`/api/v1/ai/suggestions/${state.currentSuggestionId}/feedback`, {
+          method: "PUT",
+          body: JSON.stringify({ decision: button.dataset.decision }),
+        });
+        state.currentSuggestion.feedback = feedback;
+        renderSuggestion(state.currentSuggestion);
+        toast(feedback.decision === "adopted" ? "已记录采纳。" : "已记录本次不适用。");
+      } finally {
+        clearButtonLoading(button);
+      }
+    });
+  });
   const matchedKnowledge = knowledgeFromSuggestion(data);
   if (matchedKnowledge.length) {
     state.knowledgeItems = matchedKnowledge;

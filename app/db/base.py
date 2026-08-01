@@ -1,5 +1,6 @@
 from app.db.base_class import Base
 from app.models.ai_suggestion import AISuggestion
+from app.models.ai_suggestion_feedback import AISuggestionFeedback
 from app.models.appointment import CustomerAppointment, CustomerAppointmentChange
 from app.models.bitable_sync import FeishuBitableBinding
 from app.models.calendar_sync import FeishuAppointmentSync, FeishuCalendarBinding
@@ -19,6 +20,7 @@ from app.models.workspace import Workspace, WorkspaceInvitation, WorkspaceMember
 
 __all__ = [
     "AISuggestion",
+    "AISuggestionFeedback",
     "Base",
     "Customer",
     "CustomerAppointment",

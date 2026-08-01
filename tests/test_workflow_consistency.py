@@ -9,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 import app.db.base  # noqa: F401
 from app.api.deps import get_db
+from app.core.config import settings
 from app.core.security import hash_password
 from app.db.base_class import Base
 from app.db.workspace_scope import set_session_workspace
@@ -21,6 +22,8 @@ from tests.support import create_team_workspace
 
 class WorkflowConsistencyTestCase(unittest.TestCase):
     def setUp(self) -> None:
+        self.original_ai_model_provider = settings.ai_model_provider
+        settings.ai_model_provider = "disabled"
         self.engine = create_engine(
             "sqlite://",
             connect_args={"check_same_thread": False},
@@ -89,6 +92,7 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         app.dependency_overrides.clear()
         Base.metadata.drop_all(self.engine)
         self.engine.dispose()
+        settings.ai_model_provider = self.original_ai_model_provider
 
     def create_valid_followup(self, stage: str = "first_contact") -> dict:
         now = datetime.now(timezone.utc)
@@ -168,6 +172,70 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         suggestions = self.client.get(suggestion_url, headers=self.headers)
         self.assertEqual(len(followups.json()), 1)
         self.assertEqual(len(suggestions.json()), 2)
+
+    def test_ai_suggestion_feedback_is_updatable_and_included_in_performance(self) -> None:
+        followup = self.create_valid_followup()
+        updated = self.client.patch(
+            f"/api/v1/customers/{self.customer_id}",
+            headers=self.headers,
+            json={
+                "student_grade": "初二",
+                "intent_subject": "数学",
+                "target_course_type": "undecided",
+            },
+        )
+        self.assertEqual(updated.status_code, 200, updated.text)
+        suggestion_url = f"/api/v1/ai/followups/{followup['followup_id']}/suggestions"
+        suggestion = self.client.post(suggestion_url, headers=self.headers)
+        self.assertEqual(suggestion.status_code, 201, suggestion.text)
+        suggestion_id = suggestion.json()["suggestion_id"]
+
+        adopted = self.client.put(
+            f"/api/v1/ai/suggestions/{suggestion_id}/feedback",
+            headers=self.headers,
+            json={"decision": "adopted"},
+        )
+        self.assertEqual(adopted.status_code, 200, adopted.text)
+        feedback_id = adopted.json()["feedback_id"]
+
+        changed = self.client.put(
+            f"/api/v1/ai/suggestions/{suggestion_id}/feedback",
+            headers=self.headers,
+            json={"decision": "not_applicable", "reason": "当前时间安排不匹配"},
+        )
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.assertEqual(changed.json()["feedback_id"], feedback_id)
+        self.assertEqual(changed.json()["decision"], "not_applicable")
+
+        suggestions = self.client.get(suggestion_url, headers=self.headers)
+        self.assertEqual(
+            suggestions.json()[0]["feedback"]["decision"],
+            "not_applicable",
+        )
+        performance = self.client.get(
+            "/api/v1/ai/performance?days=30",
+            headers=self.headers,
+        )
+        self.assertEqual(performance.status_code, 200, performance.text)
+        body = performance.json()
+        self.assertEqual(body["scope"], "personal")
+        self.assertEqual(body["suggestion_count"], 1)
+        self.assertEqual(body["rule_only_count"], 1)
+        self.assertEqual(body["feedback_count"], 1)
+        self.assertEqual(body["adopted_count"], 0)
+        self.assertEqual(body["not_applicable_count"], 1)
+        self.assertEqual(body["feedback_coverage_rate"], 1)
+        self.assertEqual(body["adoption_rate"], 0)
+
+        invalid_period = self.client.get(
+            "/api/v1/ai/performance?days=14",
+            headers=self.headers,
+        )
+        self.assertEqual(invalid_period.status_code, 422, invalid_period.text)
+
+        script = self.client.get("/static/followup_workbench.js")
+        self.assertIn("采纳本次建议", script.text)
+        self.assertIn("本次不适用", script.text)
 
     def test_daily_task_requires_followup_evidence_before_resolution(self) -> None:
         tasks = self.client.get("/api/v1/tasks", headers=self.headers)

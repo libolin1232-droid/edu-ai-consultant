@@ -1,9 +1,52 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.ai_suggestion import AISuggestionStatus, AISuggestionType
+from app.models.ai_suggestion_feedback import AISuggestionFeedbackDecision
+
+
+class AISuggestionFeedbackRequest(BaseModel):
+    decision: AISuggestionFeedbackDecision
+    reason: str | None = Field(default=None, max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def normalize_reason(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value else None
+        return normalized or None
+
+
+class AISuggestionFeedbackResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    feedback_id: UUID
+    suggestion_id: UUID
+    customer_id: UUID
+    recorded_by: UUID
+    decision: AISuggestionFeedbackDecision
+    reason: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AISuggestionPerformanceResponse(BaseModel):
+    period_days: int
+    scope: str
+    suggestion_count: int
+    customer_count: int
+    model_enhanced_count: int
+    fallback_count: int
+    rule_only_count: int
+    feedback_count: int
+    feedback_coverage_rate: float
+    adopted_count: int
+    not_applicable_count: int
+    adoption_rate: float
+    average_latency_ms: int | None = None
+    token_input: int
+    token_output: int
 
 
 class ReferencedKnowledgeItem(BaseModel):
@@ -43,6 +86,7 @@ class AISuggestionResponse(BaseModel):
     referenced_knowledge: list[ReferencedKnowledgeItem] = Field(default_factory=list)
     status: AISuggestionStatus
     created_at: datetime
+    feedback: AISuggestionFeedbackResponse | None = None
 
     @model_validator(mode="after")
     def expose_referenced_knowledge(self) -> "AISuggestionResponse":

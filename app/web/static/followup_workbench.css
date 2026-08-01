@@ -329,3 +329,17 @@
   color: var(--muted);
   font-size: 12px;
 }
+
+.ai-feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ai-feedback-status {
+  display: block;
+  margin-top: 7px;
+  color: var(--muted);
+  line-height: 1.45;
+}
