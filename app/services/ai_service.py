@@ -10,12 +10,14 @@ from app.models.customer import Customer
 from app.models.followup import CustomerFollowup, PrimaryObjection
 from app.models.knowledge import KnowledgeItem
 from app.services.ai_model_service import (
+    ModelEnhancementResult,
     ModelSuggestionInput,
     SuggestionModelGateway,
     configured_model_gateway,
     merge_model_enhancement,
     request_model_enhancement,
 )
+from app.services.ai_usage_guard_service import evaluate_ai_usage_guard
 from app.services.knowledge_service import COURSE_TYPE_TERMS, recommend_knowledge_items
 
 
@@ -359,12 +361,32 @@ def generate_followup_suggestion(
         raw_json["rule_engine_version"] = "v1"
         raw_json["matched_objection"] = followup.primary_objection.value
         raw_json["customer_context"] = context
-        enhancement = request_model_enhancement(
-            gateway=model_gateway or configured_model_gateway(),
-            payload=build_model_suggestion_input(followup, context, raw_json),
-            timeout_seconds=settings.ai_model_timeout_seconds,
-            prompt_version=settings.ai_prompt_version,
+        gateway = model_gateway or configured_model_gateway()
+        usage_guard = evaluate_ai_usage_guard(
+            db,
+            followup=followup,
+            gateway=gateway,
         )
+        if usage_guard.allowed:
+            enhancement = request_model_enhancement(
+                gateway=gateway,
+                payload=build_model_suggestion_input(followup, context, raw_json),
+                timeout_seconds=settings.ai_model_timeout_seconds,
+                prompt_version=settings.ai_prompt_version,
+            )
+        else:
+            enhancement = ModelEnhancementResult(
+                attempted=True,
+                provider=gateway.provider,
+                model_name=gateway.model_name,
+                prompt_version=settings.ai_prompt_version,
+                error_code=usage_guard.reason,
+            )
+            raw_json["model_usage_guard"] = {
+                "reason": usage_guard.reason,
+                "request_count": usage_guard.request_count,
+                "token_count": usage_guard.token_count,
+            }
         raw_json = merge_model_enhancement(raw_json, enhancement)
         raw_json = _enforce_course_type_guardrail(raw_json, context)
         suggestion = AISuggestion(

@@ -163,6 +163,19 @@ def collect_runtime_issues(config: Settings) -> list[RuntimeIssue]:
                     message="月之暗面接口地址不是官方地址，请检查配置。",
                 )
             )
+        if (
+            config.ai_model_retry_cooldown_seconds < 0
+            or config.ai_model_daily_request_limit < 1
+            or config.ai_model_daily_token_limit < 1
+        ):
+            issues.append(
+                RuntimeIssue(
+                    code="invalid_ai_usage_limits",
+                    name="AI 模型",
+                    status=unsafe_status,
+                    message="AI 调用冷却、每日次数或 Token 保护配置无效。",
+                )
+            )
     return issues
 
 

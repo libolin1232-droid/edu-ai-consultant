@@ -16,13 +16,44 @@ from app.db.workspace_scope import set_session_workspace
 from app.main import app
 from app.models.conversion import ConversionOutcomeStatus, CustomerConversionOutcome
 from app.models.customer import Customer, CustomerStage, LeadSource
+from app.models.followup import CustomerFollowup
 from app.models.user import User, UserRole, UserStatus
+from app.services.ai_model_service import ModelGatewayResponse
+from app.services.ai_service import generate_followup_suggestion
 from tests.support import create_team_workspace
+
+
+class CountingSuggestionGateway:
+    enabled = True
+    provider = "test-provider"
+    model_name = "test-model"
+
+    def __init__(self, token_input: int = 80, token_output: int = 20) -> None:
+        self.calls = 0
+        self.token_input = token_input
+        self.token_output = token_output
+
+    def generate(self, payload, timeout_seconds):
+        self.calls += 1
+        return ModelGatewayResponse(
+            output={
+                "strategy_direction": "先确认真实顾虑。",
+                "recommended_script": "我们先确认您目前最需要解决的问题。",
+                "confidence_feedback": "信息完整，可以继续推进。",
+            },
+            token_input=self.token_input,
+            token_output=self.token_output,
+        )
 
 
 class WorkflowConsistencyTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.original_ai_model_provider = settings.ai_model_provider
+        self.original_ai_usage_limits = (
+            settings.ai_model_retry_cooldown_seconds,
+            settings.ai_model_daily_request_limit,
+            settings.ai_model_daily_token_limit,
+        )
         settings.ai_model_provider = "disabled"
         self.engine = create_engine(
             "sqlite://",
@@ -93,6 +124,11 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         Base.metadata.drop_all(self.engine)
         self.engine.dispose()
         settings.ai_model_provider = self.original_ai_model_provider
+        (
+            settings.ai_model_retry_cooldown_seconds,
+            settings.ai_model_daily_request_limit,
+            settings.ai_model_daily_token_limit,
+        ) = self.original_ai_usage_limits
 
     def create_valid_followup(self, stage: str = "first_contact") -> dict:
         now = datetime.now(timezone.utc)
@@ -115,6 +151,24 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
+
+    def prepare_model_ready_followup(self) -> CustomerFollowup:
+        followup = self.create_valid_followup()
+        updated = self.client.patch(
+            f"/api/v1/customers/{self.customer_id}",
+            headers=self.headers,
+            json={
+                "student_grade": "初二",
+                "intent_subject": "数学",
+                "target_course_type": "undecided",
+            },
+        )
+        self.assertEqual(updated.status_code, 200, updated.text)
+        db = self.session_factory()
+        try:
+            return db.get(CustomerFollowup, UUID(followup["followup_id"]))
+        finally:
+            db.close()
 
     def test_custom_objection_is_saved_with_specific_context(self) -> None:
         now = datetime.now(timezone.utc)
@@ -236,6 +290,58 @@ class WorkflowConsistencyTestCase(unittest.TestCase):
         script = self.client.get("/static/followup_workbench.js")
         self.assertIn("采纳本次建议", script.text)
         self.assertIn("本次不适用", script.text)
+
+    def test_ai_daily_request_limit_falls_back_without_extra_model_call(self) -> None:
+        followup = self.prepare_model_ready_followup()
+        settings.ai_model_retry_cooldown_seconds = 0
+        settings.ai_model_daily_request_limit = 1
+        settings.ai_model_daily_token_limit = 100000
+        gateway = CountingSuggestionGateway()
+        db = self.session_factory()
+        try:
+            first = generate_followup_suggestion(db, followup, model_gateway=gateway)
+            first_model_enhanced = first.raw_json["model_enhanced"]
+            second = generate_followup_suggestion(db, followup, model_gateway=gateway)
+            second_fallback_reason = second.raw_json["model_fallback_reason"]
+        finally:
+            db.close()
+
+        self.assertTrue(first_model_enhanced)
+        self.assertEqual(second_fallback_reason, "daily_request_limit")
+        self.assertEqual(gateway.calls, 1)
+
+    def test_ai_daily_token_limit_falls_back_after_recorded_usage(self) -> None:
+        followup = self.prepare_model_ready_followup()
+        settings.ai_model_retry_cooldown_seconds = 0
+        settings.ai_model_daily_request_limit = 10
+        settings.ai_model_daily_token_limit = 50
+        gateway = CountingSuggestionGateway(token_input=80, token_output=20)
+        db = self.session_factory()
+        try:
+            generate_followup_suggestion(db, followup, model_gateway=gateway)
+            blocked = generate_followup_suggestion(db, followup, model_gateway=gateway)
+        finally:
+            db.close()
+
+        self.assertEqual(blocked.raw_json["model_fallback_reason"], "daily_token_limit")
+        self.assertEqual(blocked.raw_json["model_usage_guard"]["token_count"], 100)
+        self.assertEqual(gateway.calls, 1)
+
+    def test_ai_retry_cooldown_blocks_rapid_duplicate_generation(self) -> None:
+        followup = self.prepare_model_ready_followup()
+        settings.ai_model_retry_cooldown_seconds = 60
+        settings.ai_model_daily_request_limit = 10
+        settings.ai_model_daily_token_limit = 100000
+        gateway = CountingSuggestionGateway()
+        db = self.session_factory()
+        try:
+            generate_followup_suggestion(db, followup, model_gateway=gateway)
+            blocked = generate_followup_suggestion(db, followup, model_gateway=gateway)
+        finally:
+            db.close()
+
+        self.assertEqual(blocked.raw_json["model_fallback_reason"], "retry_cooldown")
+        self.assertEqual(gateway.calls, 1)
 
     def test_daily_task_requires_followup_evidence_before_resolution(self) -> None:
         tasks = self.client.get("/api/v1/tasks", headers=self.headers)

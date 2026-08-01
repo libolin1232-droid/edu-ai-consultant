@@ -708,9 +708,17 @@ async function retryTaskCompletion() {
 function renderSuggestion(data) {
   state.currentSuggestionId = data.suggestion_id || "";
   state.currentSuggestion = data;
+  const fallbackReason = data.raw_json?.model_fallback_reason || "";
+  const protectedFallbackLabels = {
+    retry_cooldown: "短时间内已生成过建议，本次未重复调用模型",
+    daily_request_limit: "今日模型调用次数已达保护上限",
+    daily_token_limit: "今日模型 Token 已达保护上限",
+  };
   const sourceLabel = data.model_provider
     ? data.status === "fallback_rule"
-      ? `模型调用失败，已使用规则与知识库建议 · ${data.model_provider}`
+      ? protectedFallbackLabels[fallbackReason]
+        ? `${protectedFallbackLabels[fallbackReason]}，已使用规则与知识库建议`
+        : `模型调用失败，已使用规则与知识库建议 · ${data.model_provider}`
       : `模型增强建议 · ${data.model_name || data.model_provider}`
     : "规则与已发布知识库建议";
   const feedbackDecision = data.feedback?.decision || "";

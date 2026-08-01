@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     ai_model_name: str | None = None
     ai_model_timeout_seconds: float = 8.0
     ai_prompt_version: str = "followup-advice-v1"
+    ai_model_retry_cooldown_seconds: int = 20
+    ai_model_daily_request_limit: int = 60
+    ai_model_daily_token_limit: int = 100000
     moonshot_api_key: str | None = None
     moonshot_api_base_url: str = "https://api.moonshot.cn/v1"
 

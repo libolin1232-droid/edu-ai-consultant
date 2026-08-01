@@ -57,11 +57,23 @@ AI_MODEL_PROVIDER=disabled
 AI_MODEL_NAME=kimi-k2.6
 AI_MODEL_TIMEOUT_SECONDS=12
 AI_PROMPT_VERSION=followup-advice-v1
+AI_MODEL_RETRY_COOLDOWN_SECONDS=20
+AI_MODEL_DAILY_REQUEST_LIMIT=60
+AI_MODEL_DAILY_TOKEN_LIMIT=100000
 MOONSHOT_API_KEY=
 MOONSHOT_API_BASE_URL=https://api.moonshot.cn/v1
 ```
 
 模型密钥只能写入本机或服务器 `.env`，不能提交到 Git，也不能发在聊天、截图或开发日志中。需要启用时将 `AI_MODEL_PROVIDER` 改为 `moonshot`，确认联调完成前，部署示例继续保持 `disabled`。
+
+## 用量保护
+
+- 同一跟进默认 20 秒内不重复调用模型，避免连续点击。
+- 每个工作空间默认每天最多 60 次真实模型请求。
+- 每个工作空间默认每天累计 100000 Token；达到上限后停止后续真实请求。
+- 次数与 Token 按中国大陆自然日统计；保护触发后继续返回规则与知识库建议，不阻断跟进。
+- Token 上限是调用前检查，单次请求可能使最终累计略高于上限；后续请求会被阻止。
+- 系统记录真实 Token，不绑定易变的供应商价格；实际金额以月之暗面控制台账单为准。
 
 ## 正式接入前需要确认
 
