@@ -69,6 +69,15 @@ class FeishuOAuthTestCase(unittest.TestCase):
             password_hash=hash_password("oauth-test"),
             feishu_open_id="ou_inactive_consultant",
         )
+        self.orphan_user = User(
+            name="飞书个人使用者",
+            mobile="13830000002",
+            role=UserRole.CONSULTANT,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("oauth-test"),
+            feishu_open_id="ou_oauth_orphan",
+            feishu_union_id="on_oauth_orphan",
+        )
         workspace = create_team_workspace(
             db,
             members=[
@@ -78,6 +87,7 @@ class FeishuOAuthTestCase(unittest.TestCase):
             owner=self.active_user,
         )
         self.workspace_id = workspace.workspace_id
+        db.add(self.orphan_user)
         db.commit()
         db.close()
 
@@ -147,6 +157,23 @@ class FeishuOAuthTestCase(unittest.TestCase):
         )
         self.assertEqual(inactive.status_code, 403, inactive.text)
         self.assertIn("已停用", inactive.json()["detail"])
+
+    @patch("app.api.v1.endpoints.auth.exchange_feishu_authorization_code")
+    def test_first_feishu_login_creates_personal_workspace(self, exchange_mock) -> None:
+        exchange_mock.return_value = FeishuIdentity(
+            open_id="ou_oauth_orphan",
+            union_id="on_oauth_orphan",
+            name="飞书个人使用者",
+        )
+        response = self.client.post(
+            "/api/v1/auth/feishu/login",
+            json={"code": "orphan-code"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        user = response.json()["user"]
+        self.assertEqual(user["workspace_type"], "personal")
+        self.assertEqual(user["role"], "consultant")
+        self.assertTrue(user["is_workspace_owner"])
 
     def test_direct_open_id_login_is_disabled_by_default(self) -> None:
         response = self.client.post(

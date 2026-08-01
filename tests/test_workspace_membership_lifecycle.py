@@ -15,7 +15,11 @@ from app.models.system import OperationAuditLog
 from app.models.user import User, UserRole, UserStatus
 from app.models.workspace import (
     InvitationStatus,
+    MembershipStatus,
+    Workspace,
     WorkspaceInvitation,
+    WorkspaceMembership,
+    WorkspaceType,
 )
 from app.services.workspace_service import create_personal_workspace
 from tests.support import create_team_workspace
@@ -122,6 +126,131 @@ class WorkspaceMembershipLifecycleTestCase(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200, response.text)
         return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    def test_first_login_creates_personal_workspace_for_orphan_account(self) -> None:
+        db = self.session_factory()
+        orphan = User(
+            name="首次使用者",
+            mobile="13850000030",
+            role=UserRole.CONSULTANT,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("first-login-test"),
+        )
+        db.add(orphan)
+        db.commit()
+        orphan_id = orphan.user_id
+        db.close()
+
+        response = self.client.post(
+            "/api/v1/auth/login",
+            json={"mobile": "13850000030", "password": "first-login-test"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        user = response.json()["user"]
+        self.assertEqual(user["workspace_type"], "personal")
+        self.assertEqual(user["role"], "consultant")
+        self.assertTrue(user["is_workspace_owner"])
+
+        db = self.session_factory()
+        memberships = list(
+            db.scalars(
+                select(WorkspaceMembership).where(
+                    WorkspaceMembership.user_id == orphan_id,
+                )
+            ).all()
+        )
+        self.assertEqual(len(memberships), 1)
+        workspace = db.get(Workspace, memberships[0].workspace_id)
+        self.assertEqual(workspace.workspace_type, WorkspaceType.PERSONAL)
+        audit = db.scalar(
+            select(OperationAuditLog).where(
+                OperationAuditLog.action == "workspace.personal_create",
+                OperationAuditLog.actor_id == orphan_id,
+            )
+        )
+        self.assertIsNotNone(audit)
+        db.close()
+
+        repeated = self.client.post(
+            "/api/v1/auth/login",
+            json={"mobile": "13850000030", "password": "first-login-test"},
+        )
+        self.assertEqual(repeated.status_code, 200, repeated.text)
+        self.assertEqual(
+            repeated.json()["user"]["workspace_id"],
+            user["workspace_id"],
+        )
+
+    def test_explicit_unknown_workspace_does_not_create_personal_workspace(self) -> None:
+        db = self.session_factory()
+        orphan = User(
+            name="指定空间使用者",
+            mobile="13850000031",
+            role=UserRole.CONSULTANT,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("wrong-workspace-test"),
+        )
+        db.add(orphan)
+        db.commit()
+        orphan_id = orphan.user_id
+        db.close()
+
+        response = self.client.post(
+            "/api/v1/auth/login",
+            json={
+                "mobile": "13850000031",
+                "password": "wrong-workspace-test",
+                "workspace_id": str(self.team_id),
+            },
+        )
+        self.assertEqual(response.status_code, 403, response.text)
+
+        db = self.session_factory()
+        membership = db.scalar(
+            select(WorkspaceMembership).where(
+                WorkspaceMembership.user_id == orphan_id,
+            )
+        )
+        self.assertIsNone(membership)
+        db.close()
+
+    def test_inactive_membership_history_does_not_open_a_new_personal_workspace(self) -> None:
+        db = self.session_factory()
+        former_member = User(
+            name="已退出空间使用者",
+            mobile="13850000032",
+            role=UserRole.CONSULTANT,
+            status=UserStatus.ACTIVE,
+            password_hash=hash_password("inactive-membership-test"),
+        )
+        db.add(former_member)
+        db.flush()
+        _, membership = create_personal_workspace(db, user=former_member)
+        membership.status = MembershipStatus.INACTIVE
+        db.commit()
+        former_member_id = former_member.user_id
+        db.close()
+
+        response = self.client.post(
+            "/api/v1/auth/login",
+            json={
+                "mobile": "13850000032",
+                "password": "inactive-membership-test",
+            },
+        )
+        self.assertEqual(response.status_code, 403, response.text)
+
+        db = self.session_factory()
+        memberships = list(
+            db.scalars(
+                select(WorkspaceMembership).where(
+                    WorkspaceMembership.user_id == former_member_id,
+                )
+            ).all()
+        )
+        self.assertEqual(len(memberships), 1)
+        self.assertEqual(memberships[0].status, MembershipStatus.INACTIVE)
+        db.close()
 
     def test_new_user_accepts_one_time_consultant_invitation(self) -> None:
         admin_headers = self.headers("13850000000", "admin-test")

@@ -40,6 +40,7 @@ from app.services.workspace_invitation_service import (
     accept_workspace_invitation,
     preview_workspace_invitation,
 )
+from app.services.workspace_service import create_personal_workspace
 
 router = APIRouter()
 
@@ -69,6 +70,40 @@ def _active_membership(
             detail="当前账号没有可用的工作空间。",
         )
     return row[0], row[1]
+
+
+def _login_membership(
+    db: Session,
+    *,
+    user: User,
+    workspace_id=None,
+) -> tuple[WorkspaceMembership, Workspace]:
+    try:
+        return _active_membership(
+            db,
+            user_id=user.user_id,
+            workspace_id=workspace_id,
+        )
+    except HTTPException:
+        if workspace_id is not None:
+            raise
+
+    has_membership_history = db.scalar(
+        select(WorkspaceMembership.membership_id)
+        .where(WorkspaceMembership.user_id == user.user_id)
+        .limit(1)
+    )
+    if has_membership_history:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="当前账号没有可用的工作空间。",
+        )
+
+    workspace, membership = create_personal_workspace(db, user=user)
+    db.commit()
+    db.refresh(workspace)
+    db.refresh(membership)
+    return membership, workspace
 
 
 def _current_user_response(
@@ -114,9 +149,9 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)) -> TokenResp
             detail="Invalid credentials.",
         )
 
-    membership, workspace = _active_membership(
+    membership, workspace = _login_membership(
         db,
-        user_id=user.user_id,
+        user=user,
         workspace_id=payload.workspace_id,
     )
     token = create_access_token(
@@ -174,7 +209,7 @@ def feishu_login(payload: FeishuLoginRequest, db: Session = Depends(get_db)) -> 
     if user.status != UserStatus.ACTIVE:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前成员账号已停用。")
 
-    membership, workspace = _active_membership(db, user_id=user.user_id)
+    membership, workspace = _login_membership(db, user=user)
     token = create_access_token(
         subject=str(user.user_id),
         workspace_id=workspace.workspace_id,
