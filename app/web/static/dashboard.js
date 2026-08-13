@@ -7,6 +7,7 @@ const state = {
   overview: null,
   dataQuality: null,
   knowledgePerformance: null,
+  aiPerformance: null,
   conversionHistory: null,
   conversionDays: 30,
   reviewPeriod: "week",
@@ -368,6 +369,16 @@ function percent(value) {
   return `${Math.round((value || 0) * 100)}%`;
 }
 
+function integer(value) {
+  return Number(value || 0).toLocaleString("zh-CN");
+}
+
+function latencyLabel(value) {
+  if (value === null || value === undefined) return "-";
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}秒`;
+  return `${value}ms`;
+}
+
 function renderReview() {
   const node = $("reviewList");
   const summaryNode = $("reviewPeriodSummary");
@@ -398,6 +409,49 @@ function renderReview() {
     <div><span>流失结果</span><strong>${review.lost_count} 次${topLossReason ? ` · ${topLossReason.label}` : ""}</strong></div>
     ${review.action_suggestions.map((item) => `<div><span>建议动作</span><strong>${item}</strong></div>`).join("")}
   `;
+}
+
+function renderAiSuggestionPerformance() {
+  const report = state.aiPerformance;
+  const summary = $("aiPerformanceSummary");
+  const message = $("aiPerformanceMessage");
+  const scopeNode = $("aiPerformanceScope");
+  if (!summary || !message || !scopeNode) return;
+  if (!report) {
+    scopeNode.textContent = "登录后查看";
+    summary.innerHTML = `
+      <div><span>建议数</span><strong>0</strong></div>
+      <div><span>模型增强</span><strong>0</strong></div>
+      <div><span>规则回退</span><strong>0</strong></div>
+      <div><span>反馈覆盖率</span><strong>0%</strong></div>
+      <div><span>采纳率</span><strong>0%</strong></div>
+      <div><span>平均耗时</span><strong>-</strong></div>
+      <div><span>Token 用量</span><strong>0 / 0</strong></div>
+    `;
+    message.textContent = "登录后读取近30天 AI 建议反馈。样本不足时只提示继续积累，不做排名或绩效定性。";
+    return;
+  }
+
+  const isWorkspaceScope = report.scope === "workspace";
+  const sampleInsufficient = report.suggestion_count < 10 || report.feedback_count < 5;
+  scopeNode.textContent = isWorkspaceScope ? "工作空间统计" : "个人统计";
+  summary.innerHTML = `
+    <div><span>建议数</span><strong>${integer(report.suggestion_count)}</strong></div>
+    <div><span>模型增强</span><strong>${integer(report.model_enhanced_count)}</strong></div>
+    <div><span>规则回退</span><strong>${integer(report.fallback_count)}</strong></div>
+    <div><span>反馈覆盖率</span><strong>${percent(report.feedback_coverage_rate)}</strong></div>
+    <div><span>采纳率</span><strong>${percent(report.adoption_rate)}</strong></div>
+    <div><span>平均耗时</span><strong>${latencyLabel(report.average_latency_ms)}</strong></div>
+    <div><span>Token 用量</span><strong>${integer(report.token_input)} / ${integer(report.token_output)}</strong></div>
+  `;
+
+  if (!report.suggestion_count) {
+    message.textContent = "近30天暂无 AI 建议记录。先从有效跟进生成建议，再观察采纳与不适用反馈。";
+  } else if (sampleInsufficient) {
+    message.textContent = `近30天已有 ${integer(report.suggestion_count)} 条建议、${integer(report.feedback_count)} 条反馈，样本仍少。继续积累真实反馈，暂不做咨询师排名或绩效定性。`;
+  } else {
+    message.textContent = `近30天覆盖 ${integer(report.customer_count)} 位客户；纯规则建议 ${integer(report.rule_only_count)} 条，不适用反馈 ${integer(report.not_applicable_count)} 条。这里只用于观察建议质量，不做个人排名。`;
+  }
 }
 
 function renderPersonalKnowledgePerformance() {
@@ -1066,6 +1120,7 @@ async function refreshData() {
   state.overview = await api("/api/v1/dashboard/overview");
   state.dataQuality = await api("/api/v1/dashboard/data-quality");
   state.knowledgePerformance = await api(`/api/v1/knowledge/consultant-performance?period=${state.reviewPeriod === "month" ? "30d" : "7d"}`);
+  state.aiPerformance = await api("/api/v1/ai/performance?days=30");
   await loadConversionHistory(state.conversionDays);
   const selectedTask = (state.taskCenter.items || []).find((item) => item.task_id === state.selectedTaskId) || state.taskCenter.items?.[0];
   if (selectedTask) {
@@ -1081,6 +1136,7 @@ async function refreshData() {
   renderPriorities();
   renderMetrics();
   renderReview();
+  renderAiSuggestionPerformance();
   renderDataQuality();
   renderPersonalKnowledgePerformance();
   syncFlowState();

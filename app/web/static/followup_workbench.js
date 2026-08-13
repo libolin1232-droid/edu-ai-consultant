@@ -719,13 +719,27 @@ function renderSuggestion(data) {
     : feedbackDecision === "not_applicable"
       ? "已记录：本次建议不适用"
       : "记录后将用于分析 AI 建议的实际效果";
+  const adoptedSelected = feedbackDecision === "adopted";
+  const notApplicableSelected = feedbackDecision === "not_applicable";
   const feedbackActions = state.customer?.can_edit
     ? `
-      <div class="ai-feedback-actions">
-        <button class="ghost small-btn ai-feedback-btn" data-decision="adopted" ${feedbackDecision === "adopted" ? "disabled" : ""}>采纳本次建议</button>
-        <button class="ghost small-btn ai-feedback-btn" data-decision="not_applicable" ${feedbackDecision === "not_applicable" ? "disabled" : ""}>本次不适用</button>
+      <div class="ai-feedback-panel ${feedbackDecision ? "recorded" : ""}">
+        <div class="ai-feedback-actions" aria-label="AI 建议反馈">
+          <button
+            class="small-btn ai-feedback-btn ai-feedback-primary ${adoptedSelected ? "selected" : ""}"
+            data-decision="adopted"
+            aria-pressed="${adoptedSelected ? "true" : "false"}"
+            ${adoptedSelected ? "disabled" : ""}
+          >采纳本次建议</button>
+          <button
+            class="ghost small-btn ai-feedback-btn ai-feedback-secondary ${notApplicableSelected ? "selected" : ""}"
+            data-decision="not_applicable"
+            aria-pressed="${notApplicableSelected ? "true" : "false"}"
+            ${notApplicableSelected ? "disabled" : ""}
+          >本次不适用</button>
+        </div>
+        <small class="ai-feedback-status">${escapeHtml(feedbackLabel)}</small>
       </div>
-      <small class="ai-feedback-status">${escapeHtml(feedbackLabel)}</small>
     `
     : feedbackDecision
       ? `<small class="ai-feedback-status">${escapeHtml(feedbackLabel)}</small>`

@@ -1,0 +1,97 @@
+{
+  "base": "http://127.0.0.1:8021",
+  "existingSuggestion": false,
+  "performancePersonal": {
+    "period_days": 30,
+    "scope": "personal",
+    "suggestion_count": 0,
+    "customer_count": 0,
+    "model_enhanced_count": 0,
+    "fallback_count": 0,
+    "rule_only_count": 0,
+    "feedback_count": 0,
+    "feedback_coverage_rate": 0,
+    "adopted_count": 0,
+    "not_applicable_count": 0,
+    "adoption_rate": 0,
+    "average_latency_ms": null,
+    "token_input": 0,
+    "token_output": 0
+  },
+  "performanceWorkspace": {
+    "period_days": 30,
+    "scope": "workspace",
+    "suggestion_count": 0,
+    "customer_count": 0,
+    "model_enhanced_count": 0,
+    "fallback_count": 0,
+    "rule_only_count": 0,
+    "feedback_count": 0,
+    "feedback_coverage_rate": 0,
+    "adopted_count": 0,
+    "not_applicable_count": 0,
+    "adoption_rate": 0,
+    "average_latency_ms": null,
+    "token_input": 0,
+    "token_output": 0
+  },
+  "consoleErrors": [
+    "1440x900:Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "viewports": {
+    "dashboard-1440x900": {
+      "path": "/demo",
+      "bodyScrollWidth": 1440,
+      "bodyClientWidth": 1440,
+      "aiPerformance": {
+        "text": "AI Suggestion Effectiveness\n近30天 AI 建议效果\n个人统计\n建议数\n0\n模型增强\n0\n规则回退\n0\n反馈覆盖率\n0%\n采纳率\n0%\n平均耗时\n-\nToken 用量\n0 / 0\n近30天暂无 AI 建议记录。先从有效跟进生成建议，再观察采纳与不适用反馈。",
+        "width": 1346,
+        "height": 257,
+        "display": "grid",
+        "overflowX": "visible",
+        "gridTemplateColumns": "1346px",
+        "color": "rgb(23, 33, 29)",
+        "backgroundColor": "rgba(0, 0, 0, 0)"
+      },
+      "aiPerformanceSummary": {
+        "text": "建议数\n0\n模型增强\n0\n规则回退\n0\n反馈覆盖率\n0%\n采纳率\n0%\n平均耗时\n-\nToken 用量\n0 / 0",
+        "width": 1346,
+        "height": 140,
+        "display": "grid",
+        "overflowX": "visible",
+        "gridTemplateColumns": "330.5px 330.5px 330.5px 330.5px",
+        "color": "rgb(23, 33, 29)",
+        "backgroundColor": "rgba(0, 0, 0, 0)"
+      },
+      "feedbackPanel": null,
+      "feedbackActions": null
+    },
+    "dashboard-390x844": {
+      "path": "/demo",
+      "bodyScrollWidth": 390,
+      "bodyClientWidth": 390,
+      "aiPerformance": {
+        "text": "AI Suggestion Effectiveness\n近30天 AI 建议效果\n个人统计\n建议数\n0\n模型增强\n0\n规则回退\n0\n反馈覆盖率\n0%\n采纳率\n0%\n平均耗时\n-\nToken 用量\n0 / 0\n近30天暂无 AI 建议记录。先从有效跟进生成建议，再观察采纳与不适用反馈。",
+        "width": 316,
+        "height": 424,
+        "display": "grid",
+        "overflowX": "visible",
+        "gridTemplateColumns": "316px",
+        "color": "rgb(23, 33, 29)",
+        "backgroundColor": "rgba(0, 0, 0, 0)"
+      },
+      "aiPerformanceSummary": {
+        "text": "建议数\n0\n模型增强\n0\n规则回退\n0\n反馈覆盖率\n0%\n采纳率\n0%\n平均耗时\n-\nToken 用量\n0 / 0",
+        "width": 316,
+        "height": 288,
+        "display": "grid",
+        "overflowX": "visible",
+        "gridTemplateColumns": "154px 154px",
+        "color": "rgb(23, 33, 29)",
+        "backgroundColor": "rgba(0, 0, 0, 0)"
+      },
+      "feedbackPanel": null,
+      "feedbackActions": null
+    }
+  }
+}

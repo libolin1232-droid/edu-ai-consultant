@@ -1,0 +1,20 @@
+{
+  "base": "http://127.0.0.1:8024",
+  "consoleErrors": [
+    "1440x900:Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "viewports": {
+    "1440x900": {
+      "bodyScrollWidth": 1440,
+      "bodyClientWidth": 1440,
+      "actionsDisplay": "flex",
+      "statusText": "记录后将用于分析 AI 建议的实际效果"
+    },
+    "390x844": {
+      "bodyScrollWidth": 390,
+      "bodyClientWidth": 390,
+      "actionsDisplay": "grid",
+      "statusText": "记录后将用于分析 AI 建议的实际效果"
+    }
+  }
+}

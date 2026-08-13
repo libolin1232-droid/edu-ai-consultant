@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>教培咨询师 AI 转化助手</title>
-    <link rel="stylesheet" href="/static/dashboard.css?v=mobile-overflow-20260721" />
+    <link rel="stylesheet" href="/static/dashboard.css?v=ai-feedback-20260801" />
   </head>
   <body>
     <div class="shell">
@@ -294,6 +294,27 @@
             <div class="review-list" id="reviewList">
               <div><span>等待数据</span><strong>登录后自动生成复盘</strong></div>
             </div>
+            <div class="ai-performance-section">
+              <div class="ai-performance-head">
+                <div>
+                  <span>AI Suggestion Effectiveness</span>
+                  <strong id="aiPerformanceTitle">近30天 AI 建议效果</strong>
+                </div>
+                <small id="aiPerformanceScope">登录后查看</small>
+              </div>
+              <div id="aiPerformanceSummary" class="ai-performance-summary">
+                <div><span>建议数</span><strong>0</strong></div>
+                <div><span>模型增强</span><strong>0</strong></div>
+                <div><span>规则回退</span><strong>0</strong></div>
+                <div><span>反馈覆盖率</span><strong>0%</strong></div>
+                <div><span>采纳率</span><strong>0%</strong></div>
+                <div><span>平均耗时</span><strong>-</strong></div>
+                <div><span>Token 用量</span><strong>0 / 0</strong></div>
+              </div>
+              <div id="aiPerformanceMessage" class="ai-performance-message">
+                登录后读取近30天 AI 建议反馈。样本不足时只提示继续积累，不做排名或绩效定性。
+              </div>
+            </div>
           </article>
           <article class="panel personal-knowledge-panel">
             <header>
@@ -327,6 +348,6 @@
       </main>
     </div>
     <script src="/static/role_navigation.js?v=role-access-20260713"></script>
-    <script src="/static/dashboard.js?v=consultant-acceptance-20260727"></script>
+    <script src="/static/dashboard.js?v=ai-feedback-20260801"></script>
   </body>
 </html>

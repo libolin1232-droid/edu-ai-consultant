@@ -1546,6 +1546,70 @@ tbody tr.selected {
   background: #f8fbf8;
 }
 
+.ai-performance-section {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.ai-performance-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.ai-performance-head span,
+.ai-performance-head small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ai-performance-head strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 16px;
+}
+
+.ai-performance-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ai-performance-summary > div {
+  min-width: 0;
+  border-bottom: 2px solid #dfe9e2;
+  padding: 10px;
+  background: #f8fbf8;
+}
+
+.ai-performance-summary span,
+.ai-performance-summary strong {
+  display: block;
+}
+
+.ai-performance-summary span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ai-performance-summary strong {
+  margin-top: 4px;
+  font-size: 18px;
+}
+
+.ai-performance-message {
+  border-left: 3px solid var(--green);
+  padding: 9px 11px;
+  color: var(--muted);
+  background: #f4faf5;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .personal-knowledge-panel {
   margin-top: 18px;
 }
@@ -1907,6 +1971,7 @@ tbody tr.selected {
   }
 
   .data-quality-summary,
+  .ai-performance-summary,
   .personal-knowledge-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
