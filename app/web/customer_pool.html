@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>客户池</title>
     <link rel="stylesheet" href="/static/dashboard.css" />
-    <link rel="stylesheet" href="/static/customer_pool.css?v=funnel-filter-20260714" />
+    <link rel="stylesheet" href="/static/customer_pool.css?v=ai-import-mapping-20260801" />
   </head>
   <body>
     <main class="pool-page">
@@ -183,8 +183,11 @@
               <button type="button" class="ghost customer-template-btn" data-format="xlsx">Excel</button>
               <button type="button" class="ghost customer-template-btn" data-format="csv">CSV</button>
             </div>
-            <button id="previewPrivacyPackageBtn" class="ghost" type="button">生成脱敏分析包</button>
-            <button id="previewCustomerImportBtn" type="button">预览导入</button>
+            <div class="import-analysis-actions">
+              <button id="previewPrivacyPackageBtn" class="ghost" type="button">生成脱敏分析包</button>
+              <button id="analyzeImportMappingBtn" class="ghost" type="button">AI 智能识别字段</button>
+              <button id="previewCustomerImportBtn" type="button">预览导入</button>
+            </div>
           </section>
 
           <section id="importPrivacySection" class="import-section hidden" aria-labelledby="importPrivacyTitle">
@@ -273,6 +276,6 @@
     </main>
     <script src="/static/role_navigation.js?v=role-access-20260713"></script>
     <script src="/static/app_shared.js?v=shared-safety-20260715"></script>
-    <script src="/static/customer_pool.js?v=batch-assign-20260727"></script>
+    <script src="/static/customer_pool.js?v=ai-import-mapping-20260801"></script>
   </body>
 </html>

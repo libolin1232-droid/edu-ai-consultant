@@ -7,18 +7,26 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
 from app.api.deps import get_current_user, get_db
+from app.core.config import settings
 from app.core.workspace_context import WorkspaceActor
 from app.models.customer import Customer
 from app.models.customer_import import CustomerImportBatch, CustomerImportRecord, CustomerImportedFollowup
 from app.models.user import User, UserRole
 from app.schemas.customer_import import (
     CustomerImportApplyResponse,
+    CustomerImportAIMappingResponse,
     CustomerImportBatchResponse,
     CustomerImportedFollowupResponse,
     CustomerImportPrivacyPreviewResponse,
     CustomerImportPreviewResponse,
     CustomerImportRecordResponse,
     CustomerImportRevertResponse,
+)
+from app.services.ai_model_service import configured_model_gateway
+from app.services.ai_usage_guard_service import evaluate_import_mapping_ai_usage_guard
+from app.services.customer_import_ai_service import (
+    analyze_customer_import_mapping,
+    customer_import_ai_payload_digest,
 )
 from app.services.customer_import_service import (
     apply_customer_import,
@@ -30,6 +38,7 @@ from app.services.customer_import_service import (
 from app.services.customer_import_privacy_service import build_customer_import_privacy_preview
 from app.services.customer_import_template_service import build_customer_import_template
 from app.services.customer_access_policy import CustomerAction, can_access_customer
+from app.services.system_service import add_audit_log
 from app.services.workspace_service import require_active_consultant_member
 
 router = APIRouter()
@@ -46,6 +55,76 @@ async def preview_customer_file_privacy_package(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     return CustomerImportPrivacyPreviewResponse(**report)
+
+
+@router.post("/import/ai-mapping", response_model=CustomerImportAIMappingResponse)
+async def suggest_customer_import_mapping(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: WorkspaceActor = Depends(get_current_user),
+) -> CustomerImportAIMappingResponse:
+    try:
+        table = parse_customer_import_file(file.filename or "customers.xlsx", await file.read())
+        privacy_report = build_customer_import_privacy_preview(table)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    gateway = configured_model_gateway()
+    payload_digest = customer_import_ai_payload_digest(privacy_report["ai_payload"])
+    guard = evaluate_import_mapping_ai_usage_guard(
+        db,
+        workspace_id=current_user.workspace_id,
+        actor_id=current_user.user_id,
+        payload_digest=payload_digest,
+        gateway=gateway,
+    )
+    analysis = analyze_customer_import_mapping(
+        privacy_report,
+        gateway=gateway,
+        timeout_seconds=settings.ai_import_mapping_timeout_seconds,
+        blocked_reason=guard.reason if not guard.allowed else None,
+    )
+    if analysis.model_attempted:
+        add_audit_log(
+            db,
+            action="customer.import.ai_mapping",
+            entity_type="customer_import_privacy_package",
+            actor_id=current_user.user_id,
+            summary="使用脱敏分析包生成客户导入字段建议。",
+            entity_id=analysis.payload_digest,
+            details={
+                "workspace_id": str(current_user.workspace_id),
+                "payload_digest": analysis.payload_digest,
+                "status": "success" if analysis.model_enhanced else "fallback",
+                "provider": analysis.provider,
+                "model_name": analysis.model_name,
+                "prompt_version": analysis.prompt_version,
+                "fallback_reason": analysis.fallback_reason,
+                "table_structure": analysis.table_structure,
+                "row_count": privacy_report["row_count"],
+                "column_count": privacy_report["column_count"],
+                "token_input": analysis.token_input,
+                "token_output": analysis.token_output,
+                "latency_ms": analysis.latency_ms,
+            },
+        )
+        db.commit()
+
+    return CustomerImportAIMappingResponse(
+        model_attempted=analysis.model_attempted,
+        model_enhanced=analysis.model_enhanced,
+        model_provider=analysis.provider,
+        model_name=analysis.model_name,
+        fallback_reason=analysis.fallback_reason,
+        table_structure=analysis.table_structure,
+        structure_reason=analysis.structure_reason,
+        detected_mapping=analysis.detected_mapping,
+        suggestions=analysis.suggestions,
+        warnings=analysis.warnings,
+        latency_ms=analysis.latency_ms,
+        token_input=analysis.token_input,
+        token_output=analysis.token_output,
+    )
 
 
 def _resolve_import_owner(

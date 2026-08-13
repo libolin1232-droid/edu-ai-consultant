@@ -8,6 +8,7 @@ const state = {
   selectedCustomerIds: new Set(),
   assigningCustomerIds: [],
   importMapping: {},
+  importMappingInsights: {},
   importHeaders: [],
   importPreviewToken: "",
   importPreviewValid: false,
@@ -563,6 +564,7 @@ function setImportStatus(message, type = "") {
 
 function setImportBusy(isBusy) {
   $("previewPrivacyPackageBtn").disabled = isBusy;
+  $("analyzeImportMappingBtn").disabled = isBusy;
   $("previewCustomerImportBtn").disabled = isBusy;
   $("refreshImportPreviewBtn").disabled = isBusy;
   $("applyCustomerImportBtn").disabled = isBusy || !state.importPreviewValid;
@@ -621,6 +623,61 @@ function selectedImportOwnerId() {
   return $("importOwnerSelect").value;
 }
 
+function importAIFallbackLabel(reason) {
+  return {
+    provider_disabled: "外部 AI 尚未启用",
+    provider_not_supported: "当前 AI 服务暂不支持字段分析",
+    privacy_check_failed: "脱敏检查未通过",
+    retry_cooldown: "相同文件刚分析过，请稍后再试",
+    daily_request_limit: "今日 AI 调用次数已达上限",
+    daily_token_limit: "今日 AI 用量已达上限",
+    timeout: "AI 响应超时",
+    invalid_output: "AI 返回格式不合格",
+    provider_error: "AI 服务暂时不可用",
+  }[reason] || "AI 分析未生效";
+}
+
+async function analyzeImportMapping() {
+  setImportBusy(true);
+  setImportStatus("正在发送脱敏分析包，原文件名、原表头和客户原值不会发送……");
+  try {
+    const report = await api("/api/v1/customers/import/ai-mapping", {
+      method: "POST",
+      body: privacyForm(),
+    });
+    const headers = report.suggestions.map((item) => item.source_header);
+    const unmappedHeaders = headers.filter((header) => !report.detected_mapping[header]);
+    renderImportMapping({
+      headers,
+      detected_mapping: report.detected_mapping,
+      unmapped_headers: unmappedHeaders,
+      suggestions: report.suggestions,
+    });
+    state.importPreviewValid = false;
+    state.importPreviewToken = "";
+    $("applyCustomerImportBtn").disabled = true;
+    if (report.model_enhanced) {
+      const aiApplied = report.suggestions.filter((item) => item.source === "ai" && item.applied).length;
+      const structureText = report.table_structure === "one_customer_per_row"
+        ? "已判断为一行一位客户"
+        : "表格结构仍需人工确认";
+      setImportStatus(
+        `AI 已完成脱敏字段分析，${structureText}，新增采用 ${aiApplied} 条建议。请人工核对字段对应，再按当前对应重新预览。`,
+        "success",
+      );
+    } else {
+      setImportStatus(
+        `${importAIFallbackLabel(report.fallback_reason)}，当前展示本机规则识别结果，请人工核对。`,
+        report.fallback_reason === "provider_disabled" ? "" : "error",
+      );
+    }
+  } catch (error) {
+    setImportStatus(error.message, "error");
+  } finally {
+    setImportBusy(false);
+  }
+}
+
 function canImportToSelf() {
   return state.currentUser?.role === "principal" || Boolean(state.currentUser?.is_workspace_owner);
 }
@@ -670,6 +727,9 @@ function importForm(includeMapping = false) {
 function renderImportMapping(report) {
   state.importHeaders = report.headers;
   state.importMapping = { ...report.detected_mapping };
+  state.importMappingInsights = Object.fromEntries(
+    (report.suggestions || []).map((item) => [item.source_header, item]),
+  );
   $("importMappingSection").classList.remove("hidden");
   const hasFollowupHistory = report.unmapped_headers.some((header) => /^跟进情况\d*$/.test(header));
   const mappingMessage = report.unmapped_headers.length
@@ -684,13 +744,23 @@ function renderImportMapping(report) {
   ].join("");
   $("importMappingGrid").innerHTML = report.headers
     .map(
-      (header) => `
+      (header) => {
+        const insight = state.importMappingInsights[header];
+        const insightText = insight?.source === "ai"
+          ? `AI ${Math.round(insight.confidence * 100)}%：${insight.reason}`
+          : ["local_rule", "local_semantic"].includes(insight?.source)
+            ? "本机规则已识别"
+            : insight?.source === "local_excluded"
+              ? "本机判断为辅助信息，不导入客户字段"
+            : "请人工选择";
+        return `
         <label class="mapping-row">
-          <span>${escapeHtml(header)}</span>
+          <span>${escapeHtml(header)}<small>${escapeHtml(insightText)}</small></span>
           <span>→</span>
           <select data-import-header="${escapeHtml(header)}">${options}</select>
         </label>
-      `,
+      `;
+      },
     )
     .join("");
   document.querySelectorAll("[data-import-header]").forEach((select) => {
@@ -936,6 +1006,7 @@ $("closeImportBtn").addEventListener("click", closeImportDialog);
 $("cancelImportBtn").addEventListener("click", closeImportDialog);
 $("previewCustomerImportBtn").addEventListener("click", () => previewCustomerImport(false));
 $("previewPrivacyPackageBtn").addEventListener("click", previewPrivacyPackage);
+$("analyzeImportMappingBtn").addEventListener("click", analyzeImportMapping);
 $("refreshImportPreviewBtn").addEventListener("click", () => previewCustomerImport(true));
 $("applyCustomerImportBtn").addEventListener("click", applyCustomerImport);
 $("refreshImportBatchesBtn").addEventListener("click", () =>
@@ -943,6 +1014,7 @@ $("refreshImportBatchesBtn").addEventListener("click", () =>
 );
 $("customerImportFile").addEventListener("change", () => {
   state.importMapping = {};
+  state.importMappingInsights = {};
   state.importHeaders = [];
   state.importPreviewValid = false;
   state.importPreviewToken = "";

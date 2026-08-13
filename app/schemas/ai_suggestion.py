@@ -38,6 +38,7 @@ class AISuggestionPerformanceResponse(BaseModel):
     customer_count: int
     model_enhanced_count: int
     fallback_count: int
+    usage_guard_count: int
     rule_only_count: int
     feedback_count: int
     feedback_coverage_rate: float

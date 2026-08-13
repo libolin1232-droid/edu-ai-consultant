@@ -423,6 +423,21 @@
   font-size: 13px;
 }
 
+.import-analysis-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.mapping-row span small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
 .mapping-row > span:nth-child(2) {
   color: var(--muted);
   text-align: center;

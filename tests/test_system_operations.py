@@ -236,6 +236,13 @@ class SystemOperationsTestCase(unittest.TestCase):
             "incomplete_ai_config",
             {issue.code for issue in collect_runtime_issues(incomplete_moonshot)},
         )
+        invalid_ai_limits = safe_moonshot.model_copy(
+            update={"ai_model_daily_request_limit": 0}
+        )
+        self.assertIn(
+            "invalid_ai_usage_limits",
+            {issue.code for issue in collect_runtime_issues(invalid_ai_limits)},
+        )
 
         unsafe_prod_alias = Settings(
             _env_file=None,

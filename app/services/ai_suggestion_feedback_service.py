@@ -12,6 +12,7 @@ from app.models.ai_suggestion_feedback import (
 )
 from app.models.customer import Customer
 from app.models.user import UserRole
+from app.services.ai_usage_guard_service import USAGE_GUARD_REASONS
 
 
 def save_ai_suggestion_feedback(
@@ -98,6 +99,10 @@ def get_ai_suggestion_performance(
         item.model_provider is not None and item.status == AISuggestionStatus.FALLBACK_RULE
         for item in suggestions
     )
+    usage_guard_count = sum(
+        item.raw_json.get("model_fallback_reason") in USAGE_GUARD_REASONS
+        for item in suggestions
+    )
     latency_values = [
         item.latency_ms for item in suggestions if item.latency_ms is not None
     ]
@@ -110,6 +115,7 @@ def get_ai_suggestion_performance(
         "customer_count": len({item.customer_id for item in suggestions}),
         "model_enhanced_count": model_enhanced_count,
         "fallback_count": fallback_count,
+        "usage_guard_count": usage_guard_count,
         "rule_only_count": total - model_enhanced_count - fallback_count,
         "feedback_count": feedback_count,
         "feedback_coverage_rate": round(feedback_count / total, 4) if total else 0,
