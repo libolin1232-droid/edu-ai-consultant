@@ -35,6 +35,7 @@ context-pack/source-materials/*
 .mypy_cache/
 tmp/
 backups/
+server-local/
 
 # OS
 Thumbs.db
