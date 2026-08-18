@@ -416,6 +416,10 @@ class KnowledgeReviewTestCase(unittest.TestCase):
         self.assertEqual(len(items), result["created"])
         self.assertTrue(all(item.review_status == KnowledgeReviewStatus.PENDING_REVIEW for item in items))
         self.assertTrue(all(item.is_active is False for item in items))
+        repeated = queue_seed_import(db)
+        self.assertEqual(repeated["created"], 0)
+        self.assertEqual(repeated["skipped"], result["total"])
+        self.assertIsNone(repeated["batch_id"])
         db.close()
 
     def test_downloadable_templates_can_be_previewed_again(self) -> None:

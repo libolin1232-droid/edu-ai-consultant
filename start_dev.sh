@@ -12,4 +12,6 @@ if [[ ! -x "$python_command" ]]; then
 fi
 
 "$python_command" -m app.scripts.create_tables
+"$python_command" -m app.scripts.seed_demo_data
+"$python_command" -m app.scripts.seed_knowledge_data
 exec "$python_command" -m uvicorn app.main:app --reload

@@ -80,6 +80,12 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+Write-Host "Ensuring demo knowledge review queue..." -ForegroundColor Green
+& $pythonCommand -m app.scripts.seed_knowledge_data
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
 Write-Host "Starting dev server:" -ForegroundColor Green
 Write-Host $demoUrl -ForegroundColor Cyan
 Write-Host "Keep this PowerShell window open. Closing it stops the website." -ForegroundColor Yellow

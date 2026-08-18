@@ -25,15 +25,15 @@
 2. 创建虚拟环境：Windows 执行 `python -m venv .venv`；macOS/Linux 执行 `python3 -m venv .venv`
 3. 安装依赖：Windows 执行 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`；macOS/Linux 执行 `.venv/bin/python -m pip install -r requirements.txt`
 4. 本地演示可先使用默认 SQLite：Windows 执行 `.\.venv\Scripts\python.exe -m app.scripts.create_tables`；macOS/Linux 执行 `.venv/bin/python -m app.scripts.create_tables`
-5. 创建演示用户：Windows 执行 `.\.venv\Scripts\python.exe -m app.scripts.seed_demo_data`；macOS/Linux 执行 `.venv/bin/python -m app.scripts.seed_demo_data`
-6. 启动服务：Windows 执行 `.\start_dev.ps1`；macOS/Linux 执行 `./start_dev.sh`
+5. 启动服务：Windows 执行 `.\start_dev.ps1`；macOS/Linux 执行 `./start_dev.sh`。开发启动脚本会自动建表、创建演示账号，并将内置知识资料幂等导入待审核区
+6. 如需拆分执行初始化：先运行 `python -m app.scripts.seed_demo_data`，再运行 `python -m app.scripts.seed_knowledge_data`
 7. 打开展示页：`http://127.0.0.1:8000/demo`
 8. 打开客户池：`http://127.0.0.1:8000/customer-pool`
 9. 打开跟进日历：`http://127.0.0.1:8000/followup-calendar`
 10. 从客户池或今日回访提示板进入独立跟进页，也可以直接访问：`http://127.0.0.1:8000/followup-workbench`
 11. 打开知识库维护页：`http://127.0.0.1:8000/knowledge-admin`
 12. 打开员工账号管理页：`http://127.0.0.1:8000/user-admin`
-13. 从结构化 Markdown 导入知识库种子数据：Windows 执行 `.\.venv\Scripts\python.exe -m app.scripts.seed_knowledge_data`；macOS/Linux 执行 `.venv/bin/python -m app.scripts.seed_knowledge_data`
+13. 首次启动后，主管账号可在知识库中看到内置资料；这些条目默认进入待审核区，需要审核并发布后才会提供给咨询师和 AI 使用
 
 ## 演示账号
 - 手机号：`13800000000`
